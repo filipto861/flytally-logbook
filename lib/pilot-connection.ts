@@ -9,9 +9,9 @@ export const holdConnection=(userId:number,otherUserId:number)=>sql`SELECT id FR
   WHERE status='accepted' AND ((requester_user_id=${userId} AND recipient_user_id=${otherUserId}) OR (recipient_user_id=${userId} AND requester_user_id=${otherUserId})) FOR SHARE`;
 
 /**
- * Ends every request that is still pending between two pilots, in both directions, once they are no longer
- * connected. Accepted copies and given signatures are not touched. Statements for the same transaction that
- * ends the connection, after it.
+ * Ends every request that is still pending between two pilots, in both directions, while they are not
+ * connected. Accepted copies and given signatures are not touched. Statements for the transaction that ends
+ * a connection (after it) or accepts a new one (before it).
  */
 export function endPendingRequests(userId:number,otherUserId:number){
   const first=Math.min(userId,otherUserId),second=Math.max(userId,otherUserId);
