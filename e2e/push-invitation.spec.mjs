@@ -17,6 +17,7 @@ test("KNOWN ISSUE: the push invitation covers Save on the new flight form until 
   await expect(invitation).toBeVisible({timeout:10_000});
   const form=page.locator("#new-flight-manual-form");
   await form.locator('select[name="registration"]').selectOption("OK-E2E");
+  await form.locator('input[name="landingsDay"]').fill("1");
   await answerPilotFlying(form,"yes");
   const save=form.getByRole("button",{name:"Save & certify flight"});
   await expect(save).toBeEnabled();

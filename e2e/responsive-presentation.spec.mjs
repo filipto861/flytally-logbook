@@ -132,12 +132,18 @@ test("F5.3 common Manual PIC keeps an explicit minimal control and helper allowl
   await expect(timeSummary).toContainText("0:50");
   await expect(timeSummary.locator("small")).toHaveCount(0);
 
-  // Until the pilot answers, the question is the one open item in the quick review.
-  await expect(form.getByLabel("Missing required fields").getByRole("button")).toHaveText(["Pilot flying (Yes / No)"]);
+  // A new flight assumes neither a landing nor who was flying.
+  const open=form.getByLabel("Missing required fields").getByRole("button");
+  await expect(form.locator('input[name="landingsDay"]')).toHaveValue("");
+  await expect(open).toHaveText(["Landings","Pilot flying (Yes / No)"]);
+  await open.first().click();
+  await expect(form.locator('input[name="landingsDay"]')).toBeFocused();
+  await form.locator('input[name="landingsDay"]').fill("1");
+  await expect(open).toHaveText(["Pilot flying (Yes / No)"]);
   await answerPilotFlying(form,"yes");
   const essentials=form.locator(".entry-section-primary");
   const persistentHelpers=(await essentials.locator("small:visible:not([data-intelligent-review])").allTextContents()).map(value=>value.trim()).filter(Boolean);
-  expect(persistentHelpers).toEqual(["Manage aircraft","Aircraft default","UTC","The recorded take-offs, approaches and landings are stored as your own PF movements."]);
+  expect(persistentHelpers).toEqual(["Manage aircraft","Aircraft default","UTC","Enter 0 if there were no landings. Required to certify.","The recorded take-offs, approaches and landings are stored as your own PF movements."]);
   const intelligentHelpers=essentials.locator("small[data-intelligent-review]");
   await expect(intelligentHelpers).toHaveCount(1);
   await expect(intelligentHelpers).toContainText(/Continue from [A-Z0-9]{3,8}\?/);
