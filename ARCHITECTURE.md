@@ -83,6 +83,14 @@ A copy carries the flight data (including operator, flight number and operation 
 - The dashboard uses lean bounded read models (`lib/data/dashboard-*.ts`). Historical analysis belongs to Statistics.
 - Scale tests (10k/50k flights, 100k read benchmark) live in `tests/integration/postgres-*scale*` / `*performance*`. They guard hot paths by block budgets; re-baseline with `SCALE_BUDGET_REPORT=1` only after an intended query change.
 
+## Saving forms
+
+- **Concurrent edits.** An edit form sends the version it was opened with, and the check is part of the statement or transaction that writes. The version is the row's `xmin` for flights, licences, ratings, training records, documents and FSTD sessions, a hash of the row for aircraft, a hash of the shown values for account settings, the list of ids for expenses, and `record_revision` for opening a correction. A missing or different version is refused (`stale`), and nothing is written. Any write to a flight counts as a change, including a lock.
+- **`preferences_json`** holds unrelated settings, so it is only changed through `updatePreferences()` (`lib/data/user-preferences.ts`), which retries when another write came in between.
+- **Repeated saves.** A second submission is blocked while the first is running. A retry after a lost answer meets the flight identity check, which points to the saved flight.
+- **Unsaved entries** (`lib/form-draft.ts`) are kept in `localStorage` per user, form and record. They are removed when they are saved, discarded or older than 14 days, at sign-out and account deletion, and when another user signs in. GPS files are never kept. An entry is only filled in when the pilot asks for it.
+- **Expired session.** `requireUser()` sends a submitted form to `/login?ended=1&returnTo=<its page>`; the entry is offered there after signing in.
+
 ## Maps
 
 Leaflet with Standard (OSM) and optional Satellite and openAIP aviation overlays through authenticated server-side tile proxies (`app/api/map-tile`, `app/api/airspace-tile`). Maps are **reference only**, not an approved chart or EFB. Provider rights, quotas and coverage are unverified.
