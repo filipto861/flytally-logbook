@@ -2,7 +2,7 @@ import { test,expect } from "@playwright/test";
 import { answerPilotFlying,ensureDetailsOpen,expectNoHorizontalOverflow,loginBrowserPilot } from "./browser-actions.mjs";
 import { browserSqlScalar,runBrowserFlightFixtureCleanup,runBrowserSql } from "./browser-db.mjs";
 
-// What a GPS track suggests becomes a logbook value only after the pilot reviewed it.
+// What a GPS track or the form suggests becomes a logbook value only after the pilot reviewed it.
 const authenticatedBrowser=process.env.FLYTALLY_AUTH_BROWSER==="1";
 const cleanup="DELETE FROM flight_tracks WHERE user_id=9001 AND flight_id IN (SELECT id FROM flights WHERE user_id=9001 AND date IN ('2026-07-08','2026-05-01')); DELETE FROM flights WHERE user_id=9001 AND date IN ('2026-07-08','2026-05-01');";
 
@@ -38,11 +38,11 @@ test("GPS import lets the pilot correct PF counts and asks to confirm estimated 
     await part("landingsDay").fill("2");
     await part("landingsNight").fill("0");
     await answerPilotFlying(gps,"yes","part_0_movementEvidenceRecorded");
-    for(const [name,value] of [["takeoffsDay","3"],["takeoffsNight","0"],["approachesDay","1"],["approachesNight","0"]])await part(name).fill(value);
+    for(const [name,value] of [["takeoffsDay","3"],["takeoffsNight","0"],["approachesDay","3"],["approachesNight","0"]])await part(name).fill(value);
     await expect(gps.getByText("PF take-offs (3) cannot exceed the reviewed total of 2 landings.")).toBeVisible();
     await part("takeoffsDay").fill("1");
 
-    // Only the estimate is still open, and choosing an unusable file does not lose the review.
+    // The third approach ended in a go-around. Only the estimate is still open, and choosing an unusable file does not lose the review.
     await expect(gps.getByRole("button",{name:"Save draft"})).toHaveCount(0);
     await input.setInputFiles(oversize);
     await expect(gps.locator(".form-error")).toContainText("up to 3.5 MB");
@@ -52,7 +52,7 @@ test("GPS import lets the pilot correct PF counts and asks to confirm estimated 
     await expectNoHorizontalOverflow(page);
     await gps.getByRole("button",{name:"Save draft"}).click();
     await expect(page).toHaveURL(/\/flights\/\d+\?tab=logbook(?:&saved=1)?$/,{timeout:15000});
-    expect(browserSqlScalar("SELECT concat_ws('|',off_block,on_block,starts,landings_day,takeoffs_day,approaches_day) FROM flights WHERE user_id=9001 AND date='2026-07-08'")).toBe("10:00|10:50|2|2|1|1");
+    expect(browserSqlScalar("SELECT concat_ws('|',off_block,on_block,starts,landings_day,takeoffs_day,approaches_day) FROM flights WHERE user_id=9001 AND date='2026-07-08'")).toBe("10:00|10:50|2|2|1|3");
   }finally{runBrowserFlightFixtureCleanup(cleanup)}
 });
 
@@ -81,4 +81,20 @@ test("A track of another date is attached only on request and supplies no values
     expect(browserSqlScalar(`SELECT concat(off_block,takeoff,landing,on_block,departure,arrival)||'|'||(SELECT COUNT(*) FROM flight_tracks WHERE flight_id=${id}) FROM flights WHERE id=${id}`)).toBe("|1");
     await expectNoHorizontalOverflow(page);
   }finally{runBrowserFlightFixtureCleanup(cleanup)}
+});
+
+test("A new sailplane flight starts without a launch count",async({page})=>{
+  test.skip(!authenticatedBrowser,"The sailplane form requires the isolated browser database.");
+  const remove="DELETE FROM aircraft WHERE user_id=9001 AND registration='OK-GLD9';";
+  runBrowserSql(remove+"INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,evidence,default_role,billing_basis,default_price_per_hour,active) VALUES(9001,'OK-GLD9','L-13','LET','L-13','GLIDER','SAILPLANE','EASA','PIC','',0,1);");
+  try{
+    await loginBrowserPilot(page,"/flights/new");
+    const form=page.locator("#new-flight-manual-form"),launches=form.locator('input[name="launches"]'),open=form.getByLabel("Missing required fields");
+    await form.locator('select[name="registration"]').selectOption("OK-GLD9");
+    await expect(launches).toHaveValue("");
+    await open.getByRole("button",{name:"Launches",exact:true}).click();
+    await expect(launches).toBeFocused();
+    await launches.fill("1");
+    await expect(open.getByRole("button",{name:"Launches",exact:true})).toHaveCount(0);
+  }finally{runBrowserSql(remove)}
 });
