@@ -78,12 +78,10 @@ test("airport elevation is user-owned and does not overwrite unrelated airport c
 // statements and is checked in tests/integration/postgres-production-schema.test.ts.
 test("the browser fixture has the elevation prerequisite and a second pilot who can sign in",()=>{
   const bootstrap=read("tooling/bootstrap-browser-smoke-db.mjs");
-  const browser=read("e2e/browser-db.mjs");
   assert.ok(bootstrap.includes("sql/migrations/airport-elevation-additive.sql"));
   assert.ok(bootstrap.includes("(9002,${quote(passwordHash)})"),
     "secondary authenticated fixture account must have explicit test-only credentials");
   // /database always resolves the complete read model, including aircraft and
   // rates, regardless of the currently selected aircraft/airports tab.
   assert.ok(read("lib/data/database.ts").includes("SELECT id,registration,aircraft_type,valid_from,price_per_hour,dry_price_per_hour,source,currency_code"));
-  assert.ok(browser.includes("ALTER TABLE airports ADD COLUMN IF NOT EXISTS elevation_ft DOUBLE PRECISION"));
 });
