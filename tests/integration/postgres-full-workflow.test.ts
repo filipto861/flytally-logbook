@@ -8,6 +8,7 @@ import { flightCertificationHash,verifyFlightCertification } from "../../lib/cer
 import { verificationCryptographicStatus } from "../../lib/authority-verification.ts";
 import { signVerificationPayload } from "../../lib/verification-signature.ts";
 import { cookSql } from "./production-sql.ts";
+import { signatureHistoryTable } from "./signature-history-table.ts";
 
 const enabled=process.env.FLYTALLY_POSTGRES_INTEGRATION==="1";
 const databaseUrl=process.env.DATABASE_URL??"";
@@ -72,7 +73,6 @@ before(()=>{
   const participationCancelled=productionSqlBlock(dbSource,"ALTER TABLE flight_participations ADD COLUMN IF NOT EXISTS cancelled_at");
   const participationSuperseded=productionSqlBlock(dbSource,"ALTER TABLE flight_participations ADD COLUMN IF NOT EXISTS superseded_at");
   const participationMemberIndex=productionSqlBlock(dbSource,"CREATE UNIQUE INDEX IF NOT EXISTS idx_flight_participations_revision_member");
-  const v23=read("sql/migrations/v23-migrate.sql"),history=v23.slice(v23.indexOf("CREATE TABLE IF NOT EXISTS public.flight_verification_history"),v23.indexOf("CREATE OR REPLACE FUNCTION public.flytally_protect_verification_history")).replaceAll("public.","");
   const setup=`
     CREATE SCHEMA ${quotedSchema};
     SET search_path TO ${quotedSchema};
@@ -89,7 +89,7 @@ before(()=>{
     ${participationSuperseded};
     ${participationMemberIndex};
     ${verificationTable};
-    ${history}
+    ${signatureHistoryTable({withTrigger:true})}
     ALTER TABLE flight_participations ADD COLUMN IF NOT EXISTS decision_note TEXT NOT NULL DEFAULT '';
     ALTER TABLE flight_participations ADD COLUMN IF NOT EXISTS approval_id BIGINT;
     INSERT INTO users(id,email,display_name) VALUES(41,'pilot@example.test','Workflow Pilot'),(42,'fi@example.test','Test Instructor');

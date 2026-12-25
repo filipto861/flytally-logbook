@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { before,test } from "node:test";
 import { SIGNATURE_HISTORY_TRIGGERS } from "../../lib/signature-history-schema.ts";
-import { importServerModule } from "./server-modules.ts";
-import { FRIEND,THIRD,certifiedFlight,enabled,prepare,psql,rows,tryPsql } from "./shared-flight-fixture.ts";
+import { actAs,importServerModule } from "./server-modules.ts";
+import { FRIEND,PILOT,THIRD,certifiedFlight,enabled,page,plain,prepare,psql,rows,tryPsql } from "./shared-flight-fixture.ts";
 
 // v23: the scripts are the ones production gets. They run here on a database put back to v22, with
 // signatures in every state that v22 can hold.
@@ -41,7 +41,7 @@ function verification(state:string,values:string,signer:number|null=FRIEND){
 
 before(async()=>{if(enabled)await prepare()});
 
-test("v23 gives every signature one migrated entry from its present state and changes no stored row",{skip:!enabled},()=>{
+test("v23 gives every signature one migrated entry from its present state and changes no stored row",{skip:!enabled},async()=>{
   backToV22();
   assert.equal(registry(),"22");
   const signed=verification("signed","'2026-05-01 10:00Z',NULL,''"),revoked=verification("revoked","'2026-05-01 10:00Z','2026-05-02 10:00Z','Wrong exercise'"),pending=verification("pending","NULL,NULL,''"),inPerson=verification("signed","'2026-05-03 10:00Z',NULL,''",null);
@@ -58,6 +58,7 @@ test("v23 gives every signature one migrated entry from its present state and ch
   assert.deepEqual(entries.map(entry=>[entry.verification_id,entry.origin,entry.status]),[[signed,"migrated","signed"],[revoked,"migrated","revoked"],[pending,"migrated","pending"],[inPerson,"migrated","signed"],[again,"migrated","signed"]]);
   assert.equal(psql(`SELECT COUNT(*) FROM flight_verification_history h JOIN flight_verifications v ON v.id=h.verification_id AND v.flight_id=h.flight_id AND v.flight_user_id=h.flight_user_id AND v.signer_user_id IS NOT DISTINCT FROM h.signer_user_id WHERE (${STATE.split(",").map(name=>`h.${name}`)}) IS NOT DISTINCT FROM (${STATE.split(",").map(name=>`v.${name}`)})`),"5","each entry is the stored state");
   const last=entries.at(-1)!;assert.deepEqual([last.revoked_at,last.revocation_reason],[null,""],"the erased revocation is not invented");
+  actAs(PILOT);assert.match(plain(await page("flights/[id]/audit",{id:String(last.flight_id)})),/State found when FlyTally began to keep this history\. An earlier revocation of the same signature may not be shown\./);
 });
 
 test("repeating the scripts adds nothing, also after new signatures and a rollback",{skip:!enabled},()=>{

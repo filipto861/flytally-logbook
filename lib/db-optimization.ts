@@ -33,6 +33,7 @@ const migrationNames:Record<number,string>={
   20:"certified flight void archive and provenance",
   21:"source-backed currency exact-money",
   22:"flight purpose codes preserved",
+  23:"instructor signature history and removable shared copies",
 };
 
 const migrationQueries=(version:number)=>{

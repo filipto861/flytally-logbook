@@ -214,7 +214,7 @@ test("a removed certified flight is reported as removed when only the recency re
     const result=await actionResult(voidCertifiedFlight(id,{},form));
     assert.equal(psql(`SELECT COUNT(*) FROM flights WHERE id=${id}`),"0","the flight was removed");
     assert.equal(result.error,undefined);
-    assert.match(String(result.redirectTo),/^\/flights\?voided=1&audit=\d+$/);
+    assert.match(String(result.redirectTo),/^\/flights\?voided=1&audit=\d+&recency=later$/);
   }finally{console.error=log;psql("DROP TRIGGER settings_down ON user_settings;DROP FUNCTION settings_down()")}
 });
 

@@ -7,10 +7,11 @@ import { after,before,test } from "node:test";
 import { cookSql } from "./production-sql.ts";
 
 // Behavioural test of Trash on a v21 (exact currency) schema. It runs the production SQL
-// from lib/flight-trash.ts: the five-statement move transaction, the restore preflight,
+// from lib/flight-trash.ts: the six-statement move transaction, the restore preflight,
 // both restore branches (v21 monetary and legacy), the advisory lock and the follow-up
 // diagnostics. The TypeScript currency validation in front of the v21 branch is covered
-// end to end by e2e/trash-integrity.spec.mjs.
+// end to end by e2e/trash-integrity.spec.mjs. Copies of shared flights are in
+// postgres-shared-copy-removal.test.ts, on the full schema.
 const enabled=process.env.FLYTALLY_POSTGRES_INTEGRATION==="1";
 const databaseUrl=process.env.DATABASE_URL??"";
 const root=path.resolve(import.meta.dirname,"../..");
@@ -63,7 +64,7 @@ const candidateSql=pick("candidate diagnostic",b=>/^SELECT id FROM deleted_fligh
 
 /** The production move-to-Trash transaction. Returns the archive id, or null when refused. */
 function moveToTrash(flightId:number,userId=PILOT){
-  assert.equal(moveSql.length,5,"moveFlightToTrash transaction changed: review this test");
+  assert.equal(moveSql.length,6,"moveFlightToTrash transaction changed: review this test");
   const token=randomUUID();
   const values={userId,flightId,token};
   run(`BEGIN;\n${moveSql.map(b=>render(b,values).trimEnd()+";").join("\n")}\nCOMMIT;`);
@@ -148,11 +149,11 @@ before(()=>{
       coordinates_json TEXT NOT NULL DEFAULT '[]',overview_coordinates_json TEXT NOT NULL DEFAULT '[]',overview_version INTEGER NOT NULL DEFAULT 1
     );
     CREATE TABLE track_points(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL,track_id BIGINT NOT NULL);
-    CREATE TABLE flight_participations(id BIGSERIAL PRIMARY KEY,source_flight_id BIGINT,participant_flight_id BIGINT);
+    CREATE TABLE flight_participations(id BIGSERIAL PRIMARY KEY,source_flight_id BIGINT,participant_flight_id BIGINT,participant_user_id BIGINT,source_revision INTEGER);
     CREATE TABLE flight_connected_crew(id BIGSERIAL PRIMARY KEY,source_flight_id BIGINT);
     CREATE TABLE flight_verifications(id BIGSERIAL PRIMARY KEY,flight_id BIGINT);
     CREATE TABLE instructor_flight_approvals(id BIGSERIAL PRIMARY KEY,flight_id BIGINT);
-    CREATE TABLE flight_source_provenance(id BIGSERIAL PRIMARY KEY,source_flight_id BIGINT,participant_flight_id BIGINT);
+    CREATE TABLE flight_source_provenance(id BIGSERIAL PRIMARY KEY,source_flight_id BIGINT,source_user_id BIGINT,source_revision INTEGER,participant_flight_id BIGINT,participant_user_id BIGINT);
     CREATE TABLE flight_public_shares(id BIGSERIAL PRIMARY KEY,flight_id BIGINT);
     CREATE TABLE flight_certified_revisions(id BIGSERIAL PRIMARY KEY,flight_id BIGINT,user_id BIGINT,revision_number INTEGER,certification_hash TEXT);
     CREATE TABLE voided_certified_flights(id BIGSERIAL PRIMARY KEY,user_id BIGINT,original_flight_id BIGINT,record_revision INTEGER,certification_hash TEXT,created_txid BIGINT,flight_snapshot JSONB);

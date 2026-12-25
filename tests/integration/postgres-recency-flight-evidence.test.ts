@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { after,before,test } from "node:test";
+import { instructorSignatureCounts } from "../../lib/recency-role.ts";
 import { cookSql } from "./production-sql.ts";
 
 // Behavioural test of the flight-evidence queries behind every recency view. It runs the
@@ -189,11 +190,11 @@ test("aeroplane recency reads only the pilot's certified flights inside the rule
 test("instructor evidence counts only for a signed instructor verification of the exact certified revision and hash",{skip:!enabled},()=>{
   for(const query of [aeroplaneRecency,aeroplaneAudit]){
     const flights=byNote(query({userId:PILOT,maxDays:730}));
-    const signedNotes=Object.values(flights).filter(row=>row.instructor_signed===true).map(row=>row.note);
+    const signedNotes=Object.values(flights).filter(row=>instructorSignatureCounts(row.role,row.signed_roles)).map(row=>row.note);
     assert.deepEqual(signedNotes,["signed"]);
   }
-  assert.deepEqual(sailplaneRecency({userId:CATEGORY}).map(row=>[row.id,row.instructor_signed]),[[201,true],[204,false]]);
-  assert.deepEqual(balloonRecency({userId:CATEGORY}).map(row=>[row.id,row.instructor_signed]),[[211,false]]);
+  assert.deepEqual(sailplaneRecency({userId:CATEGORY}).map(row=>[row.id,instructorSignatureCounts(row.role,row.signed_roles)]),[[201,true],[204,false]]);
+  assert.deepEqual(balloonRecency({userId:CATEGORY}).map(row=>[row.id,instructorSignatureCounts(row.role,row.signed_roles)]),[[211,false]]);
 });
 
 test("legacy movement inference follows the creation audit of the pilot's own record",{skip:!enabled},()=>{

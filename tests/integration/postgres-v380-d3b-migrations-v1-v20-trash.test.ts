@@ -157,7 +157,7 @@ test("applied migrations 1..20 expose actual foreign keys and enabled protection
       " AND tgenabled IN ('O','A') AND NOT tgisinternal"),1,"Inactive trigger "+trigger);
   }
 });
-test("ordinary draft is archived and deleted by original five Trash statements",{skip:!enabled},()=>{
+test("ordinary draft is archived and deleted by the original Trash statements",{skip:!enabled},()=>{
   const id=insertFlight(9001),token=randomUUID();
   run("BEGIN;\n"+trashSql(id,token).join(";\n")+";\nCOMMIT;");
   assert.equal(count("flights","id="+id),0);
@@ -190,18 +190,28 @@ test("D3b-1 A+: legacy pending participation remains untouched by Trash",{skip:!
   // Characterizes a legacy/synthetic draft invitation: current canonical
   // invitation creation may require certification. Do not infer UI reachability.
 });
-test("D3b-1 A+: immutable recipient provenance blocks ordinary Trash without changes",{skip:!enabled},()=>{
+test("D3b-1 A+: a shared copy stays whole on v20 and goes to Trash with its provenance once v23 is applied",{skip:!enabled},()=>{
   const source=insertFlight(9001,true),recipient=insertFlight(9002),token=randomUUID(),hash="a".repeat(64);
   run("INSERT INTO flight_participations(source_flight_id,source_user_id,participant_user_id,participant_role,source_revision,source_hash,status,participant_flight_id)"+
     " VALUES("+source+",9001,9002,'INSTRUCTOR',1,"+q(hash)+",'accepted',"+recipient+");");
   run("INSERT INTO flight_source_provenance(participant_flight_id,participant_user_id,source_flight_id,source_user_id,source_revision,source_hash,participant_role)"+
     " VALUES("+recipient+",9002,"+source+",9001,1,"+q(hash)+",'INSTRUCTOR');");
-  run("BEGIN;\n"+trashSql(recipient,token,9002).join(";\n")+";\nCOMMIT;");
-  // A+ fails closed by excluding protected children before destructive SQL.
-  // No PostgreSQL exception is required for an ineligible Trash attempt.
+  const origin=run("SELECT to_jsonb(p) FROM flight_source_provenance p WHERE participant_flight_id="+recipient+";"),move="BEGIN;\n"+trashSql(recipient,token,9002).join(";\n")+";\nCOMMIT;";
+  // The v20 trigger refuses, and the refusal takes the archive back with it.
+  const refused=raw("SET search_path TO "+ns+",pg_catalog;\n"+move);
+  assert.notEqual(refused.status,0);
+  assert.match(String(refused.stderr),/Flight source provenance is immutable/);
   assert.equal(count("flights","id="+recipient),1);
   assert.equal(count("deleted_flights","delete_token="+q(token)),0);
   assert.equal(count("flight_source_provenance","participant_flight_id="+recipient),1);
+  const v23=readFileSync(new URL("sql/migrations/v23-migrate.sql",root),"utf8"),start=v23.indexOf("CREATE OR REPLACE FUNCTION public.logbook_protect_source_provenance()"),end="$provenance$ LANGUAGE plpgsql;",stop=v23.indexOf(end,start);
+  assert.ok(start>=0&&stop>start,"v23 provenance function is missing");
+  run(v23.slice(start,stop+end.length).replaceAll("public.",""));
+  run(move);
+  assert.equal(count("flights","id="+recipient),0);
+  assert.equal(count("flights","id="+source),1);
+  assert.equal(run("SELECT flight_data->'source_provenance' FROM deleted_flights WHERE delete_token="+q(token)+";"),origin);
+  assert.equal(count("flight_source_provenance","participant_flight_id="+recipient),0);
 });
 test("D3b-1 A+: legacy instructor approval remains when draft Trash is refused",{skip:!enabled},()=>{
   const id=insertFlight(9001),token=randomUUID();
