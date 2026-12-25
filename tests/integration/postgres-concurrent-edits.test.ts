@@ -263,3 +263,128 @@ test("another pilot's records stay out of reach, whatever version is sent",{skip
   assert.ok((await act(FLIGHTS,"saveFlightExpenses",id,{},{form:{expensesVersion:""}})).error);
   assert.equal(note(id),"mine");
 });
+
+const SPL="app/(protected)/credentials/spl-actions.ts",HELICOPTER="app/(protected)/credentials/helicopter-actions.ts",BALLOON="app/(protected)/credentials/balloon-actions.ts";
+const amount=(table:string)=>Number(psql(`SELECT COUNT(*) FROM ${table} WHERE user_id=${PILOT}`)),stored=(key:string)=>(preferences()[key] as unknown[]|undefined)?.length??0;
+const evidence=(extra:Fields):Fields=>({date:"2026-02-01",signer:"Test Examiner",reference:"PC-1",note:"",...extra});
+const proof=(extra:Fields)=>evidence({evidence_date:"2026-02-01",...extra});
+const SESSION:Fields={sessionDate:"2026-02-11",deviceType:"FNPT II",qualificationNumber:"Q2",totalTime:"1:30",instruction:"IR",remarks:"twice"};
+const TRAINING_RECORD:Fields={training_kind:"differences",class_or_type:"SEP",aircraft_model:"B23",aircraft_variant:"twice",completed_on:"2026-01-12"};
+const DOCUMENT:Fields={label:"Twice",document_type:"Twice",valid_until:"2027-06-30",validity_mode:"date",warning_days:"30"};
+
+test("an add that is repeated creates one record, and a different one is a second record",{skip:!enabled},async()=>{
+  const cases:Array<[string,string,Fields,Fields,()=>number]>=[
+    [FSTD,"createFstdSession",SESSION,{remarks:"second session"},()=>amount("fstd_sessions")],
+    [PROFILE,"addDocumentCredential",DOCUMENT,{valid_until:"2028-06-30"},()=>amount("user_expiries")],
+    [TRAINING,"addAircraftQualification",TRAINING_RECORD,{completed_on:"2026-01-13"},()=>amount("pilot_qualifications")],
+    [SPL,"addSplProficiencyEvidence",proof({aircraft_context:"SAILPLANE"}),{evidence_date:"2026-02-02"},()=>amount("spl_recency_evidence")],
+    [HELICOPTER,"addHelicopterProficiencyEvidence",proof({helicopter_type:"R44"}),{reference:"PC-2"},()=>amount("helicopter_recency_evidence")],
+    [BALLOON,"addBalloonProficiencyEvidence",proof({balloon_class:"HOT_AIR_BALLOON",balloon_group:"A"}),{note:"other"},()=>amount("bpl_recency_evidence")],
+    [RECENCY,"addRecencyRule",{label:"Twice",window_days:"90",metric:"flights",target:"3",evidence:"ALL",aircraft_class:"",role:""},{target:"4"},()=>stored("recency_rules")],
+    [RECENCY,"addRecencyEvidence",evidence({kind:"LAPL_PROFICIENCY_CHECK",aircraft_class:"SEP",minutes:"60"}),{date:"2026-02-03"},()=>stored("recency_evidence")],
+  ];
+  for(const [file,name,values,other,count] of cases){
+    const before=count(),add=(form:Fields)=>file===FSTD?act(file,name,{},{form}):act(file,name,{form});
+    assert.equal((await add(values)).error,undefined,name);assert.equal(count(),before+1,name);
+    const repeated=await add(values) as State&{success?:string;link?:{href:string}};
+    assert.match(repeated.success??"",/already saved/,name);assert.ok(repeated.link?.href,name);assert.equal(count(),before+1,name);
+    assert.doesNotMatch((await add({...values,...other}) as {success?:string}).success??"",/already saved/,name);assert.equal(count(),before+2,name);
+  }
+});
+
+test("two identical adds at the same moment create one record",{skip:!enabled},async()=>{
+  for(const [file,name,args,table] of [[FSTD,"createFstdSession",[{},{form:{...SESSION,remarks:"moment"}}],"fstd_sessions"],[PROFILE,"addDocumentCredential",[{form:{...DOCUMENT,label:"Moment",document_type:"Moment"}}],"user_expiries"]] as Array<[string,string,unknown[],string]>){
+    const before=amount(table),[a,b]=await Promise.all([worker(file,name,...args),worker(file,name,...args)]);
+    const results=await together(`SELECT pg_advisory_xact_lock(hashtextextended('record-add:${PILOT}',0))`,a,b) as Array<State&{success?:string}>;
+    assert.equal(amount(table),before+1,name);assert.equal(results.filter(item=>/already saved/.test(item.success??"")).length,1,name);
+  }
+});
+
+test("a repeated save of a flight without any time adds it once",{skip:!enabled},async()=>{
+  const values=flight({offBlock:"",takeoff:"",landing:"",onBlock:""}),count=()=>Number(psql(`SELECT COUNT(*) FROM flights WHERE user_id=${PILOT} AND date='${DAY}'`));
+  await act(FLIGHTS,"createFlight",{},{form:values});const first=count();
+  await act(FLIGHTS,"createFlight",{},{form:values});assert.deepEqual([first,count()],[1,1]);
+});
+
+test("adding never changes a licence, rating or rate that is already in the list",{skip:!enabled},async()=>{
+  type Answer=State&{success?:string};
+  const licence:Fields={licence_type:"SPL",licence_number:"ADD-1",authority:"CAA",country:"CZ",validity_mode:"unlimited",logbook_scope:"EASA",holder_address:"Synthetic 1"};
+  assert.equal((await act(PROFILE,"addPilotLicence",{form:licence})).error,undefined);
+  const id=psql("SELECT id FROM pilot_licences WHERE licence_number='ADD-1'"),row=(table:string,where:string)=>psql(`SELECT row_to_json(t)::text||t.xmin::text FROM ${table} t WHERE ${where}`);
+  const rating:Fields={licence_id:id,qualification_type:"TMG",certificate_reference:"R1",validity_mode:"date",valid_until:"2027-05-31"},rate:Fields={registration:"OK-EDIT",aircraft_type:"B23",valid_from:"2026-02-01",currency:"EUR",price_per_hour:"100",dry_price_per_hour:"",source:"Club"};
+  assert.equal((await act(PROFILE,"addQualification",{form:rating})).error,undefined);assert.equal((await act(AIRCRAFT,"saveRate",{form:rate})).error,undefined);
+  for(const [file,name,values,changed,table,where] of [
+    [PROFILE,"addPilotLicence",licence,[{authority:"Other"},{holder_address:"Synthetic 2"}],"pilot_licences",`id=${id}`],
+    [PROFILE,"addQualification",rating,[{valid_until:"2026-05-31"}],"pilot_qualifications",`licence_id=${id}`],
+    [AIRCRAFT,"saveRate",rate,[{price_per_hour:"90"},{currency:"CZK"}],"rates",`user_id=${PILOT} AND registration='OK-EDIT' AND valid_from='2026-02-01'`]] as Array<[string,string,Fields,Fields[],string,string]>){
+    const before=row(table,where),profiles=JSON.stringify(preferences().licence_profiles);
+    assert.match((await act(file,name,{form:values}) as Answer).success??"",/already saved/,name);assert.equal(row(table,where),before,name);
+    for(const change of changed){assert.match((await act(file,name,{form:{...values,...change}})).error??"",/already in/,name);assert.equal(row(table,where),before,name)}
+    assert.equal(JSON.stringify(preferences().licence_profiles),profiles,name);
+  }
+  psql(`UPDATE pilot_licences SET active=FALSE WHERE id=${id}`);
+  assert.equal((await act(PROFILE,"addPilotLicence",{form:{...licence,authority:"New"}})).error,undefined);
+  assert.equal(psql(`SELECT authority||active::text FROM pilot_licences WHERE id=${id}`),"Newtrue","an archived licence comes back");
+});
+
+test("a flight is certified only in the version that was shown",{skip:!enabled},async()=>{
+  const id=await draft({movementEvidenceRecorded:"yes",takeoffsDay:"1",approachesDay:"1",commander:"SELF"}),certified=()=>psql(`SELECT certified_at IS NOT NULL FROM flights WHERE id=${id}`),certify=(rowVersion?:string)=>act(CERTIFICATION,"certifyFlight",id,{form:{confirm:"certify",...(rowVersion?{rowVersion}:{})}});
+  const shown=opened(id).rowVersion;psql(`UPDATE flights SET note='changed elsewhere' WHERE id=${id}`);
+  for(const version of [shown,undefined]){const refused=await certify(version);assert.match(refused.error??"",/This flight changed since you opened it\. Review it again before certifying\./);assert.equal(refused.stale,true);assert.equal(certified(),"f")}
+  // The edit is committed while the certification waits for the row.
+  const seen=opened(id).rowVersion,running=await worker(CERTIFICATION,"certifyFlight",id,{form:{confirm:"certify",rowVersion:seen}}),release=await hold(`UPDATE flights SET note='during' WHERE id=${id}`);
+  running.start();await waiting(1);release();assert.equal((await running.done()).stale,true);assert.equal(certified(),"f");
+  // A locked draft: an old version does not even unlock it, the shown one certifies it.
+  psql(`UPDATE flights SET locked_at=NOW(),locked_by_user_id=${PILOT} WHERE id=${id}`);
+  assert.equal((await certify(seen)).stale,true);assert.equal(psql(`SELECT locked_at IS NOT NULL FROM flights WHERE id=${id}`),"t");
+  const done=await certify(opened(id).rowVersion);assert.equal(done.error,undefined);assert.equal(certified(),"t");
+});
+
+test("an FSTD session is certified only in the version that was shown, and its hash matches",{skip:!enabled},async()=>{
+  assert.equal((await act(FSTD,"createFstdSession",{},{form:{...SESSION,remarks:"certify"}})).error,undefined);
+  const id=psql(`SELECT MAX(id) FROM fstd_sessions WHERE user_id=${PILOT}`),version=()=>psql(`SELECT xmin::text FROM fstd_sessions WHERE id=${id}`),form=(rowVersion?:string)=>({form:{id,confirm:"certify",...(rowVersion?{rowVersion}:{})}}),certified=()=>psql(`SELECT certified_at IS NOT NULL FROM fstd_sessions WHERE id=${id}`);
+  const shown=version(),running=await worker(FSTD,"certifyFstdSession",form(shown)),release=await hold(`UPDATE fstd_sessions SET total_minutes=300 WHERE id=${id}`);
+  running.start();await waiting(1);release();
+  assert.equal((await running.done()).stale,true);assert.equal(certified(),"f");
+  for(const old of [shown,undefined])assert.match((await act(FSTD,"certifyFstdSession",form(old))).error??"",/changed since you opened it/);
+  assert.equal(certified(),"f");assert.equal((await act(FSTD,"certifyFstdSession",form(version()))).error,undefined);assert.equal(certified(),"t");
+  const {fstdCertificationHash}=await importServerModule<{fstdCertificationHash:(row:Record<string,unknown>,user:number,version:number)=>string}>("lib/certification-integrity.ts");
+  const row=JSON.parse(psql(`SELECT row_to_json(t)::text FROM (SELECT id,session_date::text,device_type,qualification_number,instruction,total_minutes,remarks,certification_version,record_revision,correction_reason,certification_hash FROM fstd_sessions WHERE id=${id}) t`)) as Record<string,unknown>;
+  assert.equal(fstdCertificationHash(row,PILOT,2),row.certification_hash);assert.equal(row.total_minutes,300);
+  const correct=(recordRevision?:string)=>act(FSTD,"startFstdCorrection",{form:{id,reason:"Wrong total time entered",...(recordRevision?{recordRevision}:{})}});
+  for(const wrong of ["2",undefined]){assert.ok((await correct(wrong)).error);assert.equal(certified(),"t")}
+  assert.equal((await correct("1")).error,undefined);assert.equal(certified(),"f");
+});
+
+test("settings are saved when an appearance change is written first",{skip:!enabled},async()=>{
+  const {accountSettingsVersion}=await importServerModule<{accountSettingsVersion:(user:number)=>Promise<string>}>("lib/data/user-preferences.ts"),rowVersion=await accountSettingsVersion(PILOT);
+  const [appearance,settings]=await Promise.all([worker(APPEARANCE,"saveAppearance",{form:{appearance:"dark"}}),worker(PROFILE,"saveAccountSettings",{form:{display_name:"Browser Smoke Pilot",timezone:"Europe/Prague",currency:"CZK",home_airport:"LKKU",default_role:"PIC",default_evidence:"EASA",rowVersion}})]);
+  const results=await together(`SELECT user_id FROM user_settings WHERE user_id=${PILOT} FOR UPDATE`,appearance,settings);
+  assert.deepEqual(results.map(item=>item.error),[undefined,undefined]);
+  assert.equal(psql(`SELECT home_airport FROM user_settings WHERE user_id=${PILOT}`),"LKKU");assert.equal(preferences().appearance,"dark");assert.equal(preferences().default_evidence,"EASA");
+});
+
+test("eight simultaneous preference changes are all kept",{skip:!enabled},async()=>{
+  psql(`UPDATE user_settings SET preferences_json='{}'::jsonb WHERE user_id=${PILOT}`);
+  const labels=[1,2,3,4,5,6,7,8].map(item=>`Rule ${item}`),writers=await Promise.all(labels.map(label=>worker(RECENCY,"addRecencyRule",{form:{label,window_days:"90",metric:"flights",target:"3",evidence:"ALL",aircraft_class:"",role:""}})));
+  const release=await hold(`SELECT user_id FROM user_settings WHERE user_id=${PILOT} FOR UPDATE`);
+  for(const writer of writers)writer.start();await waiting(8);release();
+  assert.deepEqual((await Promise.all(writers.map(writer=>writer.done()))).map(item=>item.error),labels.map(()=>undefined));
+  assert.deepEqual((preferences().recency_rules as Array<{label:string}>).map(item=>item.label).sort(),labels);
+});
+
+test("the structured details of a rating refuse an older copy",{skip:!enabled},async()=>{
+  const id=psql(`SELECT MAX(id) FROM pilot_qualifications WHERE user_id=${PILOT} AND active IS TRUE`),version=()=>psql(`SELECT xmin::text FROM pilot_qualifications WHERE id=${id}`);
+  const row=()=>psql(`SELECT to_jsonb(t)::text FROM pilot_qualifications t WHERE id=${id}`),save=(rowVersion?:string)=>act("app/(protected)/credentials/qualification-actions.ts","saveQualificationStructure",{form:{id,category:"CLASS",structured_class:"TMG",...(rowVersion?{rowVersion}:{})}});
+  const old=version();psql(`UPDATE pilot_qualifications SET notes='changed elsewhere' WHERE id=${id}`);
+  const before=row();for(const refused of [old,undefined]){assert.equal((await save(refused)).stale,true);assert.equal(row(),before)}
+  assert.equal((await save(version())).error,undefined);
+});
+
+test("expenses saved from the panel while a flight edit runs are not lost",{skip:!enabled},async()=>{
+  const id=await draft({note:"before"}),version=opened(id);
+  const [panel,edit]=await Promise.all([worker(FLIGHTS,"saveFlightExpenses",id,{},{form:{...expense("Panel"),expensesVersion:version.expensesVersion}}),worker(FLIGHTS,"updateFlight",id,{},{form:flight({note:"edit",...expense("Edit"),...version})})]);
+  const [saved,refused]=await together(`SELECT id FROM flights WHERE id=${id} FOR UPDATE`,panel,edit);
+  assert.equal(saved.error,undefined);assert.equal(refused.stale,true);
+  assert.equal(expenses(id),"Panel");assert.equal(note(id),"before");
+});

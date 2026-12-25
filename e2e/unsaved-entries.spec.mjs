@@ -123,8 +123,8 @@ test("a tab that is behind cannot overwrite a newer save, and merges after a rel
 });
 
 test("a GPS review comes back only after the same track is chosen again",async({page})=>{
-  const kml='<kml xmlns:gx="http://www.google.com/kml/ext/2.2"><gx:Track>'+[0,1,2,3,4,5].map(minute=>`<when>2026-11-05T16:0${minute}:00Z</when>`).join("")+[["14.10 50.10",300],["14.14 50.13",600],["14.20 50.18",650],["14.24 50.21",600],["14.28 50.24",500],["14.30 50.26",300]].map(([place,height])=>`<gx:coord>${place} ${height}</gx:coord>`).join("")+"</gx:Track></kml>";
-  const file=name=>({name,mimeType:"application/vnd.google-earth.kml+xml",buffer:Buffer.from(kml)});
+  const track=day=>'<kml xmlns:gx="http://www.google.com/kml/ext/2.2"><gx:Track>'+[0,1,2,3,4,5].map(minute=>`<when>2026-11-${day}T16:0${minute}:00Z</when>`).join("")+[["14.10 50.10",300],["14.14 50.13",600],["14.20 50.18",650],["14.24 50.21",600],["14.28 50.24",500],["14.30 50.26",300]].map(([place,height])=>`<gx:coord>${place} ${height}</gx:coord>`).join("")+"</gx:Track></kml>";
+  const file=(name,day="05")=>({name,mimeType:"application/vnd.google-earth.kml+xml",buffer:Buffer.from(track(day))});
   page.on("dialog",dialog=>void dialog.accept());
   await loginBrowserPilot(page,"/flights/new");
   await page.getByRole("button",{name:"Import GPS track"}).click();
@@ -136,8 +136,9 @@ test("a GPS review comes back only after the same track is chosen again",async({
   await page.reload();
   await expect(offer(form)).toContainText("Choose the track file evening.kml again first");
   await expect(offer(form).getByRole("button",{name:"Restore unsaved entry"})).toBeDisabled();
-  await source.setInputFiles(file("another.kml"));await expect(form.locator('[name="part_0_note"]')).toHaveValue("");
+  await source.setInputFiles(file("evening.kml","20"));await expect(form.locator('[name="part_0_note"]')).toHaveValue("");
   await expect(offer(form).getByRole("button",{name:"Restore unsaved entry"})).toBeDisabled();
+  await expect(offer(form)).toContainText("This evening.kml is a different recording than the one you reviewed");
   await source.setInputFiles(file("evening.kml"));
   await restore(form);
   for(const [name,value] of [["registration","OK-E2E"],["part_0_departure","ZZUA"],["part_0_offBlock","15:51"],["part_0_note",NOTE]])await expect(form.locator(`[name="${name}"]`),name).toHaveValue(value);
@@ -247,4 +248,65 @@ test("signing out deletes unsaved entries, and nobody else is offered them",asyn
   await button.first().evaluate(node=>node.click());
   await expect(page).toHaveURL(/\/login\?signedOut=1/,{timeout:15000});
   await expect.poll(()=>page.evaluate(()=>Object.keys(localStorage).filter(key=>key.startsWith("flytally:draft")).length)).toBe(0);
+});
+
+/** Two tabs of one flight. `mine` stays behind, `theirs` is saved first; then mine is refused, reloaded and restored. */
+async function overlap(page,id,mine,theirs){
+  const other=await page.context().newPage();
+  await loginBrowserPilot(page,`/flights/${id}`);await other.goto(`/flights/${id}`);
+  for(const tab of [page,other]){await tab.getByRole("tab",{name:/Logbook/}).click();await openAll(tab.locator("form.flight-form"))}
+  const form=page.locator("form.flight-form"),second=other.locator("form.flight-form"),version=stored("xmin::text",id);
+  await mine(form);await theirs(second);
+  await second.getByRole("button",{name:/Save/}).first().click();await expect.poll(()=>stored("xmin::text",id),{timeout:15000}).not.toBe(version);
+  await form.getByRole("button",{name:/Save/}).first().click();
+  await expect(form.getByRole("alert")).toContainText("This flight was changed after you opened it here");
+  await form.getByRole("button",{name:/Reload/}).click();await restore(form);await openAll(form);
+  return form;
+}
+const saveAgain=async(form,id)=>{const version=stored("xmin::text",id);await form.getByRole("button",{name:/Save/}).first().click();await expect.poll(()=>stored("xmin::text",id),{timeout:15000}).not.toBe(version)};
+
+test("landings and pilot-flying counts of two versions are never mixed",async({page})=>{
+  const id=addFlight(5);
+  const form=await overlap(page,id,async mine=>{await mine.locator('input[name="movementEvidenceRecorded"][value="yes"]').check();await mine.locator('[name="note"]').fill(NOTE)},theirs=>theirs.locator('[name="landingsDay"]').fill("5"));
+  await expect(offer(form)).toContainText("These values belong together and the record changed");
+  await expect(offer(form)).toContainText(/Landings and pilot flying\..*Yours:.*Yes.*Saved now:.*5/s);
+  await expect(offer(form)).not.toContainText(/movementEvidence|landingsDay|takeoffsDay/);
+  await expect(form.locator('[name="landingsDay"]')).toHaveValue("5");await expect(form.locator('input[name="movementEvidenceRecorded"][value="yes"]')).not.toBeChecked();
+  await expect(form.locator('[name="note"]')).toHaveValue(NOTE);
+  await saveAgain(form,id);
+  expect(stored("landings_day||'|'||COALESCE(movement_evidence_recorded,FALSE)||'|'||COALESCE(takeoffs_day,0)||'|'||COALESCE(approaches_day,0)||'|'||note",id)).toBe(`5|false|0|0|${NOTE}`);
+});
+
+test("a billing change made elsewhere is not reverted by an aircraft change",async({page})=>{
+  const id=addFlight(6);
+  const form=await overlap(page,id,mine=>mine.locator('select[name="registration"]').selectOption("OK-TMG1"),theirs=>theirs.locator('[name="billingBasis"]').selectOption("AIR"));
+  await expect(form.locator('select[name="registration"]')).toHaveValue("OK-TMG1");await expect(form.locator('[name="billingBasis"]')).toHaveValue("AIR");
+  // The form derived the class from the aircraft, so it is named as a difference too.
+  await expect(offer(form)).toContainText(/now differs from the saved record.*OK-TMG1.*saved now:/s);await expect(offer(form)).toContainText(/Aircraft class: TMG/);
+  await saveAgain(form,id);
+  expect(stored("registration||'|'||billing_basis",id)).toBe("OK-TMG1|AIR");
+});
+
+test("a flight that changed after it was opened is not certified",async({page})=>{
+  const id=addFlight(7);runBrowserSql(`UPDATE flights SET commander='SELF',pic_minutes=60,operation_type='SP',engine_type='SE',aircraft_make='BRM Aero',aircraft_model='Bristell B23',movement_evidence_recorded=TRUE,takeoffs_day=1,approaches_day=1 WHERE id=${id}`);
+  await loginBrowserPilot(page,`/flights/${id}`);
+  const certify=page.locator("form").filter({has:page.locator('input[name="confirm"][value="certify"]')});
+  runBrowserSql(`UPDATE flights SET note='changed elsewhere' WHERE id=${id}`);
+  await certify.getByRole("button",{name:/Certify/}).click();
+  await expect(certify.getByRole("alert")).toHaveText("This flight changed since you opened it. Review it again before certifying.");
+  expect(stored("certified_at IS NULL",id)).toBe("t");
+  await certify.getByRole("button",{name:"Reload the record"}).click();
+  await expect(certify.getByRole("alert")).toHaveCount(0);await certify.getByRole("button",{name:/Certify/}).click();
+  await expect.poll(()=>stored("certified_at IS NOT NULL",id),{timeout:15000}).toBe("t");
+});
+
+test("an entry whose flight is gone is listed and can be discarded",async({page})=>{
+  const id=addFlight(8);await loginBrowserPilot(page,`/flights/${id}`);
+  await page.getByRole("tab",{name:/Logbook/}).click();const form=page.locator("form.flight-form");await openAll(form);
+  await form.locator('[name="note"]').fill(NOTE);await expect.poll(()=>drafts(page)).toBe(1);
+  runBrowserSql(`DELETE FROM flights WHERE id=${id}`);page.on("dialog",dialog=>void dialog.accept());
+  await page.goto("/flights");
+  const list=page.locator("[data-kept-entries]");await expect(list).toContainText("Changes to a flight");
+  await expectNoHorizontalOverflow(page);
+  await list.getByRole("button",{name:/^Discard/}).click();await expect(list).toHaveCount(0);expect(await drafts(page)).toBe(0);
 });
