@@ -1,10 +1,10 @@
 // Backup download, stored backups and the scheduled run, through the real route handlers and
 // server actions on the full production-like schema, with an account of more than 20 MB.
 import assert from "node:assert/strict";
-import { spawn,spawnSync } from "node:child_process";
+import { spawn,spawnSync,type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { registerHooks } from "node:module";
-import { before,describe,test } from "node:test";
+import { afterEach,before,describe,test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { actAs,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
 
@@ -38,9 +38,13 @@ async function read(response:Response){
   for await(const piece of response.body as unknown as AsyncIterable<Uint8Array>)pieces.push(Buffer.from(piece));
   return{text:Buffer.concat(pieces).toString("utf8"),largest:Math.max(...pieces.map(piece=>piece.length))};
 }
+/** A failed test must not leave a session holding its locks. */
+const children:ChildProcess[]=[];
+afterEach(()=>{for(const child of children.splice(0))child.kill()});
 /** A second database session: runs its script, then holds its locks until finish() commits. */
 async function session(script:string){
   const child=spawn("psql",["-d",databaseUrl,"-X","-v","ON_ERROR_STOP=1","-qAt"],{stdio:["pipe","pipe","inherit"]});
+  children.push(child);
   child.stdin.write(`BEGIN;${script};SELECT 'ready';\n`);
   await once(child.stdout,"data");
   return{finish:async(last="")=>{const closed=once(child,"close");child.stdin.end(`${last};COMMIT;\n`);assert.equal((await closed)[0],0)}};
@@ -48,6 +52,7 @@ async function session(script:string){
 /** Runs a script with the server modules in its own process, so that it can wait on a lock while this one goes on. */
 function serverProcess(script:string){
   const child=spawn(process.execPath,["--experimental-strip-types","--input-type=module","-e",`import { importServerModule } from ${JSON.stringify(new URL("./server-modules.ts",import.meta.url).href)};${script}`],{stdio:["ignore","pipe","pipe"],env:process.env});
+  children.push(child);
   let output="",errors="";child.stdout.on("data",data=>{output+=data});child.stderr.on("data",data=>{errors+=data});
   return{done:once(child,"close").then(([code])=>{assert.equal(code,0,errors.slice(-2000));return output.trim()})};
 }
