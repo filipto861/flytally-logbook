@@ -20,5 +20,5 @@ export function BackupDownloadLink({href,className,children}:{href:string;classN
     finally{setReceived(null)}
   };
   return <><a className={className} href={href} onClick={download} aria-disabled={pending||undefined} aria-busy={pending||undefined} data-loading={pending?"true":undefined}>{pending?`Downloading…${received>=1024*1024?` ${(received/1024/1024).toFixed(0)} MB`:""}`:children}</a>{error?<p className="form-error" role="alert">{error}</p>:null}
-    {error&&error!==BACKUP_DOWNLOAD_SIGNED_OUT?<div><a className="secondary-link" href={href} download>Download directly instead</a><p className="muted">Then check the file with “Check an existing FlyTally backup” before you rely on it.</p></div>:null}</>;
+    {error&&error!==BACKUP_DOWNLOAD_SIGNED_OUT?<div className="backup-download-fallback"><a className="secondary-link" href={href} download>Download directly instead</a><small className="muted">Then check the file with “Check an existing FlyTally backup” before you rely on it.</small></div>:null}</>;
 }
