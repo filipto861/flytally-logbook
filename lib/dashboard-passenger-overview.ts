@@ -1,21 +1,17 @@
-import { evaluatePassengerCurrencyMode,daysBetween,type RecencyFlight } from "./recency-engine.ts";
+import { daysBetween,type RecencyFlight } from "./recency-engine.ts";
+import { evaluatePassengerPrivilege,type ClassRatingPrivilege } from "./class-rating-privilege.ts";
 import { credentialValidity } from "./credential-validity.ts";
 import { isAeroplaneIrQualification } from "./regulatory-qualification.ts";
 import { confirmedQualificationMatches,hasConfirmedQualificationStructure,qualificationLogicScope } from "./qualification-record.ts";
 
-export type PassengerClass="SEP"|"TMG";
 export type DashboardPassengerIndicator={
   key:string;label:string;status:"CURRENT"|"NOT CURRENT"|"UNVERIFIED";dueSoon:boolean;
   tone:"neutral"|"warning"|"danger"|"muted";until:string|null;detail:string;
+  /** Why the recorded movements do not decide the status, when the class rating is the reason. */
+  ratingIssue:string|null;
 };
 const t=(v:unknown)=>String(v??"").trim();
 const upper=(v:unknown)=>t(v).toUpperCase();
-const classOf=(row:Record<string,unknown>):PassengerClass|""=>{
-  const name=hasConfirmedQualificationStructure(row)
-    ?confirmedQualificationMatches(row,"CLASS_TYPE","AEROPLANE","PILOT")?qualificationLogicScope(row):""
-    :t(row.qualification_type);
-  const value=upper(name);return value.startsWith("SEP")?"SEP":value.startsWith("TMG")?"TMG":"";
-};
 const isIr=(row:Record<string,unknown>)=>hasConfirmedQualificationStructure(row)?
   confirmedQualificationMatches(row,"INSTRUMENT","AEROPLANE","PILOT")&&isAeroplaneIrQualification(qualificationLogicScope(row)):
   isAeroplaneIrQualification(row.qualification_type);
@@ -42,23 +38,19 @@ const credentialActive=(row:Record<string,unknown>,asOf:string)=>{
   return status==="valid"||status==="warning";
 };
 
-export function activePassengerClasses(licences:readonly {licenceType:string}[],qualificationRows:readonly Record<string,unknown>[]):PassengerClass[]{
-  const classes=new Set<PassengerClass>();
-  if(licences.some(row=>upper(row.licenceType)==="LAPL(A)"))classes.add("SEP");
-  for(const row of qualificationRows){const aircraftClass=classOf(row);if(aircraftClass)classes.add(aircraftClass);}
-  return [...classes].sort();
-}
+const RATING_ISSUES:Record<string,string>={expired:"Class rating not valid","date-missing":"Class rating date needed","land-sea":"Land or sea not recorded"};
 
 export function passengerRecencyOverview(input:{
-  flights:readonly RecencyFlight[];classes:readonly PassengerClass[];
+  flights:readonly RecencyFlight[];privileges:readonly ClassRatingPrivilege[];
   qualifications:readonly Record<string,unknown>[];asOf:string;
 }):DashboardPassengerIndicator[]{
-  const {flights,classes,qualifications,asOf}=input;
+  const {flights,privileges,qualifications,asOf}=input;
   // A saved, unexpired IR is needed for the night IR route; do not infer IR currency.
   const hasIr=qualifications.some(row=>isIr(row)&&credentialActive(row,asOf));
   const hasNight=hasIr||qualifications.some(row=>isNight(row)&&credentialActive(row,asOf));
-  return classes.flatMap(aircraftClass=>(hasNight?["day","night"]:["day"] as const).map(mode=>{
-    const evaluation=evaluatePassengerCurrencyMode([...flights],aircraftClass,hasIr,asOf,mode as "day"|"night");
+  return privileges.flatMap(privilege=>(hasNight?["day","night"]:["day"] as const).map(mode=>{
+    const evaluation=evaluatePassengerPrivilege([...flights],privilege,hasIr,asOf,mode as "day"|"night");
+    const ratingIssue=RATING_ISSUES[String(evaluation.meta?.ratingIssue??"")]??null;
     const until=evaluation.status==="current"&&evaluation.forecastDate?
       new Date(Date.parse(evaluation.forecastDate+"T00:00:00Z")-86400000).toISOString().slice(0,10):null;
     const days=evaluation.forecastDate?daysBetween(asOf,evaluation.forecastDate):Infinity;
@@ -66,11 +58,11 @@ export function passengerRecencyOverview(input:{
     // coverage is secondary, never a replacement for CURRENT.
     const noFlightEvidence=evaluation.status!=="current"&&evaluation.requirements.every(item=>item.current===0);
     const status:DashboardPassengerIndicator["status"]=evaluation.status==="current"?"CURRENT":
-      evaluation.status==="attention"||noFlightEvidence?"UNVERIFIED":"NOT CURRENT";
+      evaluation.status==="attention"||(noFlightEvidence&&!ratingIssue)?"UNVERIFIED":"NOT CURRENT";
     const tone:DashboardPassengerIndicator["tone"]=status==="CURRENT"?"neutral":status==="NOT CURRENT"?"danger":"muted";
     return{
-      key:aircraftClass+"-"+mode,label:aircraftClass+" · "+(mode==="day"?"Day":"Night"),
-      status,tone,until,dueSoon:status==="CURRENT"&&days<=30,
+      key:evaluation.id.replace(/^fcl060-/,""),label:(privilege.flightsAttributable&&!privilege.sea?privilege.aircraftClass:privilege.label)+" · "+(mode==="day"?"Day":"Night"),
+      status,tone,until,ratingIssue,dueSoon:status==="CURRENT"&&days<=30,
       detail:evaluation.status==="current"?"Based on certified recorded PF movements; assumes no new qualifying flights":evaluation.summary,
     };
   }));

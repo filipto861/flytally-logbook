@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activePassengerClasses,passengerRecencyOverview } from "../lib/dashboard-passenger-overview.ts";
+import { passengerRecencyOverview } from "../lib/dashboard-passenger-overview.ts";
+import { classRatingPrivileges } from "../lib/class-rating-privilege.ts";
 import { buildCredentialOverview } from "../lib/dashboard-credential-overview.ts";
 import type { RecencyFlight } from "../lib/recency-engine.ts";
 
@@ -11,7 +12,8 @@ const movement=(date:string,cl="SEP",count=3):RecencyFlight=>({
   takeoffsDay:count,takeoffsNight:0,approachesDay:count,approachesNight:0,
 });
 const qualifying=[{id:1,qualificationType:"SEP",licenceType:"LAPL(A)",validityMode:"recency",validUntil:"",recencyUntil:""}];
-const overview=(flights:RecencyFlight[])=>passengerRecencyOverview({flights,classes:["SEP"],qualifications:[],asOf:today});
+const privileges=classRatingPrivileges([],[{id:1,licence_type:"PPL(A)",qualification_type:"SEP",validity_mode:"date",valid_until:"2027-12-31"}],today);
+const overview=(flights:RecencyFlight[])=>passengerRecencyOverview({flights,privileges,qualifications:[],asOf:today});
 
 test("LAPL SEP dates cannot masquerade as the FCL.140.A engine result",()=>{
   const v=buildCredentialOverview({licences:[],qualifications:qualifying,documents:[],asOf:today}).ratings;
@@ -57,14 +59,15 @@ test("missing movement evidence cannot generate a positive passenger indicator",
 });
 
 test("LAPL(A) maps to SEP, while confirmed unrelated qualification cannot masquerade as SEP",()=>{
-  assert.deepEqual(activePassengerClasses([{licenceType:"LAPL(A)"}],[]),["SEP"]);
-  assert.deepEqual(activePassengerClasses([],[{qualification_type:"SEP(Land)",classification_source:"USER_CONFIRMED",qualification_family:"OTHER",regulatory_category:"OTHER",privilege_role:"PILOT",qualification_scope:"SEP"}]),[]);
-  assert.deepEqual(activePassengerClasses([],[{qualification_type:"TMG",classification_source:""}]),["TMG"]);
+  const classes=(licences:string[],rows:Array<Record<string,unknown>>)=>classRatingPrivileges(licences,rows,today).map(item=>item.aircraftClass);
+  assert.deepEqual(classes(["LAPL(A)"],[]),["SEP"]);
+  assert.deepEqual(classes([],[{qualification_type:"SEP(Land)",classification_source:"USER_CONFIRMED",qualification_family:"OTHER",regulatory_category:"OTHER",privilege_role:"PILOT",qualification_scope:"SEP"}]),[]);
+  assert.deepEqual(classes([],[{qualification_type:"TMG",classification_source:""}]),["TMG"]);
 });
 
 test("passenger night is separately visible only when recorded operational night privilege exists",()=>{
   const qual=[{qualification_type:"NIGHT",classification_source:"",validity_mode:"unlimited"}];
-  const rows=passengerRecencyOverview({flights:[movement("2026-10-20")],classes:["SEP"],qualifications:qual,asOf:today});
+  const rows=passengerRecencyOverview({flights:[movement("2026-10-20")],privileges,qualifications:qual,asOf:today});
   assert.equal(rows.length,2);
   assert.equal(rows[0].label,"SEP · Day");
   assert.equal(rows[1].label,"SEP · Night");
@@ -82,12 +85,12 @@ test("malformed or ambiguous IR/Night validity cannot enable passenger night ind
   ];
   for(const qualification of invalid){
     const rows=passengerRecencyOverview({
-      flights:[movement("2026-10-20")],classes:["SEP"],qualifications:[qualification],asOf:today,
+      flights:[movement("2026-10-20")],privileges,qualifications:[qualification],asOf:today,
     });
     assert.deepEqual(rows.map(row=>row.label),["SEP · Day"],JSON.stringify(qualification));
   }
   const validIr=passengerRecencyOverview({
-    flights:[movement("2026-10-20")],classes:["SEP"],
+    flights:[movement("2026-10-20")],privileges,
     qualifications:[{qualification_type:"IR(A)",validity_mode:"date",valid_until:"2027-02-28"}],asOf:today,
   });
   assert.equal(validIr.length,2);
@@ -95,7 +98,7 @@ test("malformed or ambiguous IR/Night validity cannot enable passenger night ind
   assert.equal(validIr[1].status,"CURRENT");
 
   const validNight=passengerRecencyOverview({
-    flights:[movement("2026-10-20")],classes:["SEP"],
+    flights:[movement("2026-10-20")],privileges,
     qualifications:[{qualification_type:"NIGHT",validity_mode:"unlimited"}],asOf:today,
   });
   assert.equal(validNight.length,2);
@@ -109,3 +112,18 @@ test("no flight evidence stays UNVERIFIED even when saved credentials have a fut
   assert.equal(day.until,null);
 });
 
+test("a pilot without a passenger class gets no passenger indicator, whatever was flown",()=>{
+  assert.deepEqual(passengerRecencyOverview({flights:[movement("2026-10-20")],privileges:classRatingPrivileges(["SPL","PPL(H)"],[],today),qualifications:[],asOf:today}),[]);
+});
+
+test("the dashboard passenger indicator gives the class rating as the reason, not the movements",()=>{
+  const rated=(rows:Array<Record<string,unknown>>)=>passengerRecencyOverview({flights:[movement("2026-10-20")],privileges:classRatingPrivileges([],rows,today),qualifications:[],asOf:today}).map(({label,status,ratingIssue,until})=>({label,status,ratingIssue,until}));
+  const sep=(qualification_type:string,valid_until:string)=>({licence_type:"PPL(A)",qualification_type,validity_mode:"date",valid_until});
+  assert.deepEqual(rated([sep("SEP(land)","2026-10-24")]),[{label:"SEP · Day",status:"NOT CURRENT",ratingIssue:"Class rating not valid",until:null}]);
+  assert.deepEqual(rated([sep("SEP(land)","")]),[{label:"SEP · Day",status:"UNVERIFIED",ratingIssue:"Class rating date needed",until:null}]);
+  assert.deepEqual(rated([sep("SEP(land)","2026-11-02")]),[{label:"SEP · Day",status:"CURRENT",ratingIssue:null,until:"2026-11-02"}]);
+  assert.deepEqual(rated([sep("SEP(land)","2027-11-02"),sep("SEP(sea)","2026-10-01")]),[
+    {label:"SEP(land) · Day",status:"UNVERIFIED",ratingIssue:"Land or sea not recorded",until:null},
+    {label:"SEP(sea) · Day",status:"NOT CURRENT",ratingIssue:"Class rating not valid",until:null},
+  ]);
+});
