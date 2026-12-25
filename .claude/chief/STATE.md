@@ -23,7 +23,7 @@ Browser suite needs a local override here: the container's Chromium build differ
 
 ## Browser baseline
 
-First full run, while eight auditors loaded the machine: 105 passed, 22 failed, 2 skipped (129 tests, 26.7 min). 20 of the 22 failures are test timeouts. The six affected spec files are being rerun on a quiet machine; record the result here before relying on the browser suite as a gate.
+Full run while eight auditors loaded the machine: 105 passed, 22 failed, 2 skipped (129 tests). Rerun of the six affected spec files on a quiet machine: 54 passed, 16 failed, so 8 tests fail on both projects, all by 30 s timeouts, in `gps-rolecrew`, `manual-authority-certification`, `manual-rolecrew-verification` and `n3-m1-entry-review`. Cause not yet determined (candidates: the local Chromium build, the per-query `psql` adapter, or real regressions). Triage belongs to package T1; do not treat the browser suite as a gate before that.
 
 ## Audit results that shape the plan (non-security)
 
