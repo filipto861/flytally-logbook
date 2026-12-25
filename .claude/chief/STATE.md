@@ -1,0 +1,81 @@
+# Chief campaign state
+
+Keep this current; do not append a diary. Unfixed security findings never go here (git-ignored `private.md` and the owner chat only).
+
+## Phase
+
+**2. Plan presented, waiting for owner approval (2026-12-25).** Nothing is implemented. Integration branch: `claude/dazzling-shannon-b45led`, base `ec1f581`.
+
+## Baseline evidence on `ec1f581`
+
+Node 22.24.0 on the audit machine (project and CI require 24).
+
+| Check | Result |
+|---|---|
+| typecheck | pass |
+| unit | 1137/1137 |
+| build | pass |
+| `test:postgres:full` | 49/49 files |
+| `npm audit` | 0 vulnerabilities reported |
+| browser | see "Browser baseline" below |
+
+Browser suite needs a local override here: the container's Chromium build differs from what Playwright 1.65.1 expects, so run it with an untracked config that sets `launchOptions.executablePath` to `/opt/pw-browsers/chromium`.
+
+## Browser baseline
+
+First full run, while eight auditors loaded the machine: 105 passed, 22 failed, 2 skipped (129 tests, 26.7 min). 20 of the 22 failures are test timeouts. The six affected spec files are being rerun on a quiet machine; record the result here before relying on the browser suite as a gate.
+
+## Audit results that shape the plan (non-security)
+
+- The browser/integration fixture (`tooling/bootstrap-browser-smoke-db.mjs`) is hand-written and marks migrations as applied. It lacks 4 triggers, several unique constraints and the auth/invite/reset tables, so signing, join, reset and the purpose trigger are untested.
+- `trg_flytally_sync_flight_purpose` (`lib/v148-schema.ts`) erases the SPL, BPL and LAPL(H) training purpose codes on save.
+- `durationMinutes()` (`lib/easa-logbook.ts`) silently reinterprets anything that is not `H:MM`.
+- Commander is pre-filled with the pilot's own name for non-PIC roles; GPS time changes do not recompute function minutes.
+- Recency: ULL landings credit SEP FCL.060; archived-licence qualifications and expired ratings still count; role `FI` is not credited; snapshot says "Recency OK" with zero evaluations.
+- A failed save (offline, 500, expired session, stale deploy) replaces the flight form with the error page and loses the input.
+- GPS files between 4 and 8 MB crash on save (`bodySizeLimit` 4 MB vs an 8 MB check).
+- GPS detection baseline (simulated, 6,480 runs): T&G recall 0.11 at 1 s, 0.89 at 5 s, 0.26 at 30 s, 0.00 for low-coverage ADS-B; fast types never detected. Harness is in the session scratchpad (`audit-gps/`) and must be committed under `tooling/` by package G1 before any detector change.
+- Dead code: 13 unreachable files, 7 unused server actions, about 42 KB of dead CSS.
+- ADS-B provider research: build postponed; coverage test first (FlyItalyADSB, Flightradar24, Plane Finder candidates).
+
+## Packages (proposed, none approved)
+
+| Id | Goal | Risk | Status |
+|---|---|---|---|
+| T1 | Test fixture built from the real migrations and gates | tests only | proposed |
+| S1 | Framework security update | medium | proposed |
+| S2 | Security package A (sign-in) | high | proposed |
+| S3 | Security package B (shared flights) | high | proposed |
+| S4 | Security package C (exports, proxies, unused actions) | medium | proposed |
+| C1 | Strict time parsing and function-time allocation | high | proposed |
+| C2 | PIC name, aircraft context, PF evidence, Add aircraft | high | proposed |
+| C3 | Recency correctness incl. purpose trigger migration | high, schema | proposed |
+| C4 | Instructor signing: role credit, revocation history | high, schema | proposed |
+| C5 | GPS import correctness (counts, size, dates, night) | medium | proposed |
+| B1 | Save resilience: keep input on failure, stale-save guard | medium | proposed |
+| B2 | Print and list totals, currency label, glider duplicates | medium to high | proposed |
+| B3 | Backup download and cron scaling, deletion leftovers | medium | proposed |
+| G1 | Commit the GPS measurement harness | none | proposed |
+| G2 | Time-normalised detection (remedies A+B+C), unknown states | medium | proposed |
+| U1 | Light-theme contrast, overflow, touch targets, dialogs | low | proposed |
+| U2 | First-flight journey improvements | medium | proposed |
+| K1 | Delete dead files, functions and CSS; shrink icon | low | proposed |
+| K2 | Documents, `.env.example`, user-facing wording | none | proposed |
+| R1 | Release checkpoint | — | proposed |
+
+Proposed for later: ADS-B import build, GPS remedies D to G, CSS tokens and `@layer`, schema-init consolidation, folder restructuring, removal of restore execution code, new certification hash version, external backup copy, monitoring, push redesign.
+
+## Open questions for the owner
+
+Asked in chat on 2026-12-25; record answers here.
+
+1. Release target: continued private beta or public.
+2. Read-only production check (trigger, PostgreSQL major, one NOT NULL constraint) and a production migration for C3.
+3. ULL credit toward SEP FCL.060.
+4. Handling of already certified flights affected by C1 to C3 (report only, no rewrite).
+5. Certification gate for ULL.
+6. Schema change to keep signature revocation history.
+7. Repository visibility.
+8. ADS-B: coverage test budget, lookup limits.
+9. Real GPS tracks with known landing counts.
+10. Account deletion without Training, operator identity, monitoring.
