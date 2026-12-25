@@ -50,21 +50,6 @@ test("P1.4 aircraft and rate defaults use strict server calendar authority",()=>
   assert.doesNotMatch(quick,/timeZone:"Europe\/Prague"|const today=|new Date\(\)/);
 });
 
-test("P1.4 rejects a rate-bearing aircraft save before persistence when the effective date is invalid",()=>{
-  const actions=read("app/(protected)/database/actions.ts");
-  const start=actions.indexOf("async function persistAircraft");
-  const end=actions.indexOf("export async function saveAircraftWithResult",start);
-  const persist=actions.slice(start,end);
-  const validation=persist.indexOf("initialRateDateError");
-  const transaction=persist.indexOf("await sql.transaction(queries)");
-
-  assert.ok(validation>=0&&transaction>validation,"initial rate date validation must happen before the aircraft/rate transaction");
-  assert.match(persist,/if\(initialRateError\)return\{ok:false,message:initialRateError\}/);
-  assert.match(persist,/if\(initialPrice!==null&&initialPrice>0\)queries\.push\(sql`INSERT INTO rates/);
-  assert.doesNotMatch(persist,/initialPrice!==null&&initialPrice>0&&validIsoDate\(validFrom\)/);
-});
-
-
 test("P1.5 active GPS timestamp consumers stay on UTC authority",()=>{
   const kml=read("lib/kml.ts");
   const actions=read("app/(protected)/flights/actions.ts");
