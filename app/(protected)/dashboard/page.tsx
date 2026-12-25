@@ -6,7 +6,8 @@ import type { DashboardLicenceSummary,DashboardQualificationSummary,DashboardDoc
 import { getDashboardPassengerFlights } from "@/lib/data/dashboard-passenger-recency";
 import { getDashboardLaplFlights } from "@/lib/data/dashboard-lapl-flights";
 import { dashboardLaplIndicator } from "@/lib/dashboard-lapl-overview";
-import { activePassengerClasses,passengerRecencyOverview } from "@/lib/dashboard-passenger-overview";
+import { loadPassengerRecency } from "@/lib/dashboard-passenger-overview";
+import { classRatingPrivileges } from "@/lib/class-rating-privilege";
 import { buildDashboardPace } from "@/lib/dashboard-pace";
 import { requireUser } from "@/lib/auth/require-user";
 import { formatDuration,getDashboardOverviewData } from "@/lib/data/dashboard";
@@ -97,9 +98,8 @@ export default async function DashboardPage({searchParams}:{searchParams:Promise
     const laplRecency=!hasLapl?null:laplFlights===null?
       {status:"UNVERIFIED" as const,tone:"muted" as const,forecastDate:null,detail:"Recorded FCL.140.A flight evidence unavailable"}:
       dashboardLaplIndicator(laplFlights,day,preferences.recency_evidence);
-    const passengerClasses=activePassengerClasses(licences,qualificationRows);
-    const passengerFlights=passengerClasses.length?await getDashboardPassengerFlights(session.userId,day):[];
-    const passengerRecency=passengerRecencyOverview({flights:passengerFlights,classes:passengerClasses,qualifications:qualificationRows,asOf:day});
+    const passengerPrivileges=classRatingPrivileges(licences.map(row=>row.licenceType),qualificationRows,day);
+    const passengerRecency=await loadPassengerRecency({privileges:passengerPrivileges,qualifications:qualificationRows,asOf:day},()=>getDashboardPassengerFlights(session.userId,day));
     const pace=buildDashboardPace(paceSource?.months??null,asOf,paceSource?.invalidWindowDates);
     return <div className="ui-page-stack"><DashboardEditorial data={data} recencySnapshot={recencySnapshot} attentionCount={attentionItems.length} actionCount={actionCount} pace={pace} licences={licences} qualifications={qualifications} documents={documents} passengerRecency={passengerRecency} laplRecency={laplRecency} asOf={day}/></div>;
   }

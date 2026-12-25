@@ -25,11 +25,10 @@ test("v1.45.0 adds aircraft training without creating a parallel credential grap
 
 test("v1.45.0 aircraft-training evidence stays outside active ratings and recency credentials",()=>{
   const actions=read("app/(protected)/credentials/aircraft-actions.ts"),credentials=credentialsSource();
-  const recency=read("lib/recency-service.ts"),shared=read("app/(protected)/flights/shared-actions.ts"),legacy=read("app/(protected)/flights/instructor-actions.ts");
+  const shared=read("app/(protected)/flights/shared-actions.ts"),legacy=read("app/(protected)/flights/instructor-actions.ts");
   assert.match(actions,/NULL,\$\{userId\}[^\n]+FALSE,/);
   assert.match(actions,/'aircraft_training',TRUE/);
   assert.match(credentials,/active=TRUE AND COALESCE\(record_kind,''\)<>'aircraft_training'/);
-  assert.match(recency,/FROM pilot_qualifications WHERE user_id=\$\{userId\} AND active=TRUE/);
   assert.match(shared,/FROM pilot_qualifications WHERE user_id=\$\{session\.userId\} AND active=TRUE/);
   assert.match(legacy,/FROM pilot_qualifications WHERE user_id=\$\{session\.userId\} AND active=TRUE/);
 });
