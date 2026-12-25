@@ -236,7 +236,7 @@ test("a flight cannot be edited into another one",{skip:!enabled},async()=>{
 
 test("GPS times cannot turn a flight into another one",{skip:!enabled},async()=>{
   const track=await create(glider("","")),form=new FormData();
-  form.set("kml",trackFile("16:00"));
+  form.set("kml",trackFile("16:00"));form.set("fillBlank","yes");
   const saved=await run(flights.attachKmlTrack(track,{},form));
   assert.ok(saved.success,JSON.stringify(saved));
   const [off,takeoff]=psql(`SELECT off_block||','||takeoff FROM flights WHERE id=${track}`).split(",");
@@ -245,7 +245,7 @@ test("GPS times cannot turn a flight into another one",{skip:!enabled},async()=>
   assert.match((await run(flights.applyGpsTimes(track,{},new FormData()))).error??"",DUPLICATE);
   assert.equal(psql(`SELECT off_block FROM flights WHERE id=${track}`),"08:00");
   const blank=await create(glider("",""));
-  const again=new FormData();again.set("kml",trackFile("16:00"));
+  const again=new FormData();again.set("kml",trackFile("16:00"));again.set("fillBlank","yes");
   assert.match((await run(flights.attachKmlTrack(blank,{},again))).error??"",DUPLICATE);
   assert.equal(psql(`SELECT COUNT(*) FROM flight_tracks WHERE flight_id=${blank}`),"0");
 });

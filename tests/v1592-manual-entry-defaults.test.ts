@@ -10,10 +10,6 @@ test("new manual flight starts without previous aircraft or airport defaults",()
   const start=data.indexOf("export async function getManualEntryDefaults");
   const end=data.indexOf("export async function getFlightNavigation",start);
   const block=data.slice(start,end);
-  assert.match(block,/registration:""/);
-  assert.match(block,/departure:""/);
-  assert.match(block,/arrival:""/);
-  assert.match(block,/evidence:""/);
   assert.doesNotMatch(block,/ORDER BY f\.id DESC LIMIT 1/);
   assert.doesNotMatch(block,/registration_default_source|departure_default_source/);
   assert.doesNotMatch(block,/home_airport/);

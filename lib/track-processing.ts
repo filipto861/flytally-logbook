@@ -10,7 +10,21 @@ export type TrackQuality={
 export type TrackInspection={format:TrackFileFormat;source:TrackSource;points:KmlPoint[];quality:TrackQuality};
 
 const clean=(value:string)=>value.replace(/<!\[CDATA\[|\]\]>/g,"").trim();
-const childText=(source:string,name:string)=>clean(source.match(new RegExp(`<(?:\\w+:)?${name}\\b[^>]*>([\\s\\S]*?)<\\/(?:\\w+:)?${name}>`,"i"))?.[1]||"")||null;
+
+/**
+ * Elements of one name, each up to its nearest closing tag. The scan only moves forward and ends at
+ * the first element that is never closed, so a broken file takes linear time.
+ */
+function* xmlElements(source:string,name:string):Generator<{attributes:string;body:string}>{
+  const open=new RegExp(`<(?:\\w+:)?${name}\\b([^<>]*)>`,"gi"),close=new RegExp(`</(?:\\w+:)?${name}>`,"gi");
+  for(let start=open.exec(source);start;start=open.exec(source)){
+    if(start[1].endsWith("/")){yield{attributes:start[1],body:""};continue}
+    close.lastIndex=open.lastIndex;const end=close.exec(source);if(!end)return;
+    yield{attributes:start[1],body:source.slice(open.lastIndex,end.index)};
+    open.lastIndex=close.lastIndex;
+  }
+}
+function childText(source:string,name:string){for(const element of xmlElements(source,name))return clean(element.body)||null;return null}
 
 function coordinate(value:string):KmlPoint|null{const numbers=clean(value).replaceAll(","," ").split(/\s+/).map(Number);if(numbers.length<2||!Number.isFinite(numbers[0])||!Number.isFinite(numbers[1])||Math.abs(numbers[0])>180||Math.abs(numbers[1])>90)return null;return{lon:numbers[0],lat:numbers[1],alt:Number.isFinite(numbers[2])?numbers[2]:null,time:null}}
 function coordinateList(value:string){const out:KmlPoint[]=[];for(const token of clean(value).split(/\s+/)){const point=coordinate(token);if(point)out.push(point)}return out}
@@ -22,21 +36,53 @@ export function parseKml(source:string){
   const gx:KmlPoint[]=[];
   // ADSBexchange can emit many gx:Track blocks. Reading only the first one
   // turns a real route into a single dot, so every block is collected here.
-  for(const match of source.matchAll(/<(?:\w+:)?Track\b[^>]*>([\s\S]*?)<\/(?:\w+:)?Track>/gi)){const body=match[1],times=[...body.matchAll(/<(?:\w+:)?when\b[^>]*>([\s\S]*?)<\/(?:\w+:)?when>/gi)].map(item=>clean(item[1])),coords=[...body.matchAll(/<(?:\w+:)?coord\b[^>]*>([\s\S]*?)<\/(?:\w+:)?coord>/gi)];coords.forEach((item,index)=>{const point=coordinate(item[1]);if(point){point.time=times[index]||null;pushUnique(gx,point)}})}
+  for(const track of xmlElements(source,"Track")){
+    const times=[...xmlElements(track.body,"when")].map(item=>clean(item.body));let index=0;
+    for(const item of xmlElements(track.body,"coord")){const point=coordinate(item.body);if(point){point.time=times[index]||null;pushUnique(gx,point)}index++}
+  }
   if(gx.length>=2)return normalize(gx);
 
   // FR24-style Point fixes and visual LineStrings are parallel datasets. They
   // must not be mixed or an artificial line appears between unrelated streams.
   const pointStream:KmlPoint[]=[],lineStream:KmlPoint[]=[];
-  for(const match of source.matchAll(/<(?:\w+:)?Placemark\b[^>]*>([\s\S]*?)<\/(?:\w+:)?Placemark>/gi)){const body=match[1],name=childText(body,"name"),description=childText(body,"description"),explicit=childText(body,"when")||childText(body,"begin")||descriptionTimes(name)[0]||null;
-    for(const pointMatch of body.matchAll(/<(?:\w+:)?Point\b[^>]*>([\s\S]*?)<\/(?:\w+:)?Point>/gi)){const coordinates=childText(pointMatch[1],"coordinates");if(!coordinates)continue;const point=coordinateList(coordinates)[0];if(point){point.time=explicit;pushUnique(pointStream,point)}}
-    for(const lineMatch of body.matchAll(/<(?:\w+:)?LineString\b[^>]*>([\s\S]*?)<\/(?:\w+:)?LineString>/gi)){const coordinates=childText(lineMatch[1],"coordinates");if(!coordinates)continue;const times=descriptionTimes(description);coordinateList(coordinates).forEach((point,index)=>{point.time=times[index]||null;pushUnique(lineStream,point)})}
+  for(const {body} of xmlElements(source,"Placemark")){const name=childText(body,"name"),description=childText(body,"description"),explicit=childText(body,"when")||childText(body,"begin")||descriptionTimes(name)[0]||null;
+    for(const item of xmlElements(body,"Point")){const coordinates=childText(item.body,"coordinates");if(!coordinates)continue;const point=coordinateList(coordinates)[0];if(point){point.time=explicit;pushUnique(pointStream,point)}}
+    for(const item of xmlElements(body,"LineString")){const coordinates=childText(item.body,"coordinates");if(!coordinates)continue;const times=descriptionTimes(description);coordinateList(coordinates).forEach((point,index)=>{point.time=times[index]||null;pushUnique(lineStream,point)})}
   }
   if(pointStream.filter(point=>point.time).length>=2)return normalize(pointStream);if(lineStream.length>=2)return normalize(lineStream);if(pointStream.length>=2)return normalize(pointStream);
-  const fallback:KmlPoint[]=[];for(const block of source.matchAll(/<(?:\w+:)?coordinates\b[^>]*>([\s\S]*?)<\/(?:\w+:)?coordinates>/gi))coordinateList(block[1]).forEach(point=>pushUnique(fallback,point));return normalize(fallback.length?fallback:gx);
+  const fallback:KmlPoint[]=[];for(const block of xmlElements(source,"coordinates"))coordinateList(block.body).forEach(point=>pushUnique(fallback,point));return normalize(fallback.length?fallback:gx);
 }
 
-function parseGpx(source:string){const points:KmlPoint[]=[];for(const match of source.matchAll(/<(?:\w+:)?(?:trkpt|rtept)\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?(?:trkpt|rtept)>/gi)){const lat=Number(match[1].match(/\blat=["']([^"']+)/i)?.[1]),lon=Number(match[1].match(/\blon=["']([^"']+)/i)?.[1]);if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)continue;const altitudeText=childText(match[2],"ele"),altitude=altitudeText===null?null:Number(altitudeText),time=childText(match[2],"time");points.push({lat,lon,alt:altitude!==null&&Number.isFinite(altitude)?altitude:null,time})}return normalize(points)}
+const hasUsableTime=(point:KmlPoint)=>Boolean(point.time)&&Number.isFinite(Date.parse(point.time!));
+
+/**
+ * Only recorded track points (<trk>) are the flown track. A planned route (<rte>) was not flown, and
+ * once the file has timed points, a point without a time cannot be placed in the flight.
+ */
+function parseGpx(source:string){
+  const points:KmlPoint[]=[];
+  for(const {attributes,body} of xmlElements(source,"trkpt")){
+    const lat=Number(attributes.match(/\blat=["']([^"']+)/i)?.[1]),lon=Number(attributes.match(/\blon=["']([^"']+)/i)?.[1]);
+    if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)continue;
+    const altitudeText=childText(body,"ele"),altitude=altitudeText===null?null:Number(altitudeText);
+    points.push({lat,lon,alt:altitude!==null&&Number.isFinite(altitude)?altitude:null,time:childText(body,"time")});
+  }
+  const timed=points.filter(hasUsableTime);
+  return normalize(timed.length>=2?timed:points);
+}
+
+export const TRACK_WITHOUT_POINTS="No usable GPS track was found.";
+export const TRACK_PLANNED_ROUTE="This GPX file contains only a planned route, not a recorded flight. Export the recorded track from your navigation app and choose that file.";
+export const TRACK_WITHOUT_TIMES="This file has no usable times, so FlyTally cannot tell when the flight took place and will not guess. Enter the flight manually, save it, then add this file under GPS tracks on that flight. It is kept there as a route only.";
+/** Why a parsed file cannot be shown as a flown track, or "" when it can. */
+export function trackPointsProblem(source:string,fileName:string,points:KmlPoint[]){
+  if(points.length>=2)return"";
+  return trackFileFormat(source,fileName)==="gpx"&&/<(?:\w+:)?rtept\b/i.test(source)?TRACK_PLANNED_ROUTE:TRACK_WITHOUT_POINTS;
+}
+/** Why a parsed file cannot become a new flight, or "" when it can. */
+export function trackImportProblem(source:string,fileName:string,points:KmlPoint[]){
+  return trackPointsProblem(source,fileName,points)||(points.filter(hasUsableTime).length<2?TRACK_WITHOUT_TIMES:"");
+}
 
 function delimiterCount(line:string,delimiter:string){let quoted=false,count=0;for(let index=0;index<line.length;index++){const char=line[index];if(char==='"'){if(quoted&&line[index+1]==='"'){index++;continue}quoted=!quoted}else if(char===delimiter&&!quoted)count++}return count}
 function csvCells(line:string,delimiter:string){const out:string[]=[],push=()=>{out.push(current.trim());current=""};let current="",quoted=false;for(let index=0;index<line.length;index++){const char=line[index];if(char==='"'){if(quoted&&line[index+1]==='"'){current+='"';index++}else quoted=!quoted}else if(char===delimiter&&!quoted)push();else current+=char}push();return out}
@@ -81,6 +127,8 @@ export function isImplausiblePositionTransition(a:KmlPoint,b:KmlPoint,durationSe
   const distance=haversineKm(a,b),speed=distance/(durationSeconds/3600);
   return(distance>=2&&speed>TRACK_GENERAL_IMPLAUSIBLE_SPEED_KMH)||(distance>=.5&&speed>TRACK_SHORT_IMPLAUSIBLE_SPEED_KMH);
 }
+/** Not Math.min/max(...values): spreading a very long log exceeds the engine's argument limit. */
+const lowest=(values:number[])=>values.reduce((a,b)=>Math.min(a,b),Infinity),highest=(values:number[])=>values.reduce((a,b)=>Math.max(a,b),-Infinity);
 const seconds=(a:KmlPoint,b:KmlPoint)=>{if(!a.time||!b.time)return 0;const value=(Date.parse(b.time)-Date.parse(a.time))/1000;return Number.isFinite(value)&&value>0?value:0};
 function speeds(points:KmlPoint[]){const raw=points.map((point,index)=>{if(!index)return 0;const duration=seconds(points[index-1],point);return duration?Math.min(900,haversineKm(points[index-1],point)/(duration/3600)):0});return raw.map((_,index)=>{const window=raw.slice(Math.max(0,index-2),Math.min(raw.length,index+3)).sort((a,b)=>a-b);return window[Math.floor(window.length/2)]||0})}
 const TOUCH_AND_GO_MIN_SPEED_KMH=28;
@@ -166,7 +214,7 @@ function altitudeTouchAndGoIndices(points:KmlPoint[]){
 export function hasAirborneMovement(points:KmlPoint[]){
   if(points.length<2)return false;
   const distance=points.slice(1).reduce((total,point,index)=>total+haversineKm(points[index],point),0),duration=seconds(points[0],points.at(-1)!);
-  const speed=speeds(points),maxSpeed=speed.length?Math.max(...speed):0,alts=points.map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value)),altRange=alts.length>1?Math.max(...alts)-Math.min(...alts):0;
+  const speed=speeds(points),maxSpeed=speed.length?highest(speed):0,alts=points.map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value)),altRange=alts.length>1?highest(alts)-lowest(alts):0;
   return (maxSpeed>=35||(maxSpeed>=18&&altRange>=35))&&(distance>=.7||duration>=60);
 }
 
@@ -246,7 +294,7 @@ export function touchAndGoEvents(points:KmlPoint[]):TouchAndGoEvent[]{
 }
 export function landingCount(points:KmlPoint[]){return Math.max(1,1+touchAndGoEvents(points).length)}
 export function splitPoints(points:KmlPoint[],indices:number[]){if(!indices.length)return[points];const parts:KmlPoint[][]=[];let start=0;for(const raw of indices){const index=Math.max(1,Math.min(points.length-2,raw)),part=points.slice(start,index+1);if(part.length>=2)parts.push(part);start=index+1}const tail=points.slice(start);if(tail.length>=2)parts.push(tail);return parts.length?parts:[points]}
-export function trackStats(points:KmlPoint[]){const alts=points.map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value)),timed=points.filter(point=>point.time);return{pointCount:points.length,distanceKm:points.slice(1).reduce((total,point,index)=>total+haversineKm(points[index],point),0),startUtc:timed[0]?.time??null,endUtc:timed.at(-1)?.time??null,minAlt:alts.length?Math.min(...alts):null,maxAlt:alts.length?Math.max(...alts):null}}
+export function trackStats(points:KmlPoint[]){const alts=points.map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value)),timed=points.filter(point=>point.time);return{pointCount:points.length,distanceKm:points.slice(1).reduce((total,point,index)=>total+haversineKm(points[index],point),0),startUtc:timed[0]?.time??null,endUtc:timed.at(-1)?.time??null,minAlt:alts.length?lowest(alts):null,maxAlt:alts.length?highest(alts):null}}
 export function overview(points:KmlPoint[],max=180){if(points.length<=max)return points;const step=Math.ceil(points.length/max),out=points.filter((_,index)=>index===0||index===points.length-1||index%step===0);if(out.at(-1)!==points.at(-1))out.push(points.at(-1)!);return out.slice(0,max)}
 export function localParts(iso:string|null){if(!iso)return null;const date=new Date(iso);if(Number.isNaN(date.getTime()))return null;const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date).map(part=>[part.type,part.value]));return{date:`${parts.year}-${parts.month}-${parts.day}`,time:`${parts.hour}:${parts.minute}`}}
 
@@ -307,16 +355,17 @@ export function airportCandidateScore(candidates:Array<{lat:number;lon:number}>,
   return{distanceKm,score:distanceKm*.82+support*.10+median*.08};
 }
 
+export const BLOCK_ESTIMATE_TAXI_MINUTES=5;
+
 /** Detect the airborne portion without assuming that the file starts/ends at an airport. */
 export function flightEnvelope(points:KmlPoint[]):FlightEnvelope{
   if(points.length<2)return{takeoffIndex:0,landingIndex:0,offBlockUtc:null,takeoffUtc:null,landingUtc:null,onBlockUtc:null,departureCandidates:points,arrivalCandidates:points};
-  const speed=speeds(points),alts=points.map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value)),floor=alts.length?Math.min(...alts):null;
+  const speed=speeds(points),alts=points.map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value)),floor=alts.length?lowest(alts):null;
   const active=speed.map((value,index)=>value>=50||(value>=18&&floor!==null&&points[index].alt!==null&&points[index].alt!-floor>=45));
   let first=takeoffEvidenceIndex(points,speed),last=-1;if(first<0)first=active.findIndex(Boolean);for(let index=active.length-1;index>=0;index--)if(active[index]){last=index;break}
   if(first<0||last<first){first=0;last=points.length-1}
   const takeoffIndex=Math.max(0,first),landingIndex=Math.min(points.length-1,last),takeoffUtc=points[takeoffIndex].time||points.find(point=>point.time)?.time||null,landingUtc=points[landingIndex].time||[...points].reverse().find(point=>point.time)?.time||null;
-  // The logbook convention is five minutes before take-off / after landing.
-  // All four values remain editable in the confirmation step.
-  const offBlockUtc=shiftedIso(takeoffUtc,-5),onBlockUtc=shiftedIso(landingUtc,5);
+  // An estimate, never evidence: taxi is not measured. The pilot confirms or corrects it before it is stored.
+  const offBlockUtc=shiftedIso(takeoffUtc,-BLOCK_ESTIMATE_TAXI_MINUTES),onBlockUtc=shiftedIso(landingUtc,BLOCK_ESTIMATE_TAXI_MINUTES);
   return{takeoffIndex,landingIndex,offBlockUtc,takeoffUtc,landingUtc,onBlockUtc,departureCandidates:trackEndpointCandidates(points,false),arrivalCandidates:trackEndpointCandidates(points,true)};
 }

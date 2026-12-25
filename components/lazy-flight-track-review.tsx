@@ -34,7 +34,7 @@ export function LazyFlightTrackReview({flightId,current}:{flightId:number;curren
     <section className="panel gps-review-panel">
       <div className="section-heading"><div><p className="eyebrow">GPS REVIEW</p><h2>Saved values vs GPS suggestion</h2></div><span className="gps-demand-badge">Loaded on demand</span></div>
       {suggestion?<div className="gps-review-grid">
-        <article><span>BLOCK</span><strong>{pair(current.offBlock,current.onBlock)}</strong><small>Saved logbook value</small><b>{pair(suggestion.offBlock,suggestion.onBlock)}</b><small>GPS-derived suggestion</small></article>
+        <article><span>BLOCK</span><strong>{pair(current.offBlock,current.onBlock)}</strong><small>Saved logbook value</small><b>{pair(suggestion.offBlock,suggestion.onBlock)}</b><small>Estimate: Takeoff −5 min, Landing +5 min</small></article>
         <article><span>AIR</span><strong>{pair(current.takeoff,current.landing)}</strong><small>Saved logbook value</small><b>{pair(suggestion.takeoff,suggestion.landing)}</b><small>GPS-derived suggestion</small></article>
         <article><span>Landings</span><strong>{current.landings}</strong><small>Saved logbook value</small><b>{suggestion.landings}</b><small>GPS detection · advisory only</small></article>
       </div>:<p className="muted">The track can be displayed, but FlyTally could not produce a complete time suggestion from it.</p>}
