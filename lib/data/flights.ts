@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { calculatedFlightPrice } from "@/lib/billing";
 import { parseRoutePair } from "@/lib/route-filter";
+import { commanderForRole } from "@/lib/role-crew";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 import { ensureV162Schema } from "@/lib/v162-schema";
 
@@ -52,7 +53,8 @@ export async function getManualEntryDefaults(userId:number){
     sql`SELECT display_name FROM users WHERE id=${userId} LIMIT 1`,
   ]) as Array<Array<Record<string,unknown>>>;
   const cfg=settings[0]??{};
-  return {registration:"",departure:"",arrival:"",evidence:"",regulatory_category:"",role:String(cfg.default_role||"PIC").toUpperCase(),commander:String(user[0]?.display_name||""),starts:1};
+  const role=String(cfg.default_role||"PIC").toUpperCase(),pilotName=String(user[0]?.display_name||"");
+  return {registration:"",departure:"",arrival:"",evidence:"",regulatory_category:"",role,commander:commanderForRole({role,commander:"",pilotName,typed:false}),pilotName,starts:1};
 }
 
 export async function getFlightNavigation(userId:number,id:number,filters:FlightFilters={}){

@@ -40,7 +40,7 @@ test("3.4.0 Manual entry makes draft the implicit submit and certification expli
   assert.match(form,/certifyDisabled=\{missing\.length>0\}/);
   assert.match(actions,/intent=String\(form\.get\("intent"\)\|\|"draft"\)/);
   assert.match(actions,/if\(intent==="certify"\)/);
-  assert.match(actions,/certifyStoredFlight\(userId,id\)/);
+  assert.match(actions,/certifyStoredFlight\(userId,id/);
   assert.match(actions,/certify=\$\{outcome\}/);
 });
 
@@ -54,7 +54,7 @@ test("certified correction Save & certify seals exactly the row returned by the 
   assert.match(update,/flight\.locked_at IS NULL AND flight\.certified_at IS NULL/);
   assert.match(update,/RETURNING flight\.id,flight\.xmin::text row_xmin,COALESCE\(flight\.record_revision,1\)::int record_revision/);
   assert.match(update,/if\(String\(form\.get\("intent"\)\|\|"draft"\)==="certify"\)/);
-  assert.match(update,/certifyStoredFlight\(userId,id,String\(rows\[0\]\.row_xmin\?\?""\)\)/);
+  assert.match(update,/certifyStoredFlight\(userId,id,String\(rows\[0\]\.row_xmin\?\?""\)/);
   assert.match(service,/expectedRowXmin\?:string/);
   assert.match(service,/expectedRowXmin!==undefined&&String\(row\.row_xmin\?\?""\)!==expectedRowXmin\)return\{status:"stale"/);
   assert.match(update,/if\(certification\.status==="certified"\)[\s\S]*revalidateFlightCertificationViews\(id\);[\s\S]*redirect\(`\/flights\/\$\{id\}\?certified=1`\)/);

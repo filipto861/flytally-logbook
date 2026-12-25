@@ -24,12 +24,13 @@ function psql(statement:string){
 const row=(id:number)=>JSON.parse(psql(`SELECT row_to_json(f)::text FROM flights f WHERE id=${id}`)||"null") as Record<string,unknown>|null;
 
 let next=9400;
-/** A complete single-pilot PIC draft in the pilot's own SEP aircraft. */
+/** A complete single-pilot PIC draft, flown as pilot flying, in the pilot's own SEP aircraft. */
 function draft(columns:Record<string,string|number>={},userId=PILOT){
   const id=++next;
   const all:Record<string,string|number>={date:"2026-10-20",evidence:"EASA",registration:"OK-E2E",aircraft_type:"B23",aircraft_make:"BRM Aero",aircraft_model:"Bristell B23",
     aircraft_class:"SEP",regulatory_category:"AEROPLANE",operation_type:"SP",engine_type:"SE",departure:"LKLT",arrival:"LKPR",off_block:"11:00",takeoff:"11:05",
-    landing:"11:50",on_block:"12:00",role:"PIC",pic_minutes:60,starts:1,landings_day:1,commander:"Browser Smoke Pilot",task:"Local flight",...columns};
+    landing:"11:50",on_block:"12:00",role:"PIC",pic_minutes:60,starts:1,landings_day:1,commander:"Browser Smoke Pilot",task:"Local flight",
+    movement_evidence_recorded:"true",takeoffs_day:1,approaches_day:1,...columns};
   const values=Object.values(all).map(v=>typeof v==="number"?String(v):`'${v.replaceAll("'","''")}'`);
   psql(`INSERT INTO flights(id,user_id,${Object.keys(all).join(",")}) VALUES(${id},${userId},${values.join(",")})`);
   return id;

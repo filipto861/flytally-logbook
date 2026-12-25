@@ -83,7 +83,9 @@ before(async()=>{
   bootstrapProductionSchema();
   flights=await importServerModule<typeof flights>("app/(protected)/flights/actions.ts");
   fstd=await importServerModule<typeof fstd>("app/(protected)/fstd/actions.ts");
-  ({certifyStoredFlight:certify}=await importServerModule<{certifyStoredFlight:typeof certify}>("lib/flight-certification.ts"));
+  const {certifyStoredFlight}=await importServerModule<{certifyStoredFlight:(userId:number,flightId:number,rowXmin:undefined,pilotFlying:"no")=>ReturnType<typeof certify>}>("lib/flight-certification.ts");
+  // These tests are about times. The pilot has answered that they were not the pilot flying.
+  certify=(userId,flightId)=>certifyStoredFlight(userId,flightId,undefined,"no");
   ({startCertifiedCorrection:startCorrection}=await importServerModule<{startCertifiedCorrection:typeof startCorrection}>("app/(protected)/flights/certification-actions.ts"));
   actAs(PILOT);
 });

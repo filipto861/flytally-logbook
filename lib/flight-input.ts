@@ -7,6 +7,7 @@ import { flightPurposeApplicable,flightPurposeTask,normalizeFlightPurposeCodes,p
 import { regulatoryAircraftCategory,type RegulatoryAircraftCategory } from "./flight-entry-profile.ts";
 import { aircraftCategoryCapabilities,EASA_AIRCRAFT_PROFILE_CLASSES,REGULATORY_AIRCRAFT_CATEGORIES } from "./aircraft-category.ts";
 import { normalizeProfessionalOperationContext,supportsProfessionalContext } from "./professional-context.ts";
+import { pilotFlyingAnswer,type PilotFlyingAnswer } from "./pilot-flying.ts";
 import { roleCrewSaveError,roleCrewSpec } from "./role-crew.ts";
 
 export const EVIDENCE = ["ULL", "EASA"] as const;
@@ -21,7 +22,7 @@ export const BALLOON_OPERATIONS=["FREE","TETHERED"] as const;
 export type BalloonClass=(typeof BALLOON_CLASSES)[number];
 export type BalloonGroup=(typeof BALLOON_GROUPS)[number]|"";
 export type BalloonOperation=(typeof BALLOON_OPERATIONS)[number]|"";
-export type FlightInput={date:string;registration:string;aircraftType:string;aircraftClass:string;regulatoryCategory:RegulatoryAircraftCategory;balloonClass:string;balloonGroup:string;balloonOperation:string;launchMethod:string;launches:number;evidence:string;departure:string;arrival:string;offBlock:string;takeoff:string;landing:string;onBlock:string;starts:number;operationType:string;engineType:string;operatorName:string;flightNumber:string;operationContext:string;landingsDay:number;landingsNight:number;movementEvidenceRecorded:boolean;takeoffsDay:number;takeoffsNight:number;approachesDay:number;approachesNight:number;nightMinutes:number;ifrMinutes:number;picMinutes:number;copilotMinutes:number;dualMinutes:number;instructorMinutes:number;verificationName:string;verificationReference:string;commander:string;instructor:string;role:string;task:string;purposeCode:string;billingBasis:string;note:string};
+export type FlightInput={date:string;registration:string;aircraftType:string;aircraftClass:string;regulatoryCategory:RegulatoryAircraftCategory;balloonClass:string;balloonGroup:string;balloonOperation:string;launchMethod:string;launches:number;evidence:string;departure:string;arrival:string;offBlock:string;takeoff:string;landing:string;onBlock:string;starts:number;operationType:string;engineType:string;operatorName:string;flightNumber:string;operationContext:string;landingsDay:number;landingsNight:number;/** The submitted answer; "" when it was not given or not asked. Not stored. */pilotFlying:PilotFlyingAnswer;movementEvidenceRecorded:boolean;takeoffsDay:number;takeoffsNight:number;approachesDay:number;approachesNight:number;nightMinutes:number;ifrMinutes:number;picMinutes:number;copilotMinutes:number;dualMinutes:number;instructorMinutes:number;verificationName:string;verificationReference:string;commander:string;instructor:string;role:string;task:string;purposeCode:string;billingBasis:string;note:string};
 
 function text(value:unknown,max:number){return String(value??"").trim().slice(0,max)}
 function requiredOption<T extends readonly string[]>(value:string,values:T,label:string){if(!values.includes(value as T[number]))return{error:`Select a valid ${label}.`} as const;return{value:value as T[number]} as const}
@@ -165,10 +166,11 @@ export function normalizeFlightDraft(candidate:FlightDraftCandidate,options:{now
   const credit=creditFlightTime({...timeline,regulatoryCategory,role,nightMinutes,ifrMinutes});if(credit.error!==undefined)return{error:credit.error};
 
   const splTmg=capabilities.movementEvidenceMode==="SFCL_TMG",balloonFlight=capabilities.movementEvidenceMode==="BFCL_TAKEOFF_LANDING",partFclMovements=capabilities.supportsFcl060MovementEvidence;
-  let movementEvidenceRecorded=false,takeoffsDay=0,takeoffsNight=0,approachesDay=0,approachesNight=0;
+  let pilotFlying:PilotFlyingAnswer="",movementEvidenceRecorded=false,takeoffsDay=0,takeoffsNight=0,approachesDay=0,approachesNight=0;
   if(partFclMovements){
     const movement=candidateValue(candidate.movementEvidenceRecorded,"Part-FCL movement evidence");if(movement.error)return{error:movement.error};
-    movementEvidenceRecorded=String(movement.value??"")==="yes";
+    const parsed=pilotFlyingAnswer(movement.value);if(parsed.error!==undefined)return{error:parsed.error};
+    pilotFlying=parsed.answer;movementEvidenceRecorded=pilotFlying==="yes";
   }
   if(splTmg||balloonFlight||movementEvidenceRecorded){
     const day=candidateValue(candidate.takeoffsDay,"Day take-off evidence"),night=candidateValue(candidate.takeoffsNight,"Night take-off evidence");
@@ -192,7 +194,7 @@ export function normalizeFlightDraft(candidate:FlightDraftCandidate,options:{now
   if(enteredLength(task)>FLIGHT_TASK_MAX)return{error:`Task / exercise is too long together with the selected training purpose, which is stored with it. Shorten it from ${enteredLength(cleanTask)} to ${Math.max(0,FLIGHT_TASK_MAX-(enteredLength(task)-enteredLength(cleanTask)))} characters or clear a purpose.`};
   if(enteredLength(note)>FLIGHT_NOTE_MAX)return{error:`Notes are too long: ${enteredLength(note)} of ${FLIGHT_NOTE_MAX} characters. Shorten them before saving.`};
 
-  return{data:{date,registration,aircraftType:text(candidate.aircraftType,80),aircraftClass,regulatoryCategory,balloonClass,balloonGroup,balloonOperation,launchMethod,launches,evidence,departure:text(candidate.departure,16).toUpperCase(),arrival:text(candidate.arrival,16).toUpperCase(),...times,starts,operationType,engineType,operatorName,flightNumber,operationContext,landingsDay:hasLandings?landingsDay:starts,landingsNight:hasLandings?landingsNight:0,movementEvidenceRecorded,takeoffsDay,takeoffsNight,approachesDay,approachesNight,nightMinutes,ifrMinutes,...credit.allocation,verificationName,verificationReference,commander:text(candidate.commander,100),instructor,role,task,purposeCode,billingBasis,note}};
+  return{data:{date,registration,aircraftType:text(candidate.aircraftType,80),aircraftClass,regulatoryCategory,balloonClass,balloonGroup,balloonOperation,launchMethod,launches,evidence,departure:text(candidate.departure,16).toUpperCase(),arrival:text(candidate.arrival,16).toUpperCase(),...times,starts,operationType,engineType,operatorName,flightNumber,operationContext,landingsDay:hasLandings?landingsDay:starts,landingsNight:hasLandings?landingsNight:0,pilotFlying,movementEvidenceRecorded,takeoffsDay,takeoffsNight,approachesDay,approachesNight,nightMinutes,ifrMinutes,...credit.allocation,verificationName,verificationReference,commander:text(candidate.commander,100),instructor,role,task,purposeCode,billingBasis,note}};
 }
 
 export function parseFlightInput(form:FormData,options:{existingPurposeCodes?:unknown[];now?:Date}={}):{data?:FlightInput;error?:string}{

@@ -134,7 +134,7 @@ test("3.4.0 single GPS import exposes draft first and explicit certification sec
   assert.match(actions,/completionIntent==="certify"&&partCount!==1/);
   assert.match(actions,/Multi-flight GPS imports are saved as drafts/);
   assert.match(actions,/completionIntent==="certify"&&prepared\.length===1/);
-  assert.match(actions,/certifyStoredFlight\(userId,lastId\)/);
+  assert.match(actions,/certifyStoredFlight\(userId,lastId/);
 });
 
 test("3.4.0 flight detail uses the same category-aware certification blocker contract as direct certification",()=>{

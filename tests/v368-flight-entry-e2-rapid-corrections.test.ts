@@ -74,7 +74,7 @@ test("E2 GPS Night-time baseline remains conservative and 3.4.1 explains sparse-
   }
 });
 
-test("E2 GPS UX extends SERA to ULL, keeps IFR manual and makes PF evidence optional",()=>{
+test("E2 GPS UX extends SERA to ULL, keeps IFR manual",()=>{
   const gps=read("components/kml-import-form.tsx");
   assert.match(gps,/seraLandingSuggestionEnabled=sourceRequirements\?\.landingMode==="DAY_NIGHT"/);
   assert.match(gps,/seraNightTimeSuggestionEnabled=sourceRequirements\?\.reviewNightIfr===true/);
@@ -82,12 +82,6 @@ test("E2 GPS UX extends SERA to ULL, keeps IFR manual and makes PF evidence opti
   assert.match(gps,/pfSuggestion=sourceRequirements\?\.movementMode==="FCL060_PF"\?gpsPfMovementDayNightSuggestion\(part\):null/);
   assert.match(gps,/gpsNightMinutesSuggestion\(parts\[index\]\?\?\[\]\)/);
   assert.match(gps,/GPS does not prove IFR/);
-  assert.match(gps,/type="checkbox" value="yes" checked=\{review\.pfMovement==="yes"\}/);
-  assert.match(gps,/Leave unchecked unless you were pilot flying/);
-  assert.doesNotMatch(gps,/PF movement evidence <span className="field-hint" aria-hidden="true">Required/);
-  const actions=read("app/(protected)/flights/actions.ts");
-  assert.match(actions,/if\(pf&&pf!=="yes"\)/);
-  assert.doesNotMatch(actions,/needs an explicit pilot-flying movement decision/);
 });
 
 test("E2 aircraft profile default engine is persisted, shared and applied as an editable flight prefill",()=>{

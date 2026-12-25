@@ -100,6 +100,29 @@ export function roleCrewSaveError(spec:RoleCrewSpec,values:RoleCrewValues):strin
   return null;
 }
 
+/** Roles in which the logbook owner is the pilot-in-command. */
+export function isSelfPicRole(role:unknown){
+  const normalized=normalizedRole(clean(role));
+  return normalized!==null&&SELF_PIC_ROLES.has(normalized);
+}
+
+/** Compares names ignoring case, spacing and accents, so "jan novak" is recognised as "Jan Novák". */
+export function samePilotName(left:unknown,right:unknown){
+  const key=(value:unknown)=>clean(value).normalize("NFD").replace(/\p{M}/gu,"").replace(/\s+/g," ").toLowerCase();
+  return key(left)!==""&&key(left)===key(right);
+}
+
+/**
+ * The commander a form shows for a role. The pilot's own name is offered only where the pilot is the
+ * PIC, and is taken back when the role changes. A name the pilot typed is never changed.
+ */
+export function commanderForRole(input:{role:unknown;commander:unknown;pilotName:unknown;typed:boolean}):string{
+  const commander=String(input.commander??"");
+  if(input.typed)return commander;
+  if(isSelfPicRole(input.role))return clean(commander)?commander:clean(input.pilotName);
+  return samePilotName(commander,input.pilotName)?"":commander;
+}
+
 export function resolveRoleCrewPicName(values:RoleCrewPicNameValues):string{
   const commander=clean(values.commander),instructor=clean(values.instructor),verifier=clean(values.verificationName),selfName=clean(values.selfName);
   const spec=roleCrewSpec(clean(values.role),clean(values.evidence));
