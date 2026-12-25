@@ -2,12 +2,13 @@
 
 import { useEffect,useMemo,useState } from "react";
 import { createPortal } from "react-dom";
+import { completeUtcTime } from "@/lib/utc-time-input";
 import { intelligentFlightReview,type IntelligentEntryContext,type IntelligentFlightDraft,type IntelligentInsight } from "@/lib/intelligent-logbook-client-types";
 
 function formDraft(form:HTMLFormElement):IntelligentFlightDraft{
-  const data=new FormData(form),value=(name:string)=>String(data.get(name)??"");
+  const data=new FormData(form),value=(name:string)=>String(data.get(name)??""),time=(name:string)=>completeUtcTime(value(name));
   return{
-    date:value("date"),registration:value("registration"),aircraftType:value("aircraftType"),aircraftClass:value("aircraftClass"),regulatoryCategory:value("regulatoryCategory"),evidence:value("evidence"),role:value("role"),operationType:value("operationType"),engineType:value("engineType"),operatorName:value("operatorName"),flightNumber:value("flightNumber"),operationContext:value("operationContext"),departure:value("departure"),arrival:value("arrival"),offBlock:value("offBlock"),onBlock:value("onBlock"),takeoff:value("takeoff"),landing:value("landing"),starts:value("starts"),landingsDay:value("landingsDay"),landingsNight:value("landingsNight"),movementEvidenceRecorded:data.get("movementEvidenceRecorded")==="yes"?"yes":"",takeoffsDay:value("takeoffsDay"),takeoffsNight:value("takeoffsNight"),approachesDay:value("approachesDay"),approachesNight:value("approachesNight"),
+    date:value("date"),registration:value("registration"),aircraftType:value("aircraftType"),aircraftClass:value("aircraftClass"),regulatoryCategory:value("regulatoryCategory"),evidence:value("evidence"),role:value("role"),operationType:value("operationType"),engineType:value("engineType"),operatorName:value("operatorName"),flightNumber:value("flightNumber"),operationContext:value("operationContext"),departure:value("departure"),arrival:value("arrival"),offBlock:time("offBlock"),onBlock:time("onBlock"),takeoff:time("takeoff"),landing:time("landing"),starts:value("starts"),landingsDay:value("landingsDay"),landingsNight:value("landingsNight"),movementEvidenceRecorded:data.get("movementEvidenceRecorded")==="yes"?"yes":"",takeoffsDay:value("takeoffsDay"),takeoffsNight:value("takeoffsNight"),approachesDay:value("approachesDay"),approachesNight:value("approachesNight"),
   };
 }
 

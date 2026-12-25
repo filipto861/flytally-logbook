@@ -1,5 +1,6 @@
 "use client";
 import { EntryReviewSummary } from "@/components/entry-review-summary";
+import { UtcTimeInput } from "@/components/utc-time-input";
 
 import { useActionState,useEffect,useMemo,useRef,useState,type SyntheticEvent } from "react";
 import Link from "next/link";
@@ -164,10 +165,10 @@ export function FlightForm({defaultCurrency="",action,aircraft,initial={},calend
         <label>Arrival<input name="arrival" value={arrival} onChange={e=>setArrival(e.target.value.toUpperCase())} placeholder="LKLT" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false}/>{!editing&&departure&&arrival!==departure?<small><button className="field-inline-action" type="button" onClick={()=>{markDirty();setArrival(departure)}}>Use {departure} for local flight</button></small>:null}</label>
       </div><div className="intelligent-route-assistance" data-intelligent-route-assistance aria-live="polite" aria-atomic="false"/></div>
       <div className="essential-group essential-time-group"><div className="essential-group-heading"><strong>Times</strong><small>UTC</small></div><div className="form-grid essential-time-grid">
-        <label>Off-block<input name="offBlock" type="time" value={off} onChange={e=>setOff(e.target.value)}/></label>
-        <label>Takeoff<input name="takeoff" type="time" value={takeoff} onChange={e=>setTakeoff(e.target.value)}/></label>
-        <label>Landing<input name="landing" type="time" value={landing} onChange={e=>setLanding(e.target.value)}/></label>
-        <label>On-block<input name="onBlock" type="time" value={on} onChange={e=>setOn(e.target.value)}/></label>
+        <UtcTimeInput label="Off-block" name="offBlock" value={off} onChange={setOff}/>
+        <UtcTimeInput label="Takeoff" name="takeoff" value={takeoff} onChange={setTakeoff}/>
+        <UtcTimeInput label="Landing" name="landing" value={landing} onChange={setLanding}/>
+        <UtcTimeInput label="On-block" name="onBlock" value={on} onChange={setOn}/>
       </div><div className="flight-time-summary" aria-live="polite"><div><span>BLOCK</span><strong>{durationLabel(blockMinutes)}</strong></div><div><span>AIR</span><strong>{durationLabel(airMinutes)}</strong></div>{(takeoff||landing)&&ullBlockTimesMissing(submittedEvidence,off,on)?<small className="field-message-error">{ULL_BLOCK_REQUIRED}</small>:balloonFlight?<small>BFCL flight time is taken from take-off to landing (AIR).</small>:editing?<small>{blockMinutes||airMinutes?"Calculated automatically from the timeline above.":"Enter times above to calculate BLOCK and AIR."}</small>:blockMinutes&&airMinutes?null:<small>Enter times above to calculate BLOCK and AIR.</small>}</div></div>
       {asksPilotFlying?<div className="essential-group essential-movement-group"><div className="essential-group-heading"><strong>Landings &amp; pilot flying</strong></div><div className="form-grid essential-landing-grid">
         <label>Day landings<input name="landingsDay" type="number" min="0" max="99" value={landingsDay} onChange={event=>changeDayLandings(countValue(event.target.value))}/></label>

@@ -426,6 +426,14 @@ test("3.5.0 certified flight can be voided from active logbook while permanent a
 
   const dialog=page.getByRole("dialog",{name:"Remove certified flight?"});
   await expect(dialog).toBeVisible();
+  for(let step=0;step<5;step+=1){
+    await page.keyboard.press("Tab");
+    expect(await dialog.evaluate(node=>node.contains(document.activeElement))).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(launch).toBeFocused();
+  await launch.click();
   await expect(dialog).toContainText("It will no longer appear in Flights, totals, statistics, map, exports or recency/compliance calculations.");
   await expect(dialog).toContainText("The original certification, revision history and removal reason stay permanently preserved in the audit record.");
   const reasonField=dialog.getByLabel(/Reason for removal/);

@@ -23,7 +23,7 @@ export function FlightWorkflowProgress({state,activeTab,onSelectTab}:{state:Flig
   return <section className="flight-workflow" aria-label="Flight record workflow">
     <header><div><p className="eyebrow">RECORD WORKFLOW</p><h2>{heading}</h2><p className="muted">{description}</p></div>
       <div className="flight-workflow-primary">
-        {state.certified?<Link className="primary-button" href={state.shareHref}>Share flight</Link>:state.locked?<button className="secondary-button" type="button" onClick={()=>onSelectTab("overview")}>Open record controls</button>:activeTab==="logbook"&&state.blockers?<span className="flight-workflow-hint">Fix the highlighted issues below</span>:activeTab==="logbook"?<button className="primary-button" type="button" onClick={()=>onSelectTab("overview")}>Continue to certification</button>:<button className="primary-button" type="button" onClick={()=>onSelectTab("logbook")}>{state.blockers?"Review issues":"Edit logbook"}</button>}
+        {state.certified?<Link className="primary-button" href={state.shareHref}>Share flight</Link>:state.locked?<button className="secondary-button" type="button" onClick={()=>onSelectTab("overview")}>Open record controls</button>:activeTab==="logbook"&&state.blockers?<span className="flight-workflow-hint">Fix the issues listed on this page</span>:activeTab==="logbook"?<button className="primary-button" type="button" onClick={()=>onSelectTab("overview")}>Continue to certification</button>:<button className="primary-button" type="button" onClick={()=>onSelectTab("logbook")}>{state.blockers?"Review issues":"Edit logbook"}</button>}
       </div>
     </header>
     <div className="flight-workflow-steps">

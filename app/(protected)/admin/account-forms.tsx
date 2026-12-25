@@ -38,6 +38,6 @@ export function SetPasswordForm({id,name}:{id:string;name:string}){
   return <><form {...form} className="inline-action">
     <input type="hidden" name="id" value={id}/>
     <input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={128} aria-label={`New password for ${name}`} placeholder="New password" required/>
-    <PendingActionButton pendingLabel="Saving…">Set</PendingActionButton>
+    <PendingActionButton className="secondary-button" pendingLabel="Saving…">Set</PendingActionButton>
   </form><Result state={state}/></>;
 }

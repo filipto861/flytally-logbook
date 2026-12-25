@@ -36,8 +36,8 @@ FlyTally is a pilot's working instrument used at a desk, on an iPad in the cockp
 | `--surface-muted` | `#0b1727` | `#f1f5f9` | Sidebar, chart/map backgrounds, disabled fields |
 | `--surface-hover` / `--ui-hover` | `#172b43` | `#eaf1f7` | Hover surfaces |
 | `--line` (= `--border`) / `--line-soft` / `--line-strong` | `#203650` / `#192d44` / `#36516f` | `#d5dee8` / `#e4eaf0` / `#b6c5d5` | Default border / quiet divider / interactive border |
-| `--control-bg` / `--control-hover` / `--control-border` | `#0a1626` / `#12263c` / `#29415e` | `#ffffff` / `#f4f8fb` / `#c8d4e0` | Form controls |
-| `--text` / `--text-soft` / `--muted` | `#edf5ff` / `#c7d6e7` / `#8ea3bb` | `#102033` / `#34485f` / `#66788d` | Primary / strong secondary / muted text |
+| `--control-bg` / `--control-hover` / `--control-border` | `#0a1626` / `#12263c` / `#51708f` | `#ffffff` / `#f4f8fb` / `#788a9d` | Form controls; the border keeps 3:1 against the page |
+| `--text` / `--text-soft` / `--muted` | `#edf5ff` / `#c7d6e7` / `#8ea3bb` | `#102033` / `#34485f` / `#56677a` | Primary / strong secondary / muted text |
 | `--accent` / `--accent-strong` | `#34d399` / `#10b981` | `#0b946e` / `#087557` | Brand green: fills (`--accent`), small green text (`--accent-strong`) |
 | `--accent-soft` / `--accent-contrast` | green 13% / `#03251b` | green 10% / `#ffffff` | Selected backgrounds / text on accent fill |
 | `--accent2` / `--link` | `#38bdf8` / `#67d5fb` | `#087fb8` / `#066f9f` | Brand blue / text links |
@@ -49,7 +49,7 @@ FlyTally is a pilot's working instrument used at a desk, on an iPad in the cockp
 
 `:root` in the same file also holds `--light-*-hover` helper tokens that `theme.css` and `light-interactions.css` use for light-mode hover and selected states.
 
-**Contrast rules (light theme).** `--accent` on white is 3.84:1, `--accent2` is 4.43:1, and `--muted` on `--bg` is 4.22:1, so none of them is acceptable for normal-size text. Use `--accent-strong` (5.69:1) for green text, `--link` (5.55:1) for links, and `--text-soft` for secondary text that sits directly on `--bg`. The accent colours stay fine for fills, borders, large text and icons. The brand gradient `linear-gradient(135deg,var(--accent2),var(--accent))` is reserved for brand marks such as `.brand-mark` and `.brand-symbol`.
+**Contrast rules (light theme).** `--accent` on white is 3.84:1 and `--accent2` is 4.43:1, so neither is acceptable for normal-size text. Use `--accent-strong` (5.69:1) for green text and `--link` (5.55:1) for links. `--muted` reaches 4.5:1 on every surface token, including `--bg`. Status text uses `--{success,warning,danger}-text` on the matching `-bg`, never a literal colour. The accent colours stay fine for fills, borders, large text and icons. The brand gradient `linear-gradient(135deg,var(--accent2),var(--accent))` is reserved for brand marks such as `.brand-mark` and `.brand-symbol`.
 
 ### Spacing, geometry and state: `app/ui-system.css`
 
@@ -59,7 +59,7 @@ FlyTally is a pilot's working instrument used at a desk, on an iPad in the cockp
 | `--ui-card-gap` | 16 px | Gap between cards and inside grids |
 | `--ui-section-gap` / `--ui-page-gap` | 24 px | Between page sections; `.ui-page-stack` drops to 20 px on phones |
 | `--ui-card-padding` / `--ui-card-padding-mobile` | 22 px / 16 px | Panel padding |
-| `--ui-control-min-height` / `--ui-touch-min-height` | 40 px / 44 px | Control height, touch target |
+| `--ui-control-min-height` / `--ui-touch-min-height` | 44 px / 44 px | Control height, touch target |
 | `--ui-radius-control` / `--ui-radius-card` | 11 px / 17 px | Declared radii; see "Effective values" below. Pills and badges use 999 px |
 | `--ui-loading-opacity` | .58 | Pending buttons |
 | `--mobile-shell-height` | 64 px (≤ 820 px) | Height of the mobile top bar; used for `scroll-padding` and `scroll-margin` |
@@ -87,7 +87,7 @@ Use `components/nav-icon.tsx` (`<NavIcon name="…"/>`): 24×24 viewBox, `stroke
 
 ## 4. Page layout
 
-- The protected shell is `components/app-shell.tsx`: `.app-grid[data-appearance]`, then the skip link, then `Sidebar`, then `<main id="main-content" class="content" tabIndex={-1}>`, then `.shell-workspace`. `PwaClient` (offline banner) and the push onboarding prompt render after `main`.
+- The protected shell is `components/app-shell.tsx`: `.app-grid[data-appearance]`, then the skip link, then `Sidebar`, then `<main id="main-content" class="content" tabIndex={-1}>`, then `.shell-workspace`. `PwaClient` (offline banner) renders after `main`. The push invitation is an ordinary card in the dashboard columns, between the recency card and total flying time. It is never fixed or sticky, and it steps aside while a form or dialog is open.
 - A protected route wraps its content in `<div className="ui-page-stack">`. That container owns the vertical rhythm, so do not add route-level margins.
 - Each page opens with `<header className="page-header">`, containing an eyebrow, an `h1`, a `p.page-lead.muted`, and the primary action(s) on the right. On phones the actions stack at full width. The legacy `.page-heading` is not used for new work.
 - Within a page, use `.panel` (bordered surface) with a `.section-heading` (title plus inline status/action). Card grids are `.metric-grid` / `.metric`. Tables are `.table-panel > .table-scroll > table`; `.table-scroll` scrolls horizontally inside the card and never widens the page.
@@ -125,7 +125,7 @@ Use `components/nav-icon.tsx` (`<NavIcon name="…"/>`): 24×24 viewBox, `stroke
 
 ## 6. Forms, pending state and feedback
 
-- **Labels.** Wrap the control: `<label>Text<input …/></label>`. Use the correct input types: `date` and `time` (ISO values), `email`, and `number` with a decimal `step` for money. Logbook durations are **H:MM text**, never decimal hours.
+- **Labels.** Wrap the control: `<label>Text<input …/></label>`. Use the correct input types: `date` (ISO value), `email`, and `number` with a decimal `step` for money. Flight times use `components/utc-time-input.tsx` (24-hour `HH:MM` text, UTC), which completes `0930`, `930`, `9:30` and `09.30` when the pilot leaves the field, because a native `time` input follows the device locale and can show AM/PM. Logbook durations are **H:MM text**, never decimal hours.
 - **Required cue.** Only in forms that mix optional and required fields, put `<span className="field-hint" aria-hidden="true">Required</span>` inside the label text. Native `required` remains the source of validation and accessibility.
 - **Validation timing.** Show no errors before the user interacts. Native validation runs on submit. After a failed submit, show an inline message next to the section plus one form-level `.form-error` with `role="alert"`. Success messages use `role="status"`. High-value flight forms keep their review/blocker panel (`.entry-save-blockers`, `.entry-blocker-link`).
 - **Pending contract.** Every server-action submit uses `components/pending-action-button.tsx`, which must sit inside the `<form action={…}>`. It reads `useFormStatus` and, while pending, sets `disabled`, `aria-busy` and `data-loading="true"`, and swaps in `pendingLabel`. Use an action-specific label with an ellipsis character: "Saving…", "Removing…", "Requesting…". CSS in `ui-system.css` adds a spinner via `::after` and dims the button to `--ui-loading-opacity`. `form[aria-busy="true"]` dims its submit buttons the same way. Wrap the label in `PendingActionLabel` (`current` plus a hidden `reserve` label) so the width stays the same during the swap.
@@ -151,7 +151,7 @@ Other conventions:
 - **Focus.** The effective ring is a 2 px solid outline in `var(--accent2)`, offset 2 px, plus the `var(--focus-ring)` halo (from `globals.css` and `v150-ui-system.css`). Never write `outline: none` on an interactive element. A custom ring must be at least as visible, use `--focus-color` or `--accent2`, and keep a 2 px offset. Focused elements inside sticky chrome need a `scroll-margin`, which the flight form and modals already set.
 - **Keyboard.** Every action must be reachable and operable by keyboard in a logical order. Only real buttons and links get click handlers, never a `div`/`span` with `onClick`. Escape closes dialogs and menus, and focus returns to the opener. The skip link `.skip-link` → `#main-content` is in the shell, and the mobile nav drawer traps focus and closes on Escape.
 - **Contrast.** Normal text must reach WCAG AA (4.5:1) in both themes. Follow the token rules in section 3 and never stack `opacity` on `--muted` text.
-- **Touch targets.** At least 44 px tall on coarse pointers and at ≤ 820 px. Icon-only controls must also be at least 44 px **wide** (`v300-u6-acceptance.css` lists `.mobile-toggle`, `.sidebar-toggle`, `.modal-close`, `.aircraft-crop-close`, `.play-button` and the notification bell; add new icon buttons there). Checkboxes and radios are at least 20 px.
+- **Touch targets.** At least 44 px tall at every width and for every pointer (the `:where(…)` rule in `ui-system.css`). Icon-only controls must also be at least 44 px **wide** (`v300-u6-acceptance.css` lists `.mobile-toggle`, `.sidebar-toggle`, `.modal-close`, `.aircraft-crop-close`, `.play-button` and the notification bell; add new icon buttons there). Checkboxes and radios are at least 20 px.
 - **Live regions.** Errors use `role="alert"` and async success or progress uses `role="status"`. The offline banner uses `role="status" aria-live="polite"`. Status must never be carried by colour or a hover-only badge alone.
 - **Reduced motion.** A global `prefers-reduced-motion: reduce` rule collapses all transitions and animations to .01 ms (`globals.css`, `v1342-ui-polish.css`). New motion still needs a static alternative that keeps the state feedback. Because of the global rule, the pending spinner freezes, so the pending label text must carry the state on its own.
 - **Forced colors.** `forced-colors: active` rules give buttons a `ButtonText` border and mark the active nav item with `Highlight`. Keep custom controls visible in that mode.
@@ -199,8 +199,8 @@ All figures below were measured on this checkout. "Effective" values come from h
   - Dark inputs use the literal `#07131b` instead of `--control-bg`.
 - **The specificity race is the escape hatch.** Later layers win with long selectors (`.app-grid .shell-workspace > .ui-page-stack > …`) and `!important`: 168 uses across app CSS (55 in `globals`, 43 in `ui-system`), plus many in `sidebar.module.css`.
 - **Duplicate and conflicting tokens.**
-  - `v1342-ui-polish.css` declares `--ui-radius-control:7px`, `--ui-radius-panel:9px`, `--ui-control-min:38px`, `--ui-touch-min:44px` and `--ui-hover`.
-  - `ui-system.css` redeclares `--ui-radius-control:11px` and adds the parallel `--ui-radius-card`, `--ui-control-min-height` and `--ui-touch-min-height`. Inputs still use the 38 px `--ui-control-min`.
+  - `v1342-ui-polish.css` declares `--ui-radius-control:7px`, `--ui-radius-panel:9px`, `--ui-control-min:44px`, `--ui-touch-min:44px` and `--ui-hover`.
+  - `ui-system.css` redeclares `--ui-radius-control:11px` and adds the parallel `--ui-radius-card`, `--ui-control-min-height` and `--ui-touch-min-height`. Inputs use `--ui-control-min`.
   - `globals.css` declares the palette twice (base `:root`, then the screen block with `--bg:#071018`, `--accent:#4fd1b1`, `--shadow-*: none`) before `v150` replaces it.
   - Aliases overlap: `--panel`/`--surface`, `--panel2`/`--surface-raised`, `--line`/`--border`.
   - The dark background differs by context: `#071018` in `layout.tsx` `themeColor` and `--flytally-chrome` (`v136-mobile.css`), but `#07111f` in `v150`, `manifest.ts` and the standalone rule.
@@ -210,7 +210,7 @@ All figures below were measured on this checkout. "Effective" values come from h
   - `.primary-button`: 15 files. `.secondary-button`: 13. Form `input` rules: 16.
   - `.sidebar`: 9 global files plus `sidebar.module.css`. `sidebar-adaptive-v3.css` and `sidebar-adaptive-v42.css` both restyle the desktop sidebar at ≥ 821 px, and v4.2 exists to "resolve V3/legacy cascade".
   - `.page-header` and `.panel`: 8–9 files each.
-  - The 44 px touch minimum: `globals.css` (1.23 mobile ergonomics, with 44/46/48/50 px variants), `v1342` (≤ 820), `ui-system` (`pointer:coarse`), `v300-u6-acceptance` (≤ 820 or coarse) and `flight-detail-f3`.
+  - The 44 px touch minimum: `globals.css` (1.23 mobile ergonomics, with 44/46/48/50 px variants), `v1342` (≤ 820), `ui-system` (all controls), `v300-u6-acceptance` (≤ 820 or coarse) and `flight-detail-f3`.
   - The reduced-motion kill switch: twice (`globals.css` v1.13 and `v1342`), plus 6 file-local blocks.
 - **Breakpoint sprawl.** There are 33 distinct width values. The main ones are 820 (31 uses), 700 (32), 600 (32), 760 (20), 520 (10), 1100 (9), 900 (8) and 360 (5). One-offs include 350, 380, 430, 460, 480, 560, 610, 620, 650, 720, 780, 800, 850, 980, 1000, 1150, 1180, 1200, 1280, 1400, 1499 and 1500. 760 and 700 overlap the role of 820 and 600.
 - **Dead or overridden declarations.** Example: the early `.login-card` rule (24 px radius, backdrop blur) is overridden later in the same file. Older tokens such as `--ui-radius-panel` are used only twice. Off-scale structural spacing (14, 15, 18, 22, 26, 28, 30 px) remains in older sections.

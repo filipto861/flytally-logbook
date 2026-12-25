@@ -1,6 +1,6 @@
 /* FlyTally v1.47 — Everyday UX refinement */
 .saved-next-flight{display:flex;align-items:center;gap:8px;margin:-8px 0 18px;padding:10px 13px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:11px;background:color-mix(in srgb,var(--accent) 8%,var(--panel));font-size:.78rem}
-.saved-next-flight strong{color:var(--accent)}
+.saved-next-flight strong{color:var(--accent-strong)}
 .saved-next-flight span{color:var(--muted)}
 
 .flight-secondary-panel{margin-top:0}

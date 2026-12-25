@@ -8,6 +8,7 @@ import { dashboardRecencyView } from "@/lib/recency-status-view";
 import type { RecencySnapshot } from "@/lib/recency-service";
 import type { DashboardPaceView } from "@/lib/dashboard-pace";
 import { DashboardPace } from "@/components/dashboard-pace";
+import { PushNotificationOnboarding } from "@/components/push-notification-onboarding";
 
 const numberLabel=(value:number,singular:string,plural:string)=>`${value} ${value===1?singular:plural}`;
 
@@ -31,6 +32,7 @@ export function DashboardEditorial({data,recencySnapshot,actionCount,attentionCo
       <Link href="/flights/new" className="d1v11-mobile-add">＋ Add flight</Link>
     </header>
     <div className="d1v11-columns">
+      <PushNotificationOnboarding/>
       <section className="d1v11-summary" aria-label="Flying summary">
         <div className="d1v11-summary-header"><span className="d1v11-kicker">TOTAL FLYING TIME</span><span className="d1v11-pill">ALL TIME</span></div>
         <strong className="d1v11-total">{formatDuration(data.total.minutes)}</strong>

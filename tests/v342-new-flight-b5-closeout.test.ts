@@ -18,8 +18,8 @@ const contrast=(a:string,b:string)=>{
 test("B5 measured helper and action colors meet normal-text AA on New Flight surfaces",()=>{
   const tokens=read("app/v150-ui-system.css");
   const ui=read("app/ui-system.css");
-  for(const token of ["--muted:#8ea3bb","--panel:#0e1b2d","--link:#67d5fb","--muted:#66788d","--panel:#ffffff","--link:#066f9f"])assert.ok(tokens.includes(token),token);
-  for(const [fg,bg] of [["#8ea3bb","#0e1b2d"],["#67d5fb","#0e1b2d"],["#66788d","#ffffff"],["#066f9f","#ffffff"]])assert.ok(contrast(fg,bg)>=4.5,`${fg} on ${bg} must meet 4.5:1`);
+  for(const token of ["--muted:#8ea3bb","--panel:#0e1b2d","--link:#67d5fb","--muted:#56677a","--panel:#ffffff","--link:#066f9f"])assert.ok(tokens.includes(token),token);
+  for(const [fg,bg] of [["#8ea3bb","#0e1b2d"],["#67d5fb","#0e1b2d"],["#56677a","#ffffff"],["#066f9f","#ffffff"]])assert.ok(contrast(fg,bg)>=4.5,`${fg} on ${bg} must meet 4.5:1`);
   assert.match(ui,/\.entry-summary-action\{color:var\(--link\)\}/);
 });
 
