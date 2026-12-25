@@ -57,7 +57,7 @@ On the base commit 8 tests failed repeatedly. T1 found the cause: with the full 
 | B3 | Backup download and cron scaling, deletion leftovers | medium | **merged**: verify and postgres full green on integration; browser run pending. Known limits: several stuck accounts can delay nightly backups (needs stored attempt record); a name can remain in an orphaned aircraft-share notification |
 | G1 | Commit the GPS measurement harness | none | **merged** `d0080b5`: `npm run test:gps-accuracy` gate passes, baseline reproduced |
 | G2 | Time-normalised detection (remedies A+B+C), unknown states | medium | approved |
-| U1 | Light-theme contrast, overflow, touch targets, dialogs | low | review fixes in progress (invitation as in-flow card, numeric time entry, merge) |
+| U1 | Light-theme contrast, overflow, touch targets, dialogs | low | **merged**; integration 08c2d83: verify 1215/1215, browser 161 passed / 2 skipped / 0 failed (postgres not re-run: no SQL changed). Owner to confirm typed time entry on iPhone |
 | U2 | First-flight journey improvements | medium | approved |
 | K1 | Delete dead files, functions and CSS; shrink icon | low | approved |
 | K2 | Documents, `.env.example`, user-facing wording | none | approved |
