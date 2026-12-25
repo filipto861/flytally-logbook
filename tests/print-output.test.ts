@@ -31,7 +31,7 @@ test("shortened remarks say so and keep the full text",()=>{
 
 test("remarks name the supervisor and derive the FCL.140.A marker from the structured purpose",()=>{
   assert.equal(flightPrintRemarks({role:"PICUS",verification_name:"A. B.",verification_reference:"R1"},90).text,"PIC(US): A. B. · R1");
-  assert.equal(flightPrintRemarks({role:"DUAL",purpose_code:"LAPL_REFRESHER",task:"FCL.140.A refresher training · stalls"},90).text,"FCL.140.A REFRESHER · stalls");
+  assert.equal(flightPrintRemarks({role:"DUAL",purpose_code:"LAPL_FCL140A_REFRESHER",task:"FCL.140.A refresher training · stalls"},90).text,"FCL.140.A REFRESHER · stalls");
 });
 
 test("a date range is printed as an extract whose totals cover only that range",()=>{
