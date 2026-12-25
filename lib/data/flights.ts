@@ -54,7 +54,7 @@ export async function getManualEntryDefaults(userId:number){
   ]) as Array<Array<Record<string,unknown>>>;
   const cfg=settings[0]??{};
   const role=String(cfg.default_role||"PIC").toUpperCase(),pilotName=String(user[0]?.display_name||"");
-  return {registration:"",departure:"",arrival:"",evidence:"",regulatory_category:"",role,commander:commanderForRole({role,commander:"",pilotName,typed:false}),pilotName,starts:1};
+  return {registration:"",departure:"",arrival:"",evidence:"",regulatory_category:"",role,commander:commanderForRole({role,commander:"",pilotName,typed:false}),pilotName};
 }
 
 export async function getFlightNavigation(userId:number,id:number,filters:FlightFilters={}){
