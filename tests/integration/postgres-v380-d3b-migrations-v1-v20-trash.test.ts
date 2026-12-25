@@ -307,7 +307,7 @@ test("NEGATIVE CONTROL D3b-1e (pre-fix): no-lock GPS INSERT can orphan child dur
   const end=action.indexOf("export async function deleteTrack(",start);
   assert.ok(start>=0 && end>start,"Track writer source boundary not found");
   const writer=action.slice(start,end),tick=String.fromCharCode(96);
-  assert.ok(writer.includes("await sql"+tick+"SELECT id,locked_at FROM flights"),"Track writer has an unlocked parent read");
+  // The unlocked parent read of the real action is proven in postgres-flight-time-actions.test.ts.
   const insertAt=writer.indexOf("queries.push(sql"+tick+"INSERT INTO flight_tracks(");
   const updateAt=writer.indexOf("queries.push(sql"+tick+"UPDATE flights SET ");
   assert.ok(insertAt>=0 && updateAt>insertAt,"Track INSERT remains before final parent UPDATE");
