@@ -1,5 +1,5 @@
 import { resolveRegulatoryAircraftCategory } from "./aircraft-category.ts";
-import { allocatedFunctionTimes,formatEasaDuration } from "./easa-logbook.ts";
+import { allocatedFunctionTimes,creditedFlightMinutes,formatEasaDuration,ULL_BLOCK_REQUIRED,ullBlockRequired } from "./easa-logbook.ts";
 import { isAuxiliaryLogbookRole,pilotInCommandName } from "./logbook-print.ts";
 import { roleRequiresMultiPilotOperation } from "./professional-context.ts";
 
@@ -103,17 +103,18 @@ function categorySpecificFlightCompliance(row:Record<string,unknown>,pilotName:s
 }
 
 /**
- * The only gate for ULL records: the stored function time must match the credited flight time
- * (BLOCK, or AIR when BLOCK is not recorded). FCL.050 content rules do not apply to ULL.
+ * The only gate for ULL records: the stored function time must match the flight time that
+ * creditedFlightMinutes() credits, and a flight with AIR but no credited time is refused. FCL.050 content rules do not apply to ULL.
  */
 function ullFunctionTimeCompliance(row:Record<string,unknown>):ComplianceIssue[]{
   if(row.certified_at)return[];
-  const role=upper(row.role),block=number(row.block_minutes)||duration(row.off_block,row.on_block),credited=block||number(row.air_minutes)||duration(row.takeoff,row.landing),expected=allocatedFunctionTimes(role,credited);
-  const pairs=[[row.pic_minutes,expected.picMinutes],[row.copilot_minutes,expected.copilotMinutes],[row.dual_minutes,expected.dualMinutes],[row.instructor_minutes,expected.instructorMinutes]] as const;
-  const unallocated=credited>0&&!isAuxiliaryLogbookRole(role)&&pairs.every(([,minutes])=>minutes===0);
-  if(!unallocated&&pairs.every(([stored,minutes])=>number(stored)===minutes))return[];
-  const fix=unallocated?"Select a valid pilot role and save the flight again.":credited>0&&!block?"Enter Off-block and On-block and save the flight again.":"Open Logbook data, check the times and role, and save the flight again.";
-  return[issue("function_time_allocation","role",`${role||"Pilot"} function time does not match the flight time of ${formatEasaDuration(credited)}. ${fix}`)];
+  const role=upper(row.role),block=number(row.block_minutes)||duration(row.off_block,row.on_block),air=number(row.air_minutes)||duration(row.takeoff,row.landing);
+  const refuse=(message:string)=>[issue("function_time_allocation","role",message)],auxiliary=isAuxiliaryLogbookRole(role);
+  if((block>0||air>0)&&!auxiliary&&!Object.values(allocatedFunctionTimes(role,1)).some(Boolean))return refuse("The pilot role is missing or no longer supported. Select a valid role in Logbook data and save the flight again.");
+  if(!auxiliary&&ullBlockRequired(row.evidence,block,air))return refuse(ULL_BLOCK_REQUIRED);
+  const credited=creditedFlightMinutes("ULL",block,air),expected=allocatedFunctionTimes(role,credited);
+  if(number(row.pic_minutes)===expected.picMinutes&&number(row.copilot_minutes)===expected.copilotMinutes&&number(row.dual_minutes)===expected.dualMinutes&&number(row.instructor_minutes)===expected.instructorMinutes)return[];
+  return refuse(`${role||"Pilot"} function time does not match the credited flight time of ${formatEasaDuration(credited)}. Open Logbook data, check the times and role, and save the flight again.`);
 }
 
 /** Category-aware certification gate. Part-FCL behavior remains delegated to the established FCL.050 engine. */

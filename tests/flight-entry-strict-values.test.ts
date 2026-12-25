@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseFlightInput } from "../lib/flight-input.ts";
+import { ULL_BLOCK_REQUIRED } from "../lib/easa-logbook.ts";
 import { blockingComplianceIssues,flightCertificationCompliance } from "../lib/fcl050-compliance.ts";
 
 // The pilot's typed value is either stored exactly or refused with the field named.
@@ -52,6 +53,14 @@ test("Night and IFR time are limited by BLOCK, or by AIR when BLOCK is missing",
   }
 });
 
+test("times in the wrong order are named instead of reported as a long taxi",()=>{
+  refused(flight({offBlock:"10:00",takeoff:"09:50"}),/^Takeoff \(09:50\) is earlier than Off-block \(10:00\)/);
+  refused(flight({landing:"13:10",onBlock:"13:00"}),/^On-block \(13:00\) is earlier than Landing \(13:10\)/);
+  refused(flight({offBlock:"06:00",takeoff:"10:05"}),/^Taxi time exceeds 3 hours/);
+  // Midnight between neighbouring times is not a wrong order.
+  assert.equal(parseFlightInput(flight({offBlock:"23:55",takeoff:"00:05",landing:"00:50",onBlock:"01:00"})).data?.picMinutes,65);
+});
+
 test("dates later than tomorrow UTC are refused",()=>{
   const day=(offset:number)=>new Date(Date.now()+offset*86_400_000).toISOString().slice(0,10);
   refused(flight({date:"2099-01-01"}),/date.*future/i);
@@ -79,7 +88,8 @@ test("a task or note that is too long is refused, never shortened",()=>{
   assert.equal(parseFlightInput(flight({task:"t".repeat(160)})).data?.task.length,160);
   refused(flight({task:"t".repeat(161)}),/^Task/);
   // The purpose text is stored in front of the task and shares the same limit.
-  refused(flight({role:"DUAL",instructor:"Instructor",purposeSelectionPresent:"yes",purposeCode:"LAPL_FCL140A_REFRESHER",task:"t".repeat(150)}),/^Task/);
+  refused(flight({role:"DUAL",instructor:"Instructor",purposeSelectionPresent:"yes",purposeCode:"LAPL_FCL140A_REFRESHER",task:"t".repeat(150)}),/^Task .*training purpose.*from 150 to \d+ characters/);
+  refused(flight({role:"DUAL",instructor:"Instructor",purposeSelectionPresent:"yes",purposeCode:"LAPL_FCL140A_REFRESHER",task:"t".repeat(161)}),/161 of 160 characters/);
   assert.equal(parseFlightInput(flight({note:"n".repeat(2000)})).data?.note.length,2000);
   refused(flight({note:"n".repeat(2001)}),/^Notes/);
   // Browsers count a line break as one character but submit it as CRLF.
@@ -96,6 +106,12 @@ test("ULL certification requires function time equal to the credited flight time
   assert.deepEqual(codes({...ull,role:"SAFETY PILOT",pic_minutes:0}),[],"reference roles carry no function time");
   for(const broken of [{pic_minutes:0},{pic_minutes:89},{pic_minutes:0,dual_minutes:80},{copilot_minutes:80},{role:"SAFETY PILOT"},{role:"",pic_minutes:0},{off_block:"",on_block:"",pic_minutes:0},{off_block:"",on_block:"",takeoff:"",landing:""}])
     assert.deepEqual(codes({...ull,...broken}),["function_time_allocation"],JSON.stringify(broken));
+  // BLOCK is what ULL credits: without it the pilot is told exactly that, whatever is stored.
+  const message=(row:Record<string,unknown>)=>flightCertificationCompliance(row)[0]?.message??"";
+  for(const role of ["PIC","SOLO","SPIC","PICUS","CO-PILOT","CRUISE-RELIEF CO-PILOT","DUAL","FI","INSTRUCTOR","EXAMINER"])
+    for(const pic_minutes of [0,70])assert.equal(message({...ull,role,off_block:"",on_block:"",pic_minutes}),ULL_BLOCK_REQUIRED,role);
+  assert.match(message({...ull,role:"INSTRUKTOR",off_block:"",on_block:""}),/role/);
+  assert.deepEqual(codes({...ull,role:"SAFETY PILOT",off_block:"",on_block:"",pic_minutes:0}),[]);
   // A record that is already certified is not re-judged by a gate it never met.
   assert.deepEqual(codes({...ull,pic_minutes:0,certified_at:"2026-01-01T00:00:00Z"}),[]);
 });

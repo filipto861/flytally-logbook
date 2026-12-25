@@ -1,6 +1,6 @@
 import { serializeOptionalBilling } from "./billing.ts";
 import { flightDateKey } from "./dashboard-math.ts";
-import { allocatedFunctionTimes,defaultEngineType,EASA_ROLES,ENGINE_TYPES,OPERATION_TYPES,formatEasaDuration } from "./easa-logbook.ts";
+import { allocatedFunctionTimes,creditedFlightMinutes,defaultEngineType,EASA_ROLES,ENGINE_TYPES,OPERATION_TYPES,formatEasaDuration } from "./easa-logbook.ts";
 import { parseDurationInput } from "./duration-input.ts";
 import { manualFlightCandidate,type CandidateSemantic,type FlightDraftCandidate } from "./flight-draft-candidate.ts";
 import { flightPurposeApplicable,flightPurposeTask,normalizeFlightPurposeCodes,primaryFlightPurposeCode,stripFlightPurposeTasks } from "./flight-purpose.ts";
@@ -62,8 +62,11 @@ function timelineMinutes(times:FlightTimeline):TimelineMinutes&{error?:undefined
   if(values.some(value=>value&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)))return{error:"Times must use HH:MM format."};
   const minute=(value:string)=>value?Number(value.slice(0,2))*60+Number(value.slice(3)):null,delta=(a:string,b:string)=>{const start=minute(a),end=minute(b);return start===null||end===null?null:(end-start+1440)%1440};
   const block=delta(times.offBlock,times.onBlock),air=delta(times.takeoff,times.landing),taxiOut=delta(times.offBlock,times.takeoff),taxiIn=delta(times.landing,times.onBlock);
-  if(block!==null&&block>MAX_FLIGHT_MINUTES)return{error:"BLOCK time exceeds 18 hours. Check Off-block and On-block."};
-  if(air!==null&&air>MAX_FLIGHT_MINUTES)return{error:"AIR time exceeds 18 hours. Check Takeoff and Landing."};
+  if(block!==null&&block>MAX_FLIGHT_MINUTES)return{error:"On-block is earlier than Off-block, or BLOCK time exceeds 18 hours. Check Off-block and On-block."};
+  if(air!==null&&air>MAX_FLIGHT_MINUTES)return{error:"Landing is earlier than Takeoff, or AIR time exceeds 18 hours. Check Takeoff and Landing."};
+  // Only clock times are known, so a gap of more than half a day between neighbours means they are in the wrong order.
+  if(taxiOut!==null&&taxiOut>720)return{error:`Takeoff (${times.takeoff}) is earlier than Off-block (${times.offBlock}). Check the time order.`};
+  if(taxiIn!==null&&taxiIn>720)return{error:`On-block (${times.onBlock}) is earlier than Landing (${times.landing}). Check the time order.`};
   if(air!==null&&block!==null&&air>block+5)return{error:"AIR time cannot exceed BLOCK time. Check the time order."};
   if((taxiOut!==null&&taxiOut>180)||(taxiIn!==null&&taxiIn>180))return{error:"Taxi time exceeds 3 hours. Check Off-block, takeoff, landing and On-block."};
   return{block,air};
@@ -76,8 +79,7 @@ function creditFlightTime(input:TimelineMinutes&{regulatoryCategory:string;role:
     if(limit!==null&&value>limit)return{error:`${label} (${formatEasaDuration(value)}) cannot exceed ${block!==null?"BLOCK":"AIR"} time (${formatEasaDuration(limit)}).`} as const;
     if(value>MAX_FLIGHT_MINUTES)return{error:`${label} cannot exceed 18 hours.`} as const;
   }
-  const credited=["SAILPLANE","BALLOON"].includes(input.regulatoryCategory)?(air||block||0):block??0;
-  return{allocation:allocatedFunctionTimes(input.role,credited)} as const;
+  return{allocation:allocatedFunctionTimes(input.role,creditedFlightMinutes(input.regulatoryCategory,block,air))} as const;
 }
 
 /**
@@ -86,7 +88,7 @@ function creditFlightTime(input:TimelineMinutes&{regulatoryCategory:string;role:
  */
 export function reallocateStoredFlight(row:Record<string,unknown>,times:FlightTimeline){
   const timeline=timelineMinutes(times);if(timeline.error!==undefined)return{error:timeline.error} as const;
-  const role=text(row.role,24).toUpperCase();if(!ROLES.includes(role as (typeof ROLES)[number]))return{error:"Select a valid pilot role."} as const;
+  const role=text(row.role,24).toUpperCase();if(!ROLES.includes(role as (typeof ROLES)[number]))return{error:role?`The stored pilot role “${role}” is no longer supported and needs correcting.`:"The flight has no pilot role."} as const;
   const regulatoryCategory=regulatoryAircraftCategory({regulatoryCategory:row.regulatory_category,aircraftClass:row.aircraft_class,evidence:row.evidence});
   return creditFlightTime({...timeline,regulatoryCategory,role,nightMinutes:Number(row.night_minutes)||0,ifrMinutes:Number(row.ifr_minutes)||0});
 }
@@ -184,7 +186,9 @@ export function normalizeFlightDraft(candidate:FlightDraftCandidate,options:{now
 
   const verificationName=text(candidate.verificationName,160),verificationReference=text(candidate.verificationReference,160),crewSpec=roleCrewSpec(role,evidence);if(!crewSpec)return{error:"Select a valid pilot role."};const crewError=roleCrewSaveError(crewSpec,{instructor,verificationName,verificationReference});if(crewError)return{error:crewError};
   const rawTask=String(candidate.task??"").trim(),hasPurposeField=candidate.purposeSelectionPresent,selectedPurposes=normalizeFlightPurposeCodes(candidate.purposeCodes),existingPurposes=new Set(normalizeFlightPurposeCodes(candidate.existingPurposeCodes)),purposeContext={regulatoryCategory,role,instructor},legacyPurposes=!hasPurposeField&&LEGACY_REFRESHER.test(rawTask)&&flightPurposeApplicable("LAPL_FCL140A_REFRESHER",purposeContext)?["LAPL_FCL140A_REFRESHER"] as const:[],allowedPurposes=selectedPurposes.filter(code=>existingPurposes.has(code)||flightPurposeApplicable(code,purposeContext)),purposes=allowedPurposes.length?allowedPurposes:legacyPurposes,purposeCode=primaryFlightPurposeCode(purposes),cleanTask=hasPurposeField?stripFlightPurposeTasks(rawTask):rawTask,purposeTask=flightPurposeTask(purposes),task=purposeTask?`${purposeTask}${cleanTask?` · ${cleanTask}`:""}`:cleanTask,note=String(candidate.note??"").trim();
-  if(enteredLength(task)>FLIGHT_TASK_MAX)return{error:`Task / exercise is too long: ${enteredLength(task)} of ${FLIGHT_TASK_MAX} characters${purposeTask?", including the selected training purpose":""}. Shorten it before saving.`};
+  if(enteredLength(cleanTask)>FLIGHT_TASK_MAX)return{error:`Task / exercise is too long: ${enteredLength(cleanTask)} of ${FLIGHT_TASK_MAX} characters. Shorten it before saving.`};
+  // The purpose text is stored in front of the task and shares its limit.
+  if(enteredLength(task)>FLIGHT_TASK_MAX)return{error:`Task / exercise is too long together with the selected training purpose, which is stored with it. Shorten it from ${enteredLength(cleanTask)} to ${Math.max(0,FLIGHT_TASK_MAX-(enteredLength(task)-enteredLength(cleanTask)))} characters or clear a purpose.`};
   if(enteredLength(note)>FLIGHT_NOTE_MAX)return{error:`Notes are too long: ${enteredLength(note)} of ${FLIGHT_NOTE_MAX} characters. Shorten them before saving.`};
 
   return{data:{date,registration,aircraftType:text(candidate.aircraftType,80),aircraftClass,regulatoryCategory,balloonClass,balloonGroup,balloonOperation,launchMethod,launches,evidence,departure:text(candidate.departure,16).toUpperCase(),arrival:text(candidate.arrival,16).toUpperCase(),...times,starts,operationType,engineType,operatorName,flightNumber,operationContext,landingsDay:hasLandings?landingsDay:starts,landingsNight:hasLandings?landingsNight:0,movementEvidenceRecorded,takeoffsDay,takeoffsNight,approachesDay,approachesNight,nightMinutes,ifrMinutes,...credit.allocation,verificationName,verificationReference,commander:text(candidate.commander,100),instructor,role,task,purposeCode,billingBasis,note}};

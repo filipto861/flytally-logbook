@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { spawn,spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { before,test } from "node:test";
+import { flightCertificationHash,verifyFlightCertification } from "../../lib/certification-integrity.ts";
+import { ULL_BLOCK_REQUIRED } from "../../lib/easa-logbook.ts";
 import { actAs,actionResult,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
 
 // Behavioural tests of every server action that can change a flight or FSTD time. They run the
@@ -16,6 +18,7 @@ type Action=(state:State,form:FormData)=>Promise<State>;
 type FlightAction=(id:number,state:State,form:FormData)=>Promise<State>;
 let flights:{createFlight:Action;updateFlight:FlightAction;importKmlFlight:Action;attachKmlTrack:FlightAction;applyGpsTimes:FlightAction};
 let fstd:{createFstdSession:Action;updateFstdSession:Action};
+let startCorrection:(id:number,form:FormData)=>Promise<void>;
 let certify:(userId:number,flightId:number)=>Promise<{status:string;issues?:Array<{code:string;message:string}>}>;
 
 function psql(statement:string){
@@ -81,6 +84,7 @@ before(async()=>{
   flights=await importServerModule<typeof flights>("app/(protected)/flights/actions.ts");
   fstd=await importServerModule<typeof fstd>("app/(protected)/fstd/actions.ts");
   ({certifyStoredFlight:certify}=await importServerModule<{certifyStoredFlight:typeof certify}>("lib/flight-certification.ts"));
+  ({startCertifiedCorrection:startCorrection}=await importServerModule<{startCertifiedCorrection:typeof startCorrection}>("app/(protected)/flights/certification-actions.ts"));
   actAs(PILOT);
 });
 
@@ -140,6 +144,18 @@ test("an invalid FSTD session time is reported and not stored",{skip:!enabled},a
   assert.equal(psql(`SELECT total_minutes FROM fstd_sessions WHERE id=${id}`),"120");
 });
 
+test("a session time the pilot did not type is never stored, however the FSTD action is called",{skip:!enabled},async()=>{
+  // The action once took only the form. Calling it either way keeps this about the stored minutes, not the signature.
+  const legacy=fstd.createFstdSession as unknown as (form:FormData)=>Promise<State|undefined>;
+  const create=(form:FormData)=>run(fstd.createFstdSession.length===1?legacy(form):fstd.createFstdSession({},form));
+  for(const totalTime of ["1.5","130","1:75","1.30"]){
+    const form=new FormData(),deviceType=`Lenient ${totalTime}`;
+    for(const [name,value] of Object.entries({sessionDate:"2026-10-20",deviceType,qualificationNumber:"Q1",instruction:"IR training",remarks:"",totalTime}))form.set(name,value);
+    await create(form);
+    assert.equal(psql(`SELECT total_minutes FROM fstd_sessions WHERE device_type='${deviceType}'`),"",`${totalTime} must not be stored as any number of minutes`);
+  }
+});
+
 test("applying GPS times re-allocates function time exactly like a normal save",{skip:!enabled},async()=>{
   for(const [columns,expected] of [
     [{},{pic_minutes:29}],
@@ -192,7 +208,7 @@ test("a track that fills blank times also allocates function time, and is refuse
   }
 });
 
-test("a flight edited while GPS times are being saved keeps the edit and nothing else is written",{skip:!enabled,timeout:60_000},async()=>{
+test("a flight edited while GPS times are being saved keeps the edit and nothing else is written",{skip:!enabled,timeout:60_000},async t=>{
   /** Holds an uncommitted edit of the flight while the action reads the old row and then waits to write. */
   const duringEdit=async(id:number,action:()=>Promise<State>)=>{
     const editor=spawn("psql",["-d",databaseUrl,"-X","-v","ON_ERROR_STOP=1","-qAt"],{stdio:["pipe","pipe","inherit"]}),closed=once(editor,"close");
@@ -207,10 +223,37 @@ test("a flight edited while GPS times are being saved keeps the edit and nothing
   assert.match((await duringEdit(applied,()=>run(flights.applyGpsTimes(applied,{},new FormData())))).error??"",/changed/);
   assert.deepEqual([row(applied).role,row(applied).on_block,row(applied).pic_minutes],["DUAL","11:29",89]);
 
-  const attached=draft(NO_TIMES);
-  assert.match((await duringEdit(attached,()=>run(flights.attachKmlTrack(attached,{},upload(trackFile("10:05","10:24")))))).error??"",/Existing data is unchanged/);
+  const attached=draft(NO_TIMES),logged:unknown[][]=[];
+  t.mock.method(console,"error",(...line:unknown[])=>{logged.push(line)});
+  assert.match((await duringEdit(attached,()=>run(flights.attachKmlTrack(attached,{},upload(trackFile("10:05","10:24")))))).error??"",/^The flight changed while the track was being saved\. Reopen the flight and try again\.$/);
+  assert.deepEqual(logged,[],"an edited flight is an expected outcome, not a transaction failure");
   assert.deepEqual([row(attached).role,row(attached).on_block,row(attached).pic_minutes],["DUAL","",0]);
   assert.equal(count(`flight_tracks WHERE flight_id=${attached}`),0);
+});
+
+test("a track upload that already read the flight waits for a deletion and leaves no orphan track",{skip:!enabled,timeout:60_000},async()=>{
+  // The upload reads the parent without a lock, so it gets past that read while the deletion is still
+  // uncommitted. Only the FOR UPDATE at the start of its transaction stops it. The deleting session
+  // itself records that the upload was waiting on exactly that statement.
+  const id=draft();
+  const deleter=spawn("psql",["-d",databaseUrl,"-X","-v","ON_ERROR_STOP=1","-qAt"],{stdio:["pipe","pipe","inherit"]}),closed=once(deleter,"close");
+  let output="";deleter.stdout.setEncoding("utf8").on("data",(chunk:string)=>{output+=chunk});
+  deleter.stdin.end(`BEGIN;DELETE FROM flights WHERE id=${id};SELECT 'holding';SELECT pg_sleep(3);
+    SELECT 'waiting:'||COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%SELECT f.id FROM flights f WHERE f.id=${id}%FOR UPDATE%';COMMIT;`);
+  await once(deleter.stdout,"data");
+  const result=await run(flights.attachKmlTrack(id,{},upload(trackFile("10:05","10:24"))));
+  assert.deepEqual(await closed,[0,null]);
+  assert.match(output,/waiting:1/);
+  assert.match(result.error??"",/^The flight changed while the track was being saved/);
+  assert.equal(count(`flight_tracks WHERE flight_id=${id}`),0);
+});
+
+test("a stored role that is no longer supported is named as the problem",{skip:!enabled},async()=>{
+  const id=draft({...NO_TIMES,role:"INSTRUKTOR"}),before=row(id);
+  const result=await run(flights.attachKmlTrack(id,{},upload(trackFile("10:05","11:15"))));
+  assert.match(result.error??"",/role “INSTRUKTOR”.*needs correcting.*Logbook data/);
+  assert.doesNotMatch(result.error??"",/times/i);
+  assert.deepEqual(row(id),before);
 });
 
 test("GPS actions stay scoped to the owner and leave locked flights alone",{skip:!enabled},async()=>{
@@ -236,5 +279,40 @@ test("a ULL flight whose function time does not match its flight time cannot be 
   assert.equal(row(id).locked_at,null);
   // Saving the flight through the form repairs the allocation; no EASA-only field is demanded.
   assert.equal((await run(flights.updateFlight(id,{},editForm(id)))).error,undefined);
+  assert.equal((await certify(PILOT,id)).status,"certified");
+});
+
+test("a ULL flight with only take-off and landing times says what is missing, and certifies once it is entered",{skip:!enabled},async()=>{
+  const id=draft({...ULL,off_block:"",on_block:"",landing:"11:15",pic_minutes:0});
+  assert.equal((await run(flights.updateFlight(id,{},editForm(id)))).error,undefined,"the draft itself can be saved");
+  assert.equal(row(id).pic_minutes,0);
+  const blocked=await certify(PILOT,id);
+  assert.equal(blocked.status,"blocked");
+  assert.deepEqual(blocked.issues?.map(issue=>issue.message),[ULL_BLOCK_REQUIRED]);
+  const form=editForm(id);form.set("offBlock","10:00");form.set("onBlock","11:20");
+  assert.equal((await run(flights.updateFlight(id,{},form))).error,undefined);
+  assert.equal((await certify(PILOT,id)).status,"certified");
+  assert.equal(row(id).pic_minutes,80);
+});
+
+test("correcting an old certified ULL flight without BLOCK keeps the original and needs both block times",{skip:!enabled},async()=>{
+  // Sealed before the ULL gate existed.
+  const id=draft({...ULL,off_block:"",on_block:"",landing:"11:15",pic_minutes:0});
+  const hash=flightCertificationHash({...row(id),certification_version:8},PILOT,8);
+  psql(`UPDATE flights SET certified_at=NOW(),certified_by_user_id=${PILOT},certification_hash='${hash}',certification_version=8,locked_at=NOW(),locked_by_user_id=${PILOT} WHERE id=${id}`);
+  const sealed=row(id);
+  assert.equal(verifyFlightCertification(sealed,PILOT).status,"verified");
+  assert.deepEqual(await certify(PILOT,id),{status:"already-certified",flightId:id});
+
+  const reason=new FormData();reason.set("reason","Wrong landing count");
+  await startCorrection(id,reason);
+  const archived=JSON.parse(psql(`SELECT snapshot_data::text FROM flight_certified_revisions WHERE flight_id=${id} AND revision_number=1`));
+  assert.equal(archived.certification_hash,hash,"the certified original stays in the history");
+  assert.equal(row(id).record_revision,2);
+  assert.equal(row(id).certified_at,null);
+  assert.deepEqual((await certify(PILOT,id)).issues?.map(issue=>issue.message),[ULL_BLOCK_REQUIRED]);
+
+  const form=editForm(id);form.set("offBlock","10:00");form.set("onBlock","11:20");
+  assert.equal((await run(flights.updateFlight(id,{},form))).error,undefined);
   assert.equal((await certify(PILOT,id)).status,"certified");
 });
