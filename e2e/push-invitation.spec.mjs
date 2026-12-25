@@ -1,5 +1,5 @@
 import { test,expect } from "@playwright/test";
-import { loginBrowserPilot } from "./browser-actions.mjs";
+import { answerPilotFlying,loginBrowserPilot } from "./browser-actions.mjs";
 
 // playwright.config.mjs starts every other spec with the push invitation dismissed. This one
 // starts without that, and with the "default" permission a new pilot has (the headless shell
@@ -17,6 +17,7 @@ test("KNOWN ISSUE: the push invitation covers Save on the new flight form until 
   await expect(invitation).toBeVisible({timeout:10_000});
   const form=page.locator("#new-flight-manual-form");
   await form.locator('select[name="registration"]').selectOption("OK-E2E");
+  await answerPilotFlying(form,"yes");
   const save=form.getByRole("button",{name:"Save & certify flight"});
   await expect(save).toBeEnabled();
   // A trial click runs Playwright's checks, including what lies on top, without clicking.

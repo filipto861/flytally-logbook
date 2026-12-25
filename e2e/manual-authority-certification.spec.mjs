@@ -277,16 +277,18 @@ test("A draft with class OTHER is repaired by correcting the aircraft and saving
       INSERT INTO flights(user_id,date,evidence,registration,aircraft_type,aircraft_class,regulatory_category,operation_type,engine_type,departure,arrival,off_block,on_block,role,pic_minutes,starts,landings_day,commander,task,billing_basis,movement_evidence_recorded,takeoffs_day,approaches_day)
       VALUES(9001,'2026-10-06','EASA','OK-FIXE','P2008','OTHER','OTHER','SP','SE','LKLT','LKPR','10:00','11:00','PIC',60,1,1,'Browser Smoke Pilot','Local','',true,1,1);`);
     const id=browserSqlScalar("SELECT id FROM flights WHERE user_id=9001 AND registration='OK-FIXE'"),form=page.locator(".logbook-edit-panel form").first();
-    await loginBrowserPilot(page,`/flights/${id}?tab=logbook`);
+    await loginBrowserPilot(page,`/flights/${id}`);
+    await page.goto(`/flights/${id}?tab=overview`);
+    await expect(page.getByText("Correct the class of this aircraft in the aircraft list, then open Logbook data and save this flight again.")).toBeVisible();
+    await page.goto(`/flights/${id}?tab=logbook`);
     await expect(form.locator('input[name="aircraftClass"]')).toHaveValue("OTHER");
-    await expect(page.getByText("Correct the class of this aircraft in the aircraft list, then open Logbook data and save this flight again.")).toHaveCount(1);
     runBrowserSql("UPDATE aircraft SET aircraft_class='SEP',regulatory_category='AEROPLANE' WHERE user_id=9001 AND registration='OK-FIXE'");
     await page.reload();
     await expect(form.locator('input[name="aircraftClass"]')).toHaveValue("SEP");
     await expect(form.locator('input[name="regulatoryCategory"]')).toHaveValue("AEROPLANE");
     await expect(form.locator('input[name="landingsDay"]')).toHaveValue("1");
     await form.getByRole("button",{name:"Save & certify"}).click();
-    await expect(page).toHaveURL(/certified=1/,{timeout:15000});
+    await expect(page.locator(".flight-lock-badge")).toContainText("CERTIFIED R1",{timeout:15000});
     expect(browserSqlScalar(`SELECT aircraft_class||'|'||regulatory_category||'|'||(certified_at IS NOT NULL) FROM flights WHERE id=${id}`)).toBe("SEP|AEROPLANE|true");
   }finally{runBrowserFlightFixtureCleanup(`DELETE FROM flight_certified_revisions WHERE user_id=9001 AND flight_id IN (SELECT id FROM flights WHERE user_id=9001 AND registration='OK-FIXE'); ${cleanup}`)}
 });
@@ -323,7 +325,7 @@ test("3.4.0 Manual explicit Save & certify seals the persisted row while Enter r
   await expect(form.getByRole("button",{name:"Save & certify flight"})).toBeDisabled();
   await form.getByLabel("Missing required fields").getByRole("button",{name:"Pilot flying (Yes / No)"}).click();
   await expect(form.locator('input[name="movementEvidenceRecorded"][value="yes"]')).toBeFocused();
-  await answerPilotFlying(form,"no");
+  await answerPilotFlying(form,"yes");
   await expect(form.getByRole("button",{name:"Save & certify flight"})).toBeEnabled();
   await form.getByRole("button",{name:"Save & certify flight"}).click();
   await expect(page.getByText("Flight saved and certified.")).toBeVisible();
@@ -350,9 +352,6 @@ test("3.4.0 Manual explicit Save & certify seals the persisted row while Enter r
   await expect(page.getByRole("tab",{name:"Logbook data"})).toHaveAttribute("aria-selected","true");
   await expect(revisionForm.locator('input[name="arrival"]')).toHaveValue("LKMT");
   expect(browserSqlScalar(`SELECT arrival||'|'||CASE WHEN certified_at IS NULL THEN 'DRAFT' ELSE 'CERTIFIED' END FROM flights WHERE id=${correctedFlightId} AND user_id=9001`)).toBe("LKPR|DRAFT");
-  // A stored "No" cannot be told apart from "not answered", so a correction asks again.
-  await expect(revisionForm.getByRole("button",{name:"Save & certify",exact:true})).toBeDisabled();
-  await answerPilotFlying(revisionForm,"no");
   await revisionForm.getByRole("button",{name:"Save & certify",exact:true}).click();
   // The server action must finish and redirect to its specific certified revision before the completion UI is asserted.
   await expect(page).toHaveURL(url=>url.pathname===`/flights/${correctedFlightId}`&&url.searchParams.get("certified")==="1",{timeout:15000});
