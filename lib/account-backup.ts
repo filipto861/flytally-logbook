@@ -11,7 +11,7 @@ import { ensureV165Schema } from "@/lib/v165-schema";
 import { ensureV166Schema } from "@/lib/v166-schema";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 
-const BACKUP_VERSION=13;
+const BACKUP_VERSION=14;
 const PAGE_ROWS=500,PAGE_BYTES=2*1024*1024;
 /** Assumed size of a row without large columns, and of stored (compressed) bytes once they are JSON text. */
 const ROW_BYTES=4096,STORED_TO_TEXT=4;
@@ -83,6 +83,9 @@ export const BACKUP_SECTIONS:ReadonlyArray<Section|{name:"settings"}>=[
   {name:"flight_verifications",
     index:u=>sql`SELECT id::text row_id,xmin::text row_version FROM flight_verifications WHERE (flight_user_id=${u} OR signer_user_id=${u}) ORDER BY id`,
     page:(u,ids)=>sql`SELECT *,xmin::text backup_row_version FROM flight_verifications WHERE (flight_user_id=${u} OR signer_user_id=${u}) AND id=ANY(${ids}::bigint[])`},
+  {name:"flight_verification_history",
+    index:u=>sql`SELECT id::text row_id,xmin::text row_version FROM flight_verification_history WHERE (flight_user_id=${u} OR signer_user_id=${u}) ORDER BY id`,
+    page:(u,ids)=>sql`SELECT *,xmin::text backup_row_version FROM flight_verification_history WHERE (flight_user_id=${u} OR signer_user_id=${u}) AND id=ANY(${ids}::bigint[])`},
   {name:"connection_audit_log",
     index:u=>sql`SELECT id::text row_id,xmin::text row_version FROM connection_audit_log WHERE (actor_user_id=${u} OR subject_user_id=${u}) ORDER BY id`,
     page:(u,ids)=>sql`SELECT *,xmin::text backup_row_version FROM connection_audit_log WHERE (actor_user_id=${u} OR subject_user_id=${u}) AND id=ANY(${ids}::bigint[])`},

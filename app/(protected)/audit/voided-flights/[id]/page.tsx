@@ -6,6 +6,7 @@ import { sql } from "@/lib/db";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 import { integrityLabel,verifyFlightCertification } from "@/lib/certification-integrity";
 import { storedObject,verificationCryptographicStatus,verificationIdentity,verificationSource } from "@/lib/authority-verification";
+import { flightSignatureHistory,signatureEntryNote } from "@/lib/signature-history";
 import { voidEvidenceSha256 } from "@/lib/void-evidence";
 
 export const metadata={title:"Voided flight audit | FlyTally"};
@@ -30,6 +31,7 @@ export default async function VoidedFlightAuditPage({params}:{params:Promise<{id
   ]);
 
   const parent=parentRows[0];if(!parent)notFound();
+  const signatureHistory=await flightSignatureHistory(userId,Number(parent.original_flight_id));
   const snapshot=storedObject(parent.flight_snapshot) as CertifiedRow;
   const archiveHashCalculated=voidEvidenceSha256(snapshot),archiveHashStored=text(parent.flight_snapshot_sha256),archiveIntegrity=archiveHashStored===archiveHashCalculated;
   const certificationIntegrity=verifyFlightCertification(snapshot,userId);
@@ -96,6 +98,12 @@ export default async function VoidedFlightAuditPage({params}:{params:Promise<{id
       })}</div>:<p className="empty-state">No external verification evidence was stored for this record.</p>}
       {verificationIntegrityProblems?<p className="form-error">{verificationIntegrityProblems} archived signed verification record{verificationIntegrityProblems===1?"":"s"} require integrity review.</p>:null}
     </section>
+
+    {signatureHistory.length?<section className="panel">
+      <p className="eyebrow">SIGNATURE HISTORY</p>
+      <h2>Every signature and revocation</h2>
+      <div className="flight-audit-list">{signatureHistory.map(row=>{const crypto=verificationCryptographicStatus(row),note=signatureEntryNote(row);return <article key={text(row.id)}><header><div><strong>R{text(row.record_revision)} · {verificationIdentity(row)} · {text(row.verification_role)}</strong><small>{row.signed_at?`Signed ${dateTime(row.signed_at)}`:"Not signed"}{row.revoked_at?` · Revoked ${dateTime(row.revoked_at)}`:""}</small></div><span className="audit-action updated">{text(row.status)} · HMAC {crypto}</span></header><p className="muted">Identity source: {verificationSource(row)} · flight SHA-256 {text(row.flight_hash)||"—"}</p>{row.revocation_reason?<p><b>Revocation reason:</b> {text(row.revocation_reason)}</p>:null}{note?<p className="muted">{note}</p>:null}</article>})}</div>
+    </section>:null}
 
     <section className="panel">
       <p className="eyebrow">DEPENDENT EVIDENCE</p>

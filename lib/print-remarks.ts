@@ -26,6 +26,8 @@ export function flightPrintRemarks(row:Record<string,unknown>,limit:number):Prin
   if(text(row.note))parts.push(text(row.note));
   if(!row.certified_at)markers.push("DRAFT");
   if(text(row.instructor_approval_name))markers.push(`FI SIGNED: ${text(row.instructor_approval_name)}`);
+  // The newest revocation of this certified revision, also when it has been signed again since.
+  if(text(row.signature_revoked_on))markers.push(`SIGNATURE REVOKED ${text(row.signature_revoked_on)}: ${text(row.revoked_signature_name)||"—"}`);
   if(isAuxiliaryLogbookRole(role))markers.push(`${role} · NON-CREDITABLE`);
   return{markers,...excerpt(parts.join(" · "),limit)};
 }

@@ -23,6 +23,7 @@ export const RESTORE_BATCH_SIZES={
   instructor_flight_approvals:250,
   flight_participations:250,
   flight_verifications:250,
+  flight_verification_history:250,
   user_notifications:500,
   connection_audit_log:500,
   voided_certified_flights:100,

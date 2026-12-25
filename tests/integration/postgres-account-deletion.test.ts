@@ -121,7 +121,7 @@ describe("account deletion",{skip:!enabled},()=>{
     assert.deepEqual(tablesMentioning("LICENCE-1"),[]);
     // The pilot's signature and name on another pilot's records, and in the history of those records, stay as they were.
     assert.equal(evidence(),before);
-    assert.deepEqual(tablesMentioning(NAME),["flight_audit_log","flight_verifications","flights","pilot_qualifications"]);
+    assert.deepEqual(tablesMentioning(NAME),["flight_audit_log","flight_verification_history","flight_verifications","flights","pilot_qualifications"]);
     assert.equal(count(`flight_audit_log a WHERE to_jsonb(a)::text LIKE '%${NAME}%' AND NOT EXISTS(SELECT 1 FROM flights f WHERE f.id=a.flight_id AND f.user_id=${OTHER})`),0);
     assert.deepEqual(sql(`SELECT body FROM user_notifications WHERE user_id=${OTHER} ORDER BY body`).split("\n"),["Deleted pilot signed B23 training evidence.","Deleted pilot signed revision 1.","Somebody signed something."]);
     // Of all tables with an owner, only the pilot's own flight records and their history remain.

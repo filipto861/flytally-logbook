@@ -72,6 +72,7 @@ before(()=>{
   const participationCancelled=productionSqlBlock(dbSource,"ALTER TABLE flight_participations ADD COLUMN IF NOT EXISTS cancelled_at");
   const participationSuperseded=productionSqlBlock(dbSource,"ALTER TABLE flight_participations ADD COLUMN IF NOT EXISTS superseded_at");
   const participationMemberIndex=productionSqlBlock(dbSource,"CREATE UNIQUE INDEX IF NOT EXISTS idx_flight_participations_revision_member");
+  const v23=read("sql/migrations/v23-migrate.sql"),history=v23.slice(v23.indexOf("CREATE TABLE IF NOT EXISTS public.flight_verification_history"),v23.indexOf("CREATE OR REPLACE FUNCTION public.flytally_protect_verification_history")).replaceAll("public.","");
   const setup=`
     CREATE SCHEMA ${quotedSchema};
     SET search_path TO ${quotedSchema};
@@ -88,6 +89,7 @@ before(()=>{
     ${participationSuperseded};
     ${participationMemberIndex};
     ${verificationTable};
+    ${history}
     ALTER TABLE flight_participations ADD COLUMN IF NOT EXISTS decision_note TEXT NOT NULL DEFAULT '';
     ALTER TABLE flight_participations ADD COLUMN IF NOT EXISTS approval_id BIGINT;
     INSERT INTO users(id,email,display_name) VALUES(41,'pilot@example.test','Workflow Pilot'),(42,'fi@example.test','Test Instructor');
@@ -135,15 +137,12 @@ test("AC-01/03/04/05/06/26 full certified workflow stays consistent across curre
   }
 
   const signInsert=sqlBlock(shared,"INSERT INTO flight_verifications(flight_id,flight_user_id,signer_user_id,verification_role,record_revision,flight_hash");
-  const signParticipation=sqlBlock(shared,"UPDATE flight_participations p SET status='accepted',responded_at=NOW(),decision_note=");
-  const signApproval=sqlBlock(shared,"UPDATE instructor_flight_approvals a SET status='approved',decided_at=NOW(),decision_note=");
   const credentialSnapshot={identity:"Test Instructor",source:"FlyTally account",licences:[{licence_type:"CPL(A)",licence_number:"CZ.FCL.TEST",authority:"CAA CZ"}],qualifications:[{qualification_type:"FI(A)",certificate_reference:"FI-TEST"}]};
   function signRevision(revision:number,hash:string,participationId:number,approvalId:number,note:string){
     const payload={flightId:401,flightUserId:41,signerUserId:42,recordRevision:revision,flightHash:hash,verificationRole:"INSTRUCTOR",credentialSnapshot};
     const signature=signVerificationPayload(payload);
-    run(render(signInsert,{"payload.flightId":401,"payload.flightUserId":41,"session.userId":42,verificationRole:"INSTRUCTOR","payload.recordRevision":revision,"payload.flightHash":hash,"JSON.stringify(credentialSnapshot)":JSON.stringify(credentialSnapshot),signature,note,participationId}));
-    run(render(signParticipation,{note,participationId,signature,"session.userId":42}));
-    run(render(signApproval,{note,signature,"Number(row.approval_id)||0":approvalId,"payload.flightId":401,"payload.flightUserId":41,"session.userId":42,"payload.recordRevision":revision,"payload.flightHash":hash}));
+    run(render(signInsert,{"payload.flightId":401,"payload.flightUserId":41,"session.userId":42,verificationRole:"INSTRUCTOR","payload.recordRevision":revision,"payload.flightHash":hash,"JSON.stringify(credentialSnapshot)":JSON.stringify(credentialSnapshot),signature,note,participationId,"Number(row.approval_id)||0":approvalId}));
+    assert.equal(rows(`SELECT status FROM flight_participations WHERE id=${participationId}`)[0].status,"accepted");
     const verification=rows(`SELECT * FROM flight_verifications WHERE flight_id=401 AND flight_user_id=41 AND signer_user_id=42 AND record_revision=${revision}`)[0];
     assert.equal(verificationCryptographicStatus(verification),"verified");
     return Number(verification.id);
@@ -197,21 +196,19 @@ test("AC-01/03/04/05/06/26 full certified workflow stays consistent across curre
   assert.equal(currentDetail.length,1);
   assert.equal(Number(currentDetail[0].id),r2VerificationId,"Flight detail must select the exact current R2 signature");
 
-  const auditVerification=sqlBlock(audit,"SELECT v.*,u.display_name signer_name FROM flight_verifications");
-  const auditRows=rows(render(auditVerification,{id:401,userId:41}));
+  // The audit page and the verification report show the history that the database trigger of v23 wrote.
+  const historySql=sqlBlock(read("lib/signature-history.ts"),"FROM flight_verification_history h");
+  for(const source of [audit,report])assert.match(source,/flightSignatureHistory\(userId,id\)/);
+  const auditRows=rows(render(historySql,{flightId:401,userId:41}));
   assert.deepEqual(auditRows.map(row=>Number(row.record_revision)),[1,2]);
   assert.ok(auditRows.every(row=>verificationCryptographicStatus(row)==="verified"));
 
   const reportCurrent=sqlBlock(report,"SELECT f.*,u.display_name pilot_name,u.email pilot_email FROM flights");
   const reportArchive=sqlBlock(report,"SELECT revision_number,certification_hash,certification_version,certified_at,superseded_at,correction_reason,snapshot_data FROM flight_certified_revisions");
-  const reportVerification=sqlBlock(report,"SELECT v.*,u.display_name signer_name FROM flight_verifications");
   const reportCurrentRows=rows(render(reportCurrent,{id:401,userId:41}));
   const reportArchiveRows=rows(render(reportArchive,{id:401,userId:41}));
-  const reportVerificationRows=rows(render(reportVerification,{id:401,userId:41}));
   assert.equal(Number(reportCurrentRows[0].record_revision),2);
   assert.equal(reportArchiveRows.length,1);
-  assert.deepEqual(reportVerificationRows.map(row=>Number(row.record_revision)),[1,2]);
-  assert.ok(reportVerificationRows.every(row=>verificationCryptographicStatus(row)==="verified"));
 
   const finalPrint=rows(render(printQuery,{userId:41,scope:"easa",from:null,to:null,includeAuxiliary:false}));
   assert.equal(finalPrint.length,1);
