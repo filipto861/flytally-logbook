@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { before,test } from "node:test";
 import { bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
 
-// Behavioural test of the portable account backup. It calls the real buildAccountBackup()
+// Behavioural test of the portable account backup. It reads the real openAccountBackup() stream
 // from lib/account-backup.ts on the full production-like schema, with two other pilots'
 // data in every section, and checks tenant scope, completeness, the profile projection,
 // the Trash filter and the server signature.
@@ -91,8 +91,10 @@ before(async()=>{
     ALTER TABLE voided_flight_verifications ENABLE TRIGGER USER;
     ALTER TABLE voided_flight_archive_items ENABLE TRIGGER USER;
     COMMIT;`);
-  const {buildAccountBackup}=await importServerModule<{buildAccountBackup:(userId:number)=>Promise<{backup:Backup;json:string;digest:string}>}>("lib/account-backup.ts");
-  ({backup,json,digest}=await buildAccountBackup(A));
+  const {openAccountBackup}=await importServerModule<{openAccountBackup:(userId:number)=>Promise<{text:AsyncGenerator<string,string>}>}>("lib/account-backup.ts");
+  const {text}=await openAccountBackup(A);
+  for(;;){const next=await text.next();if(next.done){digest=next.value;break}json+=next.value}
+  backup=JSON.parse(json);
 });
 
 const sections=(b:Backup)=>Object.entries(b).filter(([,value])=>Array.isArray(value)) as Array<[string,Array<Record<string,unknown>>]>;
