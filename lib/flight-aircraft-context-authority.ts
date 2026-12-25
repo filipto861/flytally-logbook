@@ -53,6 +53,8 @@ export type AllowedFlightContextsResult=
   |{profile:CanonicalAircraftProfileRegulatoryFields;contexts:CanonicalFlightAircraftContext[];error?:undefined}
   |{profile?:undefined;contexts?:undefined;error:string};
 
+export const UNSUPPORTED_AIRCRAFT_CLASS="Aircraft class “Other” needs a category that FlyTally supports. Choose a supported class in the aircraft profile before logging a flight with it.";
+
 const text=(value:unknown)=>String(value??"").trim();
 const upper=(value:unknown)=>text(value).toUpperCase();
 const normalizedRegistration=(value:unknown)=>upper(value);
@@ -79,12 +81,6 @@ function orderedCategories(profile:CanonicalAircraftProfileRegulatoryFields):Air
       ...(["AEROPLANE","SAILPLANE"] as const).filter(category=>category!==profile.regulatoryCategory),
     ];
   }
-  if(profile.aircraftClass==="OTHER"){
-    return[
-      profile.regulatoryCategory,
-      ...(["AEROPLANE","SAILPLANE","OTHER"] as const).filter(category=>category!==profile.regulatoryCategory),
-    ];
-  }
   return[profile.regulatoryCategory];
 }
 
@@ -92,7 +88,8 @@ function orderedCategories(profile:CanonicalAircraftProfileRegulatoryFields):Air
  * Returns every aircraft context a valid profile may legitimately produce for one flight.
  *
  * Evidence, class, balloon class/group and aircraft type stay profile-owned.
- * Only TMG and OTHER may expose more than one regulatory category.
+ * Only TMG may expose more than one regulatory category. Class OTHER stays unresolved: FlyTally has
+ * no category for it and never picks one.
  */
 export function allowedFlightContexts(input:FlightAircraftAuthorityProfileInput):AllowedFlightContextsResult{
   const validated=validateAircraftProfile({
@@ -108,6 +105,7 @@ export function allowedFlightContexts(input:FlightAircraftAuthorityProfileInput)
     partFclCreditFrom:input.part_fcl_credit_from,
   });
   if(!validated.profile)return{error:validated.error||"Aircraft profile needs configuration."};
+  if(validated.profile.aircraftClass==="OTHER")return{error:UNSUPPORTED_AIRCRAFT_CLASS};
 
   const aircraftType=text(input.aircraft_type).slice(0,80);
   return{
