@@ -49,7 +49,8 @@ test("F3.4 Manual multi-context choice comes only from the profile-supported A+ 
     aircraft_class:"OTHER",
     regulatory_category:"OTHER",
   }));
-  assert.deepEqual(other.contexts?.map(context=>context.regulatoryCategory),["OTHER","AEROPLANE","SAILPLANE"]);
+  assert.equal(other.contexts,undefined);
+  assert.match(other.error??"",/needs a category that FlyTally supports/);
 
   const form=read("components/flight-form.tsx");
   assert.match(form,/profileContexts\.length>1&&!snapshotAuthority/);

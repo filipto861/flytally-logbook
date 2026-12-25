@@ -49,12 +49,12 @@ On the base commit 8 tests failed repeatedly. T1 found the cause: with the full 
 | S4 | Security package C (exports, proxies, unused actions) | medium | **merged** `dda4344`: verify 1147/1147, postgres full 50/50 (Node 22) |
 | C1 | Strict time parsing and function-time allocation | high | **merged** `0a6dd99` after independent review: verify 1157/1157, postgres full 51/51 (Node 22) |
 | C2 | PIC name, aircraft context, PF evidence, Add aircraft | high | in review |
-| C3 | Recency correctness incl. purpose trigger migration | high, schema | in progress |
+| C3 | Recency correctness incl. purpose trigger migration | high, schema | review fixes in progress (v22 migration scripts reviewed on PG 16 and 18.7; production matches the expected pre-state, read-only check) |
 | C4 | Instructor signing: role credit, revocation history | high, schema | approved |
 | C5 | GPS import correctness (counts, size, dates, night) | medium | approved |
 | B1 | Save resilience: keep input on failure, stale-save guard | medium | approved |
 | B2 | Print and list totals, currency label, glider duplicates | medium to high | approved |
-| B3 | Backup download and cron scaling, deletion leftovers | medium | review fixes in progress |
+| B3 | Backup download and cron scaling, deletion leftovers | medium | **merged**: verify and postgres full green on integration; browser run pending. Known limits: several stuck accounts can delay nightly backups (needs stored attempt record); a name can remain in an orphaned aircraft-share notification |
 | G1 | Commit the GPS measurement harness | none | **merged** `d0080b5`: `npm run test:gps-accuracy` gate passes, baseline reproduced |
 | G2 | Time-normalised detection (remedies A+B+C), unknown states | medium | approved |
 | U1 | Light-theme contrast, overflow, touch targets, dialogs | low | approved |

@@ -162,7 +162,7 @@ test("AC-11 sign and add FI entry creates a separate instructor-owned record wit
     "text(row.date)":"2026-08-28","text(row.departure)":"LKPR","text(row.arrival)":"LKBE","text(row.off_block)":"08:00","text(row.registration).toUpperCase()":"OK-FI1","text(row.departure).toUpperCase()":"LKPR","text(row.arrival).toUpperCase()":"LKBE",
     "participantRole===\"INSTRUCTOR\"":true,"text(row.takeoff)":"08:05","text(row.landing)":"09:00","text(row.on_block)":"09:05","Number(row.starts)||0":1,
     commander:"Test Instructor",instructorName:"","text(row.task)":"FCL.140.A refresher training","text(row.purpose_code)":"LAPL_FCL140A_REFRESHER",
-    "text(row.operation_type)||\"SP\"":"SP","text(row.engine_type)||\"SE\"":"SE","text(row.operator_name)":"FlyTally Training","text(row.flight_number)":"FT901","text(row.operation_context)":"TRAINING","Number(row.landings_day)||0":1,"Number(row.landings_night)||0":0,"Boolean(row.movement_evidence_recorded)":false,"Number(row.takeoffs_day)||0":0,"Number(row.takeoffs_night)||0":0,"Number(row.approaches_day)||0":0,"Number(row.approaches_night)||0":0,"Number(row.night_minutes)||0":0,"Number(row.ifr_minutes)||0":0,
+    "text(row.operation_type)||\"SP\"":"SP","text(row.engine_type)||\"SE\"":"SE","text(row.operator_name)":"FlyTally Training","text(row.flight_number)":"FT901","text(row.operation_context)":"TRAINING","Number(row.landings_day)||0":1,"Number(row.landings_night)||0":0,"!asksPilotFlying&&Boolean(row.movement_evidence_recorded)":false,"movement(row.takeoffs_day)":0,"movement(row.takeoffs_night)":0,"movement(row.approaches_day)":0,"movement(row.approaches_night)":0,"Number(row.night_minutes)||0":0,"Number(row.ifr_minutes)||0":0,
     "credit.pic":65,"credit.copilot":0,"credit.instructor":65,participationId:9001,recipientNote:"FI entry linked to Test Student's verified training flight"
   };
   const fiFlightId=Number(run(renderMaterialize(materialize,values)));assert.ok(fiFlightId>0);
@@ -194,7 +194,7 @@ test("SP4 connected PIC materialization creates an independent PIC record from c
     "text(row.date)":"2026-09-20","text(row.departure)":"LKPR","text(row.arrival)":"LKBE","text(row.off_block)":"10:00","text(row.registration).toUpperCase()":"OK-SP4","text(row.departure).toUpperCase()":"LKPR","text(row.arrival).toUpperCase()":"LKBE",
     "participantRole===\"INSTRUCTOR\"":false,"text(row.takeoff)":"10:05","text(row.landing)":"11:05","text(row.on_block)":"11:12","Number(row.starts)||0":3,
     commander:"Linked Actual PIC",instructorName:"","text(row.task)":"","text(row.purpose_code)":"",
-    "text(row.operation_type)||\"SP\"":"SP","text(row.engine_type)||\"SE\"":"SE","text(row.operator_name)":"FlyTally Training","text(row.flight_number)":"FT902","text(row.operation_context)":"PRIVATE","Number(row.landings_day)||0":3,"Number(row.landings_night)||0":0,"Boolean(row.movement_evidence_recorded)":false,"Number(row.takeoffs_day)||0":0,"Number(row.takeoffs_night)||0":0,"Number(row.approaches_day)||0":0,"Number(row.approaches_night)||0":0,"Number(row.night_minutes)||0":0,"Number(row.ifr_minutes)||0":0,
+    "text(row.operation_type)||\"SP\"":"SP","text(row.engine_type)||\"SE\"":"SE","text(row.operator_name)":"FlyTally Training","text(row.flight_number)":"FT902","text(row.operation_context)":"PRIVATE","Number(row.landings_day)||0":3,"Number(row.landings_night)||0":0,"!asksPilotFlying&&Boolean(row.movement_evidence_recorded)":false,"movement(row.takeoffs_day)":0,"movement(row.takeoffs_night)":0,"movement(row.approaches_day)":0,"movement(row.approaches_night)":0,"Number(row.night_minutes)||0":0,"Number(row.ifr_minutes)||0":0,
     "credit.pic":72,"credit.copilot":0,"credit.instructor":0,participationId:9002,recipientNote:""
   };
 
@@ -236,8 +236,8 @@ test("generic PIC materialization from INSTRUCTOR source copies the complete eve
     "participantRole===\"INSTRUCTOR\"":false,"text(row.takeoff)":"12:08","text(row.landing)":"13:02","text(row.on_block)":"13:10","Number(row.starts)||0":2,
     commander:"Generic PIC Recipient",instructorName:"","text(row.task)":"Training detail","text(row.purpose_code)":"TRAINING",
     "text(row.operation_type)||\"SP\"":"SP","text(row.engine_type)||\"SE\"":"SE","text(row.operator_name)":"FlyTally Training","text(row.flight_number)":"FT903","text(row.operation_context)":"TRAINING",
-    "Number(row.landings_day)||0":1,"Number(row.landings_night)||0":1,"Boolean(row.movement_evidence_recorded)":true,
-    "Number(row.takeoffs_day)||0":1,"Number(row.takeoffs_night)||0":1,"Number(row.approaches_day)||0":2,"Number(row.approaches_night)||0":0,
+    "Number(row.landings_day)||0":1,"Number(row.landings_night)||0":1,"!asksPilotFlying&&Boolean(row.movement_evidence_recorded)":false,
+    "movement(row.takeoffs_day)":0,"movement(row.takeoffs_night)":0,"movement(row.approaches_day)":0,"movement(row.approaches_night)":0,
     "Number(row.night_minutes)||0":25,"Number(row.ifr_minutes)||0":18,
     "credit.pic":70,"credit.copilot":0,"credit.instructor":0,participationId:9003,recipientNote:"Complete source note"
   };
@@ -252,10 +252,9 @@ test("generic PIC materialization from INSTRUCTOR source copies the complete eve
   assert.equal(Number(pic.dual_minutes),0);
   assert.equal(Number(pic.landings_day),1);
   assert.equal(Number(pic.landings_night),1);
-  assert.equal(Boolean(pic.movement_evidence_recorded),true);
-  assert.equal(Number(pic.takeoffs_day),1);
-  assert.equal(Number(pic.takeoffs_night),1);
-  assert.equal(Number(pic.approaches_day),2);
+  // The source pilot's PF answer is not copied (see postgres-commander-aircraft-pf.test.ts for the real action).
+  assert.equal(Boolean(pic.movement_evidence_recorded),false);
+  assert.deepEqual([pic.takeoffs_day,pic.takeoffs_night,pic.approaches_day,pic.approaches_night].map(Number),[0,0,0,0]);
   assert.equal(Number(pic.night_minutes),25);
   assert.equal(Number(pic.ifr_minutes),18);
   assert.equal(Number(rows(`SELECT COUNT(*) count FROM flight_source_provenance WHERE participant_flight_id=${picFlightId} AND participant_user_id=84 AND source_flight_id=903 AND source_hash='hash-gpic-r1'`)[0].count),1);

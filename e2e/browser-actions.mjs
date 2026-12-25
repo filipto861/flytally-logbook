@@ -60,3 +60,13 @@ export async function holdPost(page,pattern){
   };
 }
 
+
+/** Nothing is preselected in "Were you the pilot flying (PF)?". */
+export async function expectPilotFlyingUnanswered(scope,name="movementEvidenceRecorded"){
+  await expect(scope.locator(`input[name="${name}"]`)).toHaveCount(2);
+  await expect(scope.locator(`input[name="${name}"]:checked`)).toHaveCount(0);
+}
+
+export async function answerPilotFlying(scope,answer,name="movementEvidenceRecorded"){
+  await scope.locator(`input[name="${name}"][value="${answer}"]`).check();
+}

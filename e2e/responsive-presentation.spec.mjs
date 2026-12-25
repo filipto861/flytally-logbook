@@ -1,5 +1,5 @@
 import { test,expect } from "@playwright/test";
-import { expectNoHorizontalOverflow,loginBrowserPilot } from "./browser-actions.mjs";
+import {answerPilotFlying,expectNoHorizontalOverflow,loginBrowserPilot} from "./browser-actions.mjs";
 import { openGpsFlightContext,selectGpsActualPicMode,selectGpsCommonRole,splitGpsIntoTwo,completeF43GpsPart } from "./gps-actions.mjs";
 import { resetF43GpsSafetyPilotFixture,resetSafetyPilotPicFixture } from "./browser-db.mjs";
 
@@ -132,9 +132,12 @@ test("F5.3 common Manual PIC keeps an explicit minimal control and helper allowl
   await expect(timeSummary).toContainText("0:50");
   await expect(timeSummary.locator("small")).toHaveCount(0);
 
+  // Until the pilot answers, the question is the one open item in the quick review.
+  await expect(form.getByLabel("Missing required fields").getByRole("button")).toHaveText(["Pilot flying (Yes / No)"]);
+  await answerPilotFlying(form,"yes");
   const essentials=form.locator(".entry-section-primary");
   const persistentHelpers=(await essentials.locator("small:visible:not([data-intelligent-review])").allTextContents()).map(value=>value.trim()).filter(Boolean);
-  expect(persistentHelpers).toEqual(["Manage aircraft","Aircraft default","UTC"]);
+  expect(persistentHelpers).toEqual(["Manage aircraft","Aircraft default","UTC","The recorded take-offs, approaches and landings are stored as your own PF movements."]);
   const intelligentHelpers=essentials.locator("small[data-intelligent-review]");
   await expect(intelligentHelpers).toHaveCount(1);
   await expect(intelligentHelpers).toContainText(/Continue from [A-Z0-9]{3,8}\?/);
@@ -155,12 +158,16 @@ test("F5.3 common Manual PIC keeps an explicit minimal control and helper allowl
     {tag:"input",name:"takeoff",text:""},
     {tag:"input",name:"landing",text:""},
     {tag:"input",name:"onBlock",text:""},
+    {tag:"input",name:"landingsDay",text:""},
+    {tag:"input",name:"landingsNight",text:""},
+    {tag:"input",name:"movementEvidenceRecorded",text:""},
+    {tag:"input",name:"movementEvidenceRecorded",text:""},
     {tag:"button",name:"intent",text:"Save draft"},
     {tag:"button",name:"intent",text:"Save & certify flight"},
   ]);
 
   await expect(form.locator(".role-crew-inline-grid")).toHaveCount(0);
-  await expect(form.locator("details.entry-section-experience")).not.toHaveAttribute("open","");
+  await expect(form.locator("details.entry-section-experience")).toHaveCount(0);
   await expect(form.locator("details.entry-section-role-context")).not.toHaveAttribute("open","");
   await expect(form.locator("details.aircraft-context-section")).not.toHaveAttribute("open","");
   await expect(form.locator("details.entry-section-optional")).not.toHaveAttribute("open","");
@@ -449,7 +456,8 @@ test("F2.5 RoleCrew presentation stays usable on desktop iPad and mobile in ligh
       await expect(form.locator(".role-crew-inline-grid")).toHaveCount(0);
       const details=form.locator("details.entry-section-role-context");
       await expect(details).toBeVisible();
-      await expect(details.locator("summary")).toContainText("Optional commander / instructor");
+      await expect(details.locator("summary")).toContainText("PIC name required to certify");
+      await expect(details.locator('input[name="commander"]')).toHaveValue("");
     }else if(value==="SAFETY PILOT"){
       await expect(form.locator('select[name="actualPicMode"]')).toBeVisible();
       await expect(form.locator('select[name="actualPicMode"]')).toHaveValue("manual");

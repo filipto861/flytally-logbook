@@ -8,7 +8,6 @@ const read=(file:string)=>fs.readFileSync(path.join(root,file),"utf8");
 
 test("F2.2 derives inline RoleCrew visibility and required cues from the shared contract",()=>{
   const form=read("components/flight-form.tsx");
-  assert.match(form,/import \{ roleCrewSpec \} from "@\/lib\/role-crew"/);
   assert.match(form,/crewSpec=roleCrewSpec\(role,evidence\)/);
   assert.match(form,/dualCrewInline=crewSpec\?\.rolePicIdentitySource==="INSTRUCTOR"/);
   assert.match(form,/supervisedCrewInline=crewSpec\?\.rolePicIdentitySource==="VERIFIER"/);

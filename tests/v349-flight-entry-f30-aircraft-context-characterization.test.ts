@@ -46,7 +46,7 @@ test("F3.0 profile resolver fails closed and preserves explicit ULL / multi-cont
   for(const category of ["AEROPLANE","SAILPLANE","OTHER"]){
     const other=validateAircraftProfile({aircraftMake:"A",aircraftModel:"Other",evidence:"EASA",aircraftClass:"OTHER",regulatoryCategory:category});
     assert.equal(other.error,undefined,category);
-    assert.equal(other.profile?.regulatoryCategory,category);
+    assert.equal(other.profile?.regulatoryCategory,"OTHER","class OTHER never keeps a category that was not chosen for it");
   }
 
   const invalid=resolveFlightEntryAircraftProfileDefaults({aircraft_make:"",aircraft_model:"B23",evidence:"EASA",aircraft_class:"SEP",regulatory_category:"AEROPLANE"});

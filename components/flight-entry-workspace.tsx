@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect,useRef,useState,type ReactNode } from "react";
+import { useEffect,useMemo,useRef,useState,type ReactNode } from "react";
 import { QuickAircraftForm } from "@/components/quick-aircraft-form";
+import { addedAircraftNotice,AddedAircraftContext,type AddedAircraft } from "@/components/added-aircraft";
 import { NavIcon } from "@/components/nav-icon";
 import type { SaveableCalendarDefault } from "@/lib/data/user-calendar";
 
 type Mode="gps"|"manual";
-type AircraftSaveResult={ok:boolean;message:string};
+type AircraftSaveResult={ok:boolean;message:string;registration?:string};
 type AircraftAction=(form:FormData)=>Promise<AircraftSaveResult>;
 
 export function FlightEntryWorkspace({gps,manual,aircraftAction,aircraftCount,calendarDefault,initialMode="manual"}:{gps:ReactNode;manual:ReactNode;aircraftAction:AircraftAction;aircraftCount:number;calendarDefault:SaveableCalendarDefault;initialMode?:Mode}){
-  const[mode,setMode]=useState<Mode>(initialMode),[aircraftOpen,setAircraftOpen]=useState(false),[aircraftNotice,setAircraftNotice]=useState("");
+  const[mode,setMode]=useState<Mode>(initialMode),[aircraftOpen,setAircraftOpen]=useState(false),[gpsTrackLoaded,setGpsTrackLoaded]=useState(false),[added,setAdded]=useState<AddedAircraft>(null);
+  const aircraftNotice=addedAircraftNotice(added,gpsTrackLoaded),addedAircraft=useMemo(()=>({added,setGpsTrackLoaded}),[added]);
   const closeButton=useRef<HTMLButtonElement>(null),dialog=useRef<HTMLElement>(null),opener=useRef<HTMLButtonElement|null>(null);
   const openAircraft=(button:HTMLButtonElement)=>{opener.current=button;setAircraftOpen(true)};
   const closeAircraft=()=>{setAircraftOpen(false);requestAnimationFrame(()=>opener.current?.focus())};
@@ -28,8 +30,8 @@ export function FlightEntryWorkspace({gps,manual,aircraftAction,aircraftCount,ca
     document.addEventListener("keydown",onKey);closeButton.current?.focus();
     return()=>document.removeEventListener("keydown",onKey);
   },[aircraftOpen]);
-  const aircraftSaved=()=>{setAircraftOpen(false);setAircraftNotice("Aircraft added. Select it below to continue with the flight.");requestAnimationFrame(()=>opener.current?.focus())};
-  return <div className="flight-entry-workspace">
+  const aircraftSaved=(registration:string)=>{setAircraftOpen(false);setAdded(current=>({registration,mode,token:(current?.token??0)+1}));requestAnimationFrame(()=>opener.current?.focus())};
+  return <AddedAircraftContext.Provider value={addedAircraft}><div className="flight-entry-workspace">
     <section className="entry-choice" aria-label="Choose how to add a flight">
       <button type="button" className={mode==="manual"?"active":""} aria-pressed={mode==="manual"} onClick={()=>setMode("manual")}><strong>Manual entry</strong><small>Normal logbook entry</small></button>
       <button type="button" className={mode==="gps"?"active":""} aria-pressed={mode==="gps"} onClick={()=>setMode("gps")}><strong>Import GPS track</strong><small>KML, GPX or CSV</small></button>
@@ -41,6 +43,6 @@ export function FlightEntryWorkspace({gps,manual,aircraftAction,aircraftCount,ca
       <div hidden={mode!=="gps"}>{gps}</div>
       <div hidden={mode!=="manual"}>{manual}</div>
     </section>
-    {aircraftOpen?<div className="modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)closeAircraft()}}><section ref={dialog} id="quick-aircraft-dialog" className="modal-card" role="dialog" aria-modal="true" aria-labelledby="aircraft-dialog-title"><header><div><p className="eyebrow">AIRCRAFT</p><h2 id="aircraft-dialog-title">Add aircraft</h2><p className="muted">Registration, model and normal logbook are enough to start. Everything else is optional.</p></div><button ref={closeButton} type="button" className="modal-close" aria-label="Close" onClick={closeAircraft}><NavIcon name="close"/></button></header><QuickAircraftForm action={aircraftAction} calendarDefault={calendarDefault} onSaved={aircraftSaved}/></section></div>:null}
-  </div>;
+    {aircraftOpen?<div className="modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)closeAircraft()}}><section ref={dialog} id="quick-aircraft-dialog" className="modal-card" role="dialog" aria-modal="true" aria-labelledby="aircraft-dialog-title"><header><div><p className="eyebrow">AIRCRAFT</p><h2 id="aircraft-dialog-title">Add aircraft</h2><p className="muted">Registration, logbook, model and class are enough to start. Everything else is optional.</p></div><button ref={closeButton} type="button" className="modal-close" aria-label="Close" onClick={closeAircraft}><NavIcon name="close"/></button></header><QuickAircraftForm action={aircraftAction} calendarDefault={calendarDefault} onSaved={aircraftSaved}/></section></div>:null}
+  </div></AddedAircraftContext.Provider>;
 }

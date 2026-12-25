@@ -1,7 +1,10 @@
 import { resolveRegulatoryAircraftCategory } from "./aircraft-category.ts";
 import { allocatedFunctionTimes,formatEasaDuration,ULL_BLOCK_REQUIRED,ullBlockTimesMissing } from "./easa-logbook.ts";
+import { PILOT_FLYING_REQUIRED_STORED,pilotFlyingUnconfirmed,type PilotFlyingConfirmation } from "./pilot-flying.ts";
 import { isAuxiliaryLogbookRole,pilotInCommandName } from "./logbook-print.ts";
 import { roleRequiresMultiPilotOperation } from "./professional-context.ts";
+import { isSelfPicRole,SAME_NAME_HINT,samePilotName } from "./role-crew.ts";
+import { aircraftContextRepairable } from "./flight-aircraft-context-authority.ts";
 
 export type ComplianceSeverity="error"|"warning";
 export type ComplianceIssue={code:string;field:string;message:string;severity:ComplianceSeverity};
@@ -13,6 +16,33 @@ const validDate=(value:unknown)=>/^\d{4}-\d{2}-\d{2}$/.test(text(value));
 const validTime=(value:unknown)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(text(value));
 const duration=(start:unknown,end:unknown)=>{if(!validTime(start)||!validTime(end))return 0;const a=Number(text(start).slice(0,2))*60+Number(text(start).slice(3)),b=Number(text(end).slice(0,2))*60+Number(text(end).slice(3));return(b-a+1440)%1440};
 const issue=(code:string,field:string,message:string,severity:ComplianceSeverity="error"):ComplianceIssue=>({code,field,message,severity});
+
+/**
+ * The pilot cannot be the PIC in a role such as CO-PILOT or DUAL. Sealed records are left alone.
+ * A connected actual PIC (`connected_pic_user_id`) is identified by the account, so the name proves nothing there.
+ */
+function selfAsPicIssue(row:Record<string,unknown>,pilotName:string):ComplianceIssue[]{
+  const role=upper(row.role),pic=pilotInCommandName(row,pilotName);
+  if(row.certified_at||isSelfPicRole(role)||!pic||number(row.connected_pic_user_id)>0)return[];
+  if(!samePilotName(pic,pilotName)&&upper(pic)!=="SELF")return[];
+  return[issue("pic_is_self","commander",`Your own name is recorded as PIC, but you cannot be the PIC in the role ${role||"recorded here"}. Enter the name of the actual PIC. ${SAME_NAME_HINT}`)];
+}
+
+/** In the roles PIC and SOLO the pilot is the PIC, so the record cannot name somebody else as commander. */
+function foreignCommanderIssue(row:Record<string,unknown>,pilotName:string):ComplianceIssue[]{
+  const role=upper(row.role),commander=text(row.commander);
+  if(row.certified_at||!["PIC","SOLO"].includes(role)||!commander||upper(commander)==="SELF"||samePilotName(commander,pilotName))return[];
+  return[issue("commander_not_self","commander",`The role ${role} means that you were the PIC, but ${commander} is recorded as commander. Enter your name as it is in your profile, or choose the role you had on this flight.`)];
+}
+
+/**
+ * Class OTHER has no category that FlyTally can apply rules for. A correction keeps the context its
+ * original was certified with, because editing cannot change it, so only new certifications are refused.
+ */
+function unsupportedClassIssue(row:Record<string,unknown>):ComplianceIssue[]{
+  if(!aircraftContextRepairable({aircraftClass:row.aircraft_class,certifiedAt:row.certified_at,recordRevision:row.record_revision}))return[];
+  return[issue("aircraft_category","aircraft","A flight with aircraft class “Other” cannot be certified. Correct the class of this aircraft in the aircraft list, then open Logbook data and save this flight again.")];
+}
 
 const EASA_FUNCTIONS=["PIC","SOLO","SPIC","PICUS","CO-PILOT","CRUISE-RELIEF CO-PILOT","DUAL","FI","INSTRUCTOR","EXAMINER"];
 const TEST_PATTERN=/\b(skill test|proficiency check|assessment of competence)\b/i;
@@ -122,8 +152,13 @@ export function flightCertificationCompliance(row:Record<string,unknown>,pilotNa
   if(upper(row.evidence)==="ULL")return ullCertificationCompliance(row);
   if(upper(row.evidence)!=="EASA")return[];
   const category=resolveRegulatoryAircraftCategory({regulatoryCategory:row.regulatory_category,aircraftClass:row.aircraft_class,evidence:row.evidence});
-  if(category==="SAILPLANE"||category==="BALLOON")return categorySpecificFlightCompliance(row,pilotName,category);
-  return fcl050FlightCompliance(row,pilotName);
+  const issues=category==="SAILPLANE"||category==="BALLOON"?categorySpecificFlightCompliance(row,pilotName,category):fcl050FlightCompliance(row,pilotName);
+  return[...unsupportedClassIssue(row),...selfAsPicIssue(row,pilotName),...foreignCommanderIssue(row,pilotName),...issues];
+}
+
+/** Kept apart from the record's own content rules: only the pilot's current answer can clear it. */
+export function pilotFlyingCompliance(row:Record<string,unknown>,confirmation:PilotFlyingConfirmation=""):ComplianceIssue[]{
+  return!row.certified_at&&pilotFlyingUnconfirmed(row,confirmation)?[issue("pilot_flying","movement_evidence_recorded",PILOT_FLYING_REQUIRED_STORED)]:[];
 }
 
 export function fstdCompliance(row:Record<string,unknown>):ComplianceIssue[]{

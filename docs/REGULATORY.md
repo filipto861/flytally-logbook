@@ -67,6 +67,7 @@ The services that assemble these evaluations from the database are `lib/recency-
 
 **Movement-evidence compatibility** (`lib/legacy-movement.ts` → `resolveMovementCompatibility()`):
 - Explicit PF counters are used as recorded.
+- "Were you the pilot flying?" has no default (`lib/pilot-flying.ts`). It is asked for EASA aeroplanes and helicopters and for ULL. Because `movement_evidence_recorded` is `NOT NULL`, a stored `false` can mean "No" or "not answered". Certification therefore needs either a stored "Yes" or a "No" given in the same submission. A copy of a shared flight never takes over the source pilot's answer or PF counts. GPS import does not ask it for ULL aircraft without a Part-FCL credit class.
 - For certified EASA flights created before structured counters existed, the code reconstructs 1 take-off and 1 approach per landing. These evaluations are annotated as legacy-inferred.
 - For ULL records, native `starts` and landings become a total-movement record. **Night PF movements are never inferred from ULL counters.**
 - A structured-era EASA record with movement evidence switched off is never inferred.
