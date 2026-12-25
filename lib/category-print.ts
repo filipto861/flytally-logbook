@@ -10,6 +10,7 @@ export function resolveCategoryPrintRecord<T extends Record<string,unknown>>(row
   return {...row,regulatory_category:resolveRegulatoryAircraftCategory({regulatoryCategory:row.regulatory_category,aircraftClass:row.aircraft_class,evidence:row.evidence})};
 }
 
+/** Logged flight time of one record: the TypeScript form of the definition in docs/REGULATORY.md 1.6. */
 export function categoryPrintLoggedMinutes(row:Record<string,unknown>){
   if(isAuxiliaryLogbookRole(row.role))return 0;
   const category=resolveRegulatoryAircraftCategory({regulatoryCategory:row.regulatory_category,aircraftClass:row.aircraft_class,evidence:row.evidence});
@@ -39,7 +40,7 @@ export function categoryPrintMovementCount(row:Record<string,unknown>){
 
 export function categoryPrintTotals(rows:Array<Record<string,unknown>>):CategoryPrintTotals{
   return rows.reduce<CategoryPrintTotals>((total,row)=>({
-    flights:total.flights+1,
+    flights:total.flights+(isAuxiliaryLogbookRole(row.role)?0:1),
     minutes:total.minutes+categoryPrintLoggedMinutes(row),
     picMinutes:total.picMinutes+(isAuxiliaryLogbookRole(row.role)?0:n(row.pic_minutes)),
     dualMinutes:total.dualMinutes+(isAuxiliaryLogbookRole(row.role)?0:n(row.dual_minutes)),
