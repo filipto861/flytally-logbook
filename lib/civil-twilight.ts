@@ -13,6 +13,8 @@ export type CivilTwilightLandingSuggestion=
   |{status:"UNAVAILABLE";total:number};
 export type NightTimeUnavailableReason=
   |"INSUFFICIENT_POINTS"
+  |"FLIGHT_TIMES_MISSING"
+  |"FLIGHT_TIMES_OUTSIDE_TRACK"
   |"MISSING_OR_AMBIGUOUS_TIMESTAMP"
   |"NON_MONOTONIC_TIMESTAMP"
   |"INVALID_OR_UNSUPPORTED_POSITION"
@@ -160,9 +162,11 @@ function pointSupportReason(point:KmlPoint):NightTimeUnavailableReason|null{
 }
 
 function interpolatedPoint(a:KmlPoint,b:KmlPoint,fraction:number,millis:number):KmlPoint{
+  // The short way round, also across the antimeridian.
+  const lonStep=((b.lon-a.lon+540)%360)-180,lon=a.lon+lonStep*fraction;
   return{
     lat:a.lat+(b.lat-a.lat)*fraction,
-    lon:a.lon+(b.lon-a.lon)*fraction,
+    lon:lon>180?lon-360:lon<-180?lon+360:lon,
     alt:null,
     time:new Date(millis).toISOString(),
   };
@@ -187,8 +191,60 @@ function samePosition(a:KmlPoint,b:KmlPoint){
   return haversineKm(a,b)<.001;
 }
 
+export type FlightWindow={start:number;end:number};
+type FlightWindowTimes={date:string;offBlock:string;takeoff:string;landing:string;onBlock:string};
+
+/** The reviewed flight in UTC: Off-block to On-block, or Takeoff to Landing while BLOCK is incomplete. Night time is limited by the same interval when the flight is saved. */
+export function reviewedFlightWindow(times:FlightWindowTimes):FlightWindow|null{
+  const [from,to]=times.offBlock&&times.onBlock?[times.offBlock,times.onBlock]:[times.takeoff,times.landing];
+  const start=Date.parse(`${times.date}T${from}:00Z`),end=Date.parse(`${times.date}T${to}:00Z`);
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start===end)return null;
+  return{start,end:end>start?end:end+86_400_000};
+}
+
 /**
- * Conservative GPS Night-time suggestion.
+ * The part of the log that belongs to the flight. Taxi before the first or after the last point is
+ * covered by holding that position, but only for as long as a gap inside the log would be accepted.
+ */
+function pointsWithinFlight(points:KmlPoint[],window:FlightWindow):{points:KmlPoint[]}|{unavailable:CivilTwilightNightTimeSuggestion}{
+  const times:number[]=[];
+  for(const point of points){
+    const time=timedPoint(point);
+    // The caller reports unusable or unordered timestamps for the whole log.
+    if(time.status==="UNAVAILABLE"||time.millis<(times.at(-1)??-Infinity))return{points};
+    times.push(time.millis);
+  }
+  const first=times[0],last=times[times.length-1],at=(point:KmlPoint,millis:number)=>({...point,time:new Date(millis).toISOString()});
+  if(window.end<=first||window.start>=last)return{unavailable:unavailableNightTime("FLIGHT_TIMES_OUTSIDE_TRACK")};
+  const uncovered=Math.max(first-window.start,window.end-last)/1000;
+  if(uncovered>CIVIL_TWILIGHT_DIRECT_INTERPOLATION_MAX_SEGMENT_SECONDS)return{unavailable:unavailableNightTime("SEGMENT_GAP_TOO_LARGE",undefined,uncovered)};
+  const inside:KmlPoint[]=window.start<first?[at(points[0],window.start)]:[];
+  for(let index=0;index<points.length;index++){
+    const time=times[index],previous=index?times[index-1]:time;
+    if(previous<window.end&&time>window.start&&time>previous){
+      const a=points[index-1],b=points[index],duration=(time-previous)/1000;
+      // Judge the recorded segment, not the shorter piece of it that is left after cutting.
+      if(isImplausiblePositionTransition(a,b,duration))return{unavailable:unavailableNightTime("TRACK_DISCONTINUITY",index-1,duration)};
+      if(duration>CIVIL_TWILIGHT_DIRECT_INTERPOLATION_MAX_SEGMENT_SECONDS)return{unavailable:unavailableNightTime("SEGMENT_GAP_TOO_LARGE",index-1,duration)};
+      if(previous<window.start)inside.push(interpolatedPoint(a,b,(window.start-previous)/(time-previous),window.start));
+      if(time>window.end)inside.push(interpolatedPoint(a,b,(window.end-previous)/(time-previous),window.end));
+    }
+    if(time>=window.start&&time<=window.end)inside.push(points[index]);
+  }
+  if(window.end>last)inside.push(at(points[points.length-1],window.end));
+  return{points:inside};
+}
+
+/** Night time of the reviewed flight. What was logged before Off-block or after On-block does not count. */
+export function gpsFlightNightMinutesSuggestion(points:KmlPoint[],times:FlightWindowTimes):CivilTwilightNightTimeSuggestion{
+  if(points.length<2)return unavailableNightTime("INSUFFICIENT_POINTS");
+  const window=reviewedFlightWindow(times);if(!window)return unavailableNightTime("FLIGHT_TIMES_MISSING");
+  const flight=pointsWithinFlight(points,window);
+  return"unavailable" in flight?flight.unavailable:gpsNightMinutesSuggestion(flight.points);
+}
+
+/**
+ * Conservative GPS Night-time suggestion for a whole list of points.
  *
  * Segments longer than the 10-minute direct-interpolation guard remain
  * UNAVAILABLE. Endpoint displacement and the generic GPS transition-quality
