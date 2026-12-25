@@ -89,10 +89,15 @@
 .d1v11-pace-empty{display:flex;align-items:center;justify-content:center;min-height:125px;color:var(--muted);font-size:.85rem;text-align:center}
 /* Beside an open sidebar the recency column needs half of the row, or every status wraps. */
 @media(max-width:1279px){.d1v11-columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* The notification card shares the summary column, so the recency card keeps its place and size. */
+@media(min-width:1151px){
+  .d1v11-columns:has(>.push-onboarding){grid-template-rows:auto 1fr}
+  .d1v11-columns:has(>.push-onboarding)>.d1v11-recency{grid-column:2;grid-row:1/span 2}
+}
 @media(max-width:1150px){
   .d1v11-columns{grid-template-columns:minmax(0,1fr)}
-  .d1v11-recency{grid-row:1}
-  .d1v11-summary{grid-row:2}
+  .d1v11-recency{order:-2}
+  .d1v11-columns>.push-onboarding{order:-1}
 }
 @media(max-width:820px){.d1v11-mobile-add{display:inline-flex}}
 @media(max-width:610px){

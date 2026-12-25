@@ -13,10 +13,18 @@ test("a flight that could not be certified lists every blocker and leads to its 
     await form.locator('select[name="registration"]').selectOption("OK-E2E");
     await answerPilotFlying(form,"yes");
     // Flight times are 24-hour UTC text whatever the device's locale is.
-    const landing=form.locator('input[name="landing"]');
-    await landing.fill("1905");
-    await landing.blur();
-    await expect(landing).toHaveValue("19:05");
+    const landing=form.getByRole("textbox",{name:"Landing",exact:true});
+    await expect(landing).toHaveAttribute("inputmode","numeric");
+    for(const typed of ["0930","930","9:30","09.30","09:30"]){
+      await landing.fill("");
+      await landing.pressSequentially(typed);
+      await landing.press("Tab");
+      await expect(landing).toHaveValue("09:30");
+    }
+    await landing.fill("25:00");
+    await landing.press("Tab");
+    await expect(form.getByRole("alert").filter({hasText:"Landing must be a 24-hour UTC time"})).toBeVisible();
+    await expect(landing).toHaveAttribute("aria-invalid","true");
     await landing.fill("");
     await form.locator('textarea[name="note"]').evaluate((field,value)=>{
       for(let node=field.parentElement;node;node=node.parentElement)if(node.tagName==="DETAILS")node.open=true;

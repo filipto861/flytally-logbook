@@ -23,6 +23,7 @@ test("the push invitation never opens on a page where a pilot enters or certifie
   await loginWithPermission(page,"/flights/new");
   const form=page.locator("#new-flight-manual-form");
   await form.locator('select[name="registration"]').selectOption("OK-E2E");
+  await form.locator('input[name="landingsDay"]').fill("1");
   await answerPilotFlying(form,"yes");
   // Longer than the old invitation needed to open over the form.
   await page.waitForTimeout(3_000);
@@ -34,21 +35,33 @@ test("the push invitation never opens on a page where a pilot enters or certifie
   expect(configRequests,"the invitation must not even be prepared here").toBe(0);
 });
 
-test("on the dashboard the invitation takes its own space and gives way to a form or a dialog",async({page})=>{
+test("on the dashboard the invitation is a card that covers nothing and gives way to a form or a dialog",async({page})=>{
   test.setTimeout(60_000);
   await loginWithPermission(page,"/dashboard");
   const card=invitation(page);
   await expect(card).toBeVisible({timeout:10_000});
   await expect(card).not.toHaveAttribute("aria-modal","true");
 
-  // At the end of the page nothing is hidden behind it.
-  await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
-  await expect.poll(()=>page.evaluate(()=>{
-    const card=document.querySelector(".push-onboarding").getBoundingClientRect();
-    return [...document.querySelectorAll("#main-content .shell-workspace *, #main-content footer *")]
-      .map(element=>element.getBoundingClientRect())
-      .filter(box=>box.width&&box.height&&box.bottom>card.top+1&&box.top<card.bottom-1&&box.right>card.left+1&&box.left<card.right-1).length;
-  })).toBe(0);
+  // An ordinary card in the page: it covers nothing at any width or scroll position.
+  for(const width of [390,820,1180,1440]){
+    await page.setViewportSize({width,height:844});
+    for(const end of [false,true]){
+      await page.evaluate(end=>window.scrollTo(0,end?document.documentElement.scrollHeight:0),end);
+      await expect.poll(()=>page.evaluate(()=>{
+        const card=document.querySelector(".push-onboarding"),area=card.getBoundingClientRect();
+        return [...document.querySelectorAll("#main-content *")]
+          .filter(element=>!element.contains(card)&&!card.contains(element))
+          .map(element=>element.getBoundingClientRect())
+          .filter(box=>box.width&&box.height&&box.bottom>area.top+1&&box.top<area.bottom-1&&box.right>area.left+1&&box.left<area.right-1).length;
+      }),`overlaps at ${width} px`).toBe(0);
+    }
+    const [invite,recency,summary]=await Promise.all([card,page.locator(".d1v11-recency"),page.getByRole("region",{name:"Flying summary"})].map(area=>area.boundingBox()));
+    if(width<=1150)expect(invite.y,"below the recency card").toBeGreaterThanOrEqual(recency.y+recency.height);
+    else expect(invite.x+invite.width,"beside the recency card").toBeLessThanOrEqual(recency.x);
+    expect(invite.y+invite.height,"above total flying time").toBeLessThanOrEqual(summary.y);
+    const dismiss=await card.getByRole("button",{name:"Not now"}).first().boundingBox();
+    expect(Math.min(dismiss.width,dismiss.height)).toBeGreaterThanOrEqual(44);
+  }
 
   // Whatever opens over or inside the page later, the invitation makes room for it.
   for(const markup of ['<form id="probe"><input aria-label="Probe"></form>','<div id="probe" role="dialog" aria-modal="true">Probe</div>']){

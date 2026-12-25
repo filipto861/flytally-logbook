@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect,useState } from "react";
 import { NavIcon } from "@/components/nav-icon";
 import { enablePush,loadPushConfig,pushDeviceState,type PushConfig,type PushDeviceState } from "@/lib/push-client";
@@ -13,14 +12,14 @@ const dismissed=()=>{try{return Number(localStorage.getItem(DISMISS_KEY)||0)>Dat
 const pageIsCalm=()=>!document.querySelector('[aria-modal="true"],dialog[open]')&&![...document.querySelectorAll("#main-content form")].some(form=>form.checkVisibility());
 
 /**
- * Invitation to enable push alerts. It appears only on the dashboard, takes its own space at the end of
- * the page and never covers a form or a dialog. "Not now" silences it for 14 days, ignoring it for one.
+ * Invitation to enable push alerts: an ordinary card on the dashboard that takes its own space. It covers
+ * nothing and steps aside while a form or a dialog is open. "Not now" silences it for 14 days, ignoring it
+ * for one.
  */
 export function PushNotificationOnboarding(){
-  const onDashboard=usePathname()==="/dashboard";
   const[config,setConfig]=useState<PushConfig|null>(null),[state,setState]=useState<PushDeviceState>("loading"),[calm,setCalm]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
   useEffect(()=>{
-    if(!onDashboard||dismissed())return;
+    if(dismissed())return;
     let active=true;
     void Promise.all([loadPushConfig(),pushDeviceState()]).then(([loaded,device])=>{
       if(!active||!loaded?.configured)return;
@@ -29,7 +28,7 @@ export function PushNotificationOnboarding(){
       setConfig(loaded);setState(device);
     });
     return()=>{active=false;setConfig(null);setError("")};
-  },[onDashboard]);
+  },[]);
   useEffect(()=>{
     if(!config)return;
     const check=()=>setCalm(pageIsCalm());
@@ -38,7 +37,7 @@ export function PushNotificationOnboarding(){
     observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["open","hidden","aria-modal"]});
     return()=>{observer.disconnect();setCalm(false)};
   },[config]);
-  const visible=onDashboard&&Boolean(config)&&calm;
+  const visible=Boolean(config)&&calm;
   useEffect(()=>{if(visible)dismissForDays(1)},[visible]);
   if(!visible||!config)return null;
   const install=state==="install-required";
