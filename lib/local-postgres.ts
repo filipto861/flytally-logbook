@@ -112,9 +112,10 @@ function captureRows(statement:string,marker:string){
 }
 
 type LocalTransactionOptions={isolationLevel?:"ReadUncommitted"|"ReadCommitted"|"RepeatableRead"|"Serializable";readOnly?:boolean};
-function beginStatement({isolationLevel,readOnly}:LocalTransactionOptions){
-  const level=isolationLevel?` ISOLATION LEVEL ${isolationLevel.replace(/(?!^)(?=[A-Z])/g," ").toUpperCase()}`:"";
-  return `BEGIN${level}${readOnly?" READ ONLY":""}`;
+/** The local counterpart of the transaction options the Neon driver sends. */
+function transactionMode({isolationLevel,readOnly}:LocalTransactionOptions){
+  const modes=[isolationLevel?`ISOLATION LEVEL ${isolationLevel.replace(/(?!^)(?=[A-Z])/g," ").toUpperCase()}`:"",readOnly?"READ ONLY":""].filter(Boolean);
+  return modes.length?`SET TRANSACTION ${modes.join(", ")};\n`:"";
 }
 
 function executeLocalTransaction(statements:string[],options:LocalTransactionOptions){
@@ -124,7 +125,7 @@ function executeLocalTransaction(statements:string[],options:LocalTransactionOpt
     return `${statement};
 SELECT ${quote(`${marker}[]`)}`;
   });
-  const output=spawn(`${beginStatement(options)};\n${chunks.join(";\n")};\nCOMMIT;`);
+  const output=spawn(`BEGIN;\n${transactionMode(options)}${chunks.join(";\n")};\nCOMMIT;`);
   const results=statements.map(()=>[] as Array<Record<string,unknown>>);
   for(const line of output.split(/\r?\n/)){
     if(!line.startsWith(TRANSACTION_RESULT_PREFIX))continue;
