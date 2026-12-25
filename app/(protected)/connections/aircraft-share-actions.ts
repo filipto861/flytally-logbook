@@ -9,12 +9,16 @@ import { parseAircraftShareSnapshot,encodeAircraftShareRate,type AircraftShareRa
 import { parseOptionalBilling } from "@/lib/billing";
 import { validateAircraftProfile } from "@/lib/aircraft-profile-validation";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
+import { findListedAircraft,lockAircraftAdds } from "@/lib/aircraft-list";
+import { REGISTRATION_SEPARATORS,registrationKey,storedRegistration } from "@/lib/aircraft-registration";
+import { holdConnection } from "@/lib/pilot-connection";
 
 const id=(value:unknown)=>{const n=Number(value);return Number.isSafeInteger(n)&&n>0?n:0};
 const text=(value:unknown)=>String(value??"").trim();
 const yes=(form:FormData,key:string)=>form.get(key)==="yes";
 const iso=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value);
 const today=()=>new Date().toISOString().slice(0,10);
+const isDivisionByZero=(error:unknown)=>(error as {code?:unknown}|null)?.code==="22012"||error instanceof Error&&/ERROR:\s+division by zero/.test(error.message);
 export type ShareAircraftState={ok:boolean;message:string};
 
 function refreshSharing(){
@@ -70,7 +74,8 @@ export async function shareAircraftProfile(_:ShareAircraftState,form:FormData):P
 
   const sender=await sql`SELECT display_name FROM users WHERE id=${session.userId} LIMIT 1` as Array<{display_name:string}>;
   const result=await sql`INSERT INTO aircraft_profile_shares(source_user_id,recipient_user_id,source_aircraft_id,status,snapshot_data,include_photo,include_defaults,include_current_rate,include_rate_history,include_notes,photo_mime_type,photo_base64,created_at)
-    VALUES(${session.userId},${recipientUserId},${sourceAircraftId},'pending',${JSON.stringify(snapshot)}::jsonb,${includePhoto},${includeDefaults},${includeCurrentRate},${includeRateHistory},${includeNotes},${includePhoto?text(aircraft.photo_mime_type):""},${includePhoto?text(aircraft.photo_base64):""},NOW())
+    SELECT ${session.userId},${recipientUserId},${sourceAircraftId},'pending',${JSON.stringify(snapshot)}::jsonb,${includePhoto},${includeDefaults},${includeCurrentRate},${includeRateHistory},${includeNotes},${includePhoto?text(aircraft.photo_mime_type):""},${includePhoto?text(aircraft.photo_base64):""},NOW()
+    WHERE EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=${session.userId} AND c.recipient_user_id=${recipientUserId}) OR (c.recipient_user_id=${session.userId} AND c.requester_user_id=${recipientUserId})) FOR SHARE)
     ON CONFLICT(source_aircraft_id,recipient_user_id) WHERE status='pending' DO UPDATE SET snapshot_data=EXCLUDED.snapshot_data,include_photo=EXCLUDED.include_photo,include_defaults=EXCLUDED.include_defaults,include_current_rate=EXCLUDED.include_current_rate,include_rate_history=EXCLUDED.include_rate_history,include_notes=EXCLUDED.include_notes,photo_mime_type=EXCLUDED.photo_mime_type,photo_base64=EXCLUDED.photo_base64,created_at=NOW()
     RETURNING id` as Array<{id:number|string}>;
   const shareId=Number(result[0]?.id);if(!shareId)return{ok:false,message:"Aircraft profile could not be shared."};
@@ -84,21 +89,28 @@ export async function acceptAircraftProfileShare(shareId:number,form:FormData){
   const rows=await sql`SELECT s.*,u.display_name source_name,EXISTS(
     SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=s.source_user_id AND c.recipient_user_id=s.recipient_user_id) OR (c.recipient_user_id=s.source_user_id AND c.requester_user_id=s.recipient_user_id))
   ) connected FROM aircraft_profile_shares s JOIN users u ON u.id=s.source_user_id WHERE s.id=${shareId} AND s.recipient_user_id=${session.userId} AND s.status='pending' LIMIT 1` as Array<Record<string,unknown>>;
-  const row=rows[0];if(!row||!row.connected)redirect(`/connections/aircraft/${shareId}?error=unavailable`);
-  const snapshot=parseAircraftShareSnapshot(row.snapshot_data),p=snapshot.profile,reg=p.registration;if(snapshot.rateError)redirect(`/connections/aircraft/${shareId}?error=rates`);if(!reg)redirect(`/connections/aircraft/${shareId}?error=invalid`);
+  const row=rows[0];if(!row||!row.connected)redirect("/connections?unavailable=1");
+  const snapshot=parseAircraftShareSnapshot(row.snapshot_data),p=snapshot.profile;if(snapshot.rateError)redirect(`/connections/aircraft/${shareId}?error=rates`);if(!p.registration)redirect(`/connections/aircraft/${shareId}?error=invalid`);
   const validated=validateAircraftProfile({
     aircraftMake:p.aircraftMake,aircraftModel:p.aircraftModel,evidence:p.evidence,aircraftClass:p.aircraftClass,regulatoryCategory:p.regulatoryCategory,
     balloonClass:p.balloonClass,balloonGroup:p.balloonGroup,partFclCreditClass:p.partFclCreditClass,partFclCreditBasis:p.partFclCreditBasis,partFclCreditFrom:p.partFclCreditFrom,
   });
   if(!validated.profile)redirect(`/connections/aircraft/${shareId}?error=profile`);
   const canonical=validated.profile;
-  const existing=await sql`SELECT id FROM aircraft WHERE user_id=${session.userId} AND UPPER(TRIM(registration))=${reg} LIMIT 1` as Array<{id:number|string}>;
-  const exists=Boolean(existing[0]),importProfile=!exists||yes(form,"import_profile"),importDefaults=Boolean(row.include_defaults)&&Boolean(snapshot.defaults)&&yes(form,"import_defaults"),importCurrent=Boolean(row.include_current_rate)&&Boolean(snapshot.currentRate)&&yes(form,"import_current_rate"),importHistory=Boolean(row.include_rate_history)&&Boolean(snapshot.rateHistory?.length)&&yes(form,"import_rate_history"),importNotes=Boolean(row.include_notes)&&snapshot.note!==undefined&&yes(form,"import_notes"),importPhoto=Boolean(row.include_photo)&&Boolean(row.photo_base64)&&yes(form,"import_photo");
+  // An aircraft this pilot already lists under another spelling is the same aircraft and keeps its spelling.
+  const existing=await findListedAircraft(session.userId,p.registration),reg=storedRegistration(existing?.registration??p.registration);
+  const exists=Boolean(existing),importProfile=!exists||yes(form,"import_profile"),importDefaults=Boolean(row.include_defaults)&&Boolean(snapshot.defaults)&&yes(form,"import_defaults"),importCurrent=Boolean(row.include_current_rate)&&Boolean(snapshot.currentRate)&&yes(form,"import_current_rate"),importHistory=Boolean(row.include_rate_history)&&Boolean(snapshot.rateHistory?.length)&&yes(form,"import_rate_history"),importNotes=Boolean(row.include_notes)&&snapshot.note!==undefined&&yes(form,"import_notes"),importPhoto=Boolean(row.include_photo)&&Boolean(row.photo_base64)&&yes(form,"import_photo");
   if(importDefaults&&(snapshot.defaults?.billingError||snapshot.defaults?.operationError||snapshot.defaults?.engineError))redirect(`/connections/aircraft/${shareId}?error=defaults`);
 
   const queries=[
-    sql`INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_variant,icao_type,aircraft_class,regulatory_category,balloon_class,balloon_group,evidence,default_price_per_hour,default_role,default_operation_type,default_engine_type,billing_basis,active,part_fcl_credit_class,part_fcl_credit_basis,part_fcl_credit_from,note,created_at,updated_at)
-      VALUES(${session.userId},${reg},${p.aircraftType},${p.aircraftMake},${p.aircraftModel},${p.aircraftVariant},${p.icaoType},${canonical.aircraftClass},${canonical.regulatoryCategory},${canonical.balloonClass},${canonical.balloonGroup},${canonical.evidence},0,'PIC',NULL,NULL,'',1,${canonical.partFclCreditClass},${canonical.partFclCreditBasis},${canonical.partFclCreditFrom},'',NOW(),NOW())
+    holdConnection(session.userId,Number(row.source_user_id)),
+    lockAircraftAdds(session.userId),
+    // Nothing is imported unless the share is still pending and the pilots are connected: zero rows divide by zero and roll everything back.
+    sql`SELECT 1/COUNT(*)::int still_open FROM (SELECT s.id FROM aircraft_profile_shares s WHERE s.id=${shareId} AND s.recipient_user_id=${session.userId} AND s.status='pending'
+      AND EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=s.source_user_id AND c.recipient_user_id=s.recipient_user_id) OR (c.recipient_user_id=s.source_user_id AND c.requester_user_id=s.recipient_user_id))) FOR UPDATE) open_share`,
+    sql`INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_variant,icao_type,aircraft_class,regulatory_category,balloon_class,balloon_group,evidence,default_role,default_operation_type,default_engine_type,billing_basis,active,part_fcl_credit_class,part_fcl_credit_basis,part_fcl_credit_from,note,created_at,updated_at)
+      SELECT ${session.userId},${reg},${p.aircraftType},${p.aircraftMake},${p.aircraftModel},${p.aircraftVariant},${p.icaoType},${canonical.aircraftClass},${canonical.regulatoryCategory},${canonical.balloonClass},${canonical.balloonGroup},${canonical.evidence},'PIC',NULL,NULL,'',1,${canonical.partFclCreditClass},${canonical.partFclCreditBasis},${canonical.partFclCreditFrom},'',NOW(),NOW()
+      WHERE NOT EXISTS(SELECT 1 FROM aircraft WHERE user_id=${session.userId} AND translate(UPPER(registration),${REGISTRATION_SEPARATORS},'')=${registrationKey(reg)})
       ON CONFLICT(user_id,registration) DO NOTHING`,
   ];
   if(importProfile)queries.push(sql`UPDATE aircraft SET aircraft_type=${p.aircraftType},aircraft_make=${p.aircraftMake},aircraft_model=${p.aircraftModel},aircraft_variant=${p.aircraftVariant},icao_type=${p.icaoType},aircraft_class=${canonical.aircraftClass},regulatory_category=${canonical.regulatoryCategory},balloon_class=${canonical.balloonClass},balloon_group=${canonical.balloonGroup},evidence=${canonical.evidence},part_fcl_credit_class=${canonical.partFclCreditClass},part_fcl_credit_basis=${canonical.partFclCreditBasis},part_fcl_credit_from=${canonical.partFclCreditFrom},active=1,updated_at=NOW() WHERE user_id=${session.userId} AND UPPER(TRIM(registration))=${reg}`);
@@ -135,6 +147,7 @@ export async function acceptAircraftProfileShare(shareId:number,form:FormData){
     const results=await sql.transaction(queries);
     rateSkipped=rateStatementIndexes.some(index=>!Array.isArray(results[index])||results[index].length!==1);
   }catch(error){
+    if(isDivisionByZero(error))redirect("/connections?unavailable=1");
     console.error("aircraft-share-import-failed",{shareId,userId:session.userId,error});
     redirect(`/connections/aircraft/${shareId}?error=rates`);
   }

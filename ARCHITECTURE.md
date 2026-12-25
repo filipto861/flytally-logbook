@@ -63,6 +63,10 @@ Judge every change to GPS detection (`lib/track-processing.ts`) with `npm run te
 
 Connections, shared flights, instructor verification, the action center and notifications are workflow layers over each pilot's own records. They add evidence and review state but never transfer ownership implicitly or rewrite protected records. Public flight shares are revocable and use restricted public DTOs.
 
+A pilot can review, sign or add another pilot's flight or aircraft profile only through a request addressed to them, while that request is open and the connection between the two is accepted. A shared-flight request is bound to one certified revision; the review and the copy both read it through `lib/shared-flight-access.ts` and `lib/shared-flight-copy.ts`, so the pilot sees what will be added. Removing a connection ends every request still pending between the two pilots (`lib/pilot-connection.ts`) in the same transaction, and accepting a new connection first ends anything an earlier one left pending. Accepted copies and given signatures stay as they are. A signer can always revoke a signature at `/connections/signatures`, which names only the signed revision (date, registration, number). Transactions that depend on a connection lock its row first, then the source flight, then the request.
+
+A copy carries the flight data (including operator, flight number and operation context) and the GPS track under a neutral name, but no rate, currency or expense of the source pilot. The recipient's own aircraft profile supplies the rate, if there is one.
+
 ## Backup and recovery
 
 - **Backup** create, download, validate and preview work. Current-format backups are server-signed (`lib/backup-authenticity.ts`). The cron job is `/api/cron/backups`.

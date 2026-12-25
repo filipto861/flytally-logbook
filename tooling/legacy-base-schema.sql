@@ -80,7 +80,7 @@ CREATE TABLE aircraft(
   evidence TEXT NOT NULL DEFAULT '',
   default_role TEXT NOT NULL DEFAULT 'PIC',
   billing_basis TEXT NOT NULL DEFAULT 'BLOCK',
-  default_price_per_hour DOUBLE PRECISION NOT NULL DEFAULT 0,
+  default_price_per_hour DOUBLE PRECISION DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
   note TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

@@ -85,7 +85,7 @@ export async function requestAircraftQualificationSignature(f:FormData){
   if(!recordId||!signerId||signerId===userId)return;
   const rows=await sql`UPDATE pilot_qualifications q SET requested_signer_user_id=${signerId},signature_status='pending',verification_role=${role},verification_note='',updated_at=NOW()
     WHERE q.id=${recordId} AND q.user_id=${userId} AND q.record_kind='aircraft_training' AND q.record_active IS TRUE AND q.verified_at IS NULL AND COALESCE(q.signature_status,'unsigned') IN ('unsigned','declined')
-      AND EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=${userId} AND c.recipient_user_id=${signerId}) OR (c.requester_user_id=${signerId} AND c.recipient_user_id=${userId})))
+      AND EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=${userId} AND c.recipient_user_id=${signerId}) OR (c.requester_user_id=${signerId} AND c.recipient_user_id=${userId})) FOR SHARE)
     RETURNING q.id,q.qualification_type,q.aircraft_make,q.aircraft_model,q.aircraft_variant,q.completed_on::text completed_on` as Array<Record<string,unknown>>;
   if(!rows[0])return;
   await notifyUser(signerId,{kind:"aircraft_training_signature",title:`${role==="EXAMINER"?"Examiner":"Instructor"} signature requested`,body:`Review ${aircraftName(rows[0])} training dated ${String(rows[0].completed_on??"").slice(0,10)}.`,href:`/connections/aircraft-training/${recordId}`,dedupeKey:`aircraft-training-signature:${recordId}`});

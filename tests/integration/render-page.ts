@@ -17,7 +17,8 @@ const DYNAMIC=js("export default ()=>()=>null");
 const CSS=js("export default new Proxy({},{get:(_target,name)=>String(name)})");
 let hooked=false;
 
-function hook(){
+/** Lets a test process import .tsx modules. The render functions do this by themselves. */
+export function useComponentModules(){
   if(hooked)return;
   hooked=true;
   useServerModules();
@@ -40,7 +41,7 @@ function hook(){
 /** Renders one exported server component with its real data. */
 export async function renderComponent(file:string,name:string,props:Record<string,unknown>):Promise<string>{
   process.env.FLYTALLY_LOCAL_POSTGRES="1";
-  hook();
+  useComponentModules();
   const component=(await import(pathToFileURL(path.join(root,file)).href))[name] as ComponentType<Record<string,unknown>>;
   let failure:unknown;
   const {prelude}=await prerenderToNodeStream(createElement(component,props),{onError(error){failure??=error}});
