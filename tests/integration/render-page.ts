@@ -4,13 +4,16 @@ import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { fileURLToPath,pathToFileURL } from "node:url";
 import path from "node:path";
-import { renderToStaticMarkup } from "react-dom/server";
+import { createElement,type ComponentType } from "react";
+import { prerenderToNodeStream } from "react-dom/static";
 import ts from "typescript";
 import { useServerModules } from "./server-modules.ts";
 
 const root=path.resolve(import.meta.dirname,"../..");
 const js=(source:string)=>`data:text/javascript,${encodeURIComponent(source)}`;
 const LINK=js(`import {createElement} from ${JSON.stringify(import.meta.resolve("react"))};export default ({prefetch,...props})=>createElement("a",props)`);
+// Client-only parts that the browser loads later.
+const DYNAMIC=js("export default ()=>()=>null");
 const CSS=js("export default new Proxy({},{get:(_target,name)=>String(name)})");
 let hooked=false;
 
@@ -21,6 +24,8 @@ function hook(){
   registerHooks({
     resolve(specifier,context,next){
       if(specifier==="next/link")return{url:LINK,shortCircuit:true};
+      if(specifier==="next/dynamic")return{url:DYNAMIC,shortCircuit:true};
+      if(specifier==="next/server")return next("next/server.js",context);
       if(specifier.endsWith(".module.css"))return{url:CSS,shortCircuit:true};
       return next(specifier,context);
     },
@@ -32,9 +37,20 @@ function hook(){
   });
 }
 
-export async function renderPage(file:string,searchParams:Record<string,string>={}):Promise<string>{
+/** Renders one exported server component with its real data. */
+export async function renderComponent(file:string,name:string,props:Record<string,unknown>):Promise<string>{
   process.env.FLYTALLY_LOCAL_POSTGRES="1";
   hook();
-  const page=(await import(pathToFileURL(path.join(root,file)).href)).default as (props:unknown)=>Promise<Parameters<typeof renderToStaticMarkup>[0]>;
-  return renderToStaticMarkup(await page({params:Promise.resolve({}),searchParams:Promise.resolve(searchParams)}));
+  const component=(await import(pathToFileURL(path.join(root,file)).href))[name] as ComponentType<Record<string,unknown>>;
+  let failure:unknown;
+  const {prelude}=await prerenderToNodeStream(createElement(component,props),{onError(error){failure??=error}});
+  let html="";
+  for await(const chunk of prelude)html+=chunk;
+  if(failure)throw failure;
+  // The markers React leaves for hydration are not content.
+  return html.replace(/<!--.*?-->/g,"");
+}
+
+export function renderPage(file:string,searchParams:Record<string,string>={},params:Record<string,string>={}):Promise<string>{
+  return renderComponent(file,"default",{params:Promise.resolve(params),searchParams:Promise.resolve(searchParams)});
 }

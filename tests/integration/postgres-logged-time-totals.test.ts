@@ -3,14 +3,14 @@ import { spawnSync } from "node:child_process";
 import { registerHooks } from "node:module";
 import { before,test } from "node:test";
 import { actAs,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
-import { renderPage } from "./render-page.ts";
+import { renderComponent,renderPage } from "./render-page.ts";
 
 // Every screen that adds up flight time shows the same total for the same flights. The fixture has
 // each role once per kind of record, so a screen that counts one role differently cannot pass.
 const enabled=process.env.FLYTALLY_POSTGRES_INTEGRATION==="1";
 const databaseUrl=process.env.DATABASE_URL??"";
 const PILOT=9002;
-const COUNTED=["PIC","SOLO","DUAL","CO-PILOT","SPIC","PICUS","INSTRUCTOR","EXAMINER"],AUXILIARY=["SAFETY PILOT","PAX","OBSERVER"];
+const COUNTED=["PIC","SOLO","DUAL","CO-PILOT","CRUISE-RELIEF CO-PILOT","SPIC","PICUS","INSTRUCTOR","EXAMINER"],AUXILIARY=["SAFETY PILOT","PAX","OBSERVER"];
 const PIC_ROLES=["PIC","SOLO","SPIC","PICUS","INSTRUCTOR","EXAMINER"];
 // kind: BLOCK, AIR and the time that counts
 const KINDS=[
@@ -30,13 +30,14 @@ function psql(statement:string){
 }
 const sum=(values:number[])=>values.reduce((total,value)=>total+value,0);
 const perRole=sum(KINDS.map(kind=>kind.logged));
-// Each record exists as a draft and as a certified flight, with one day and one night landing.
+// Each record exists as a draft and as a certified flight, with two landings: a day and a night one, or
+// (drafts, as in old imports) only the undivided `starts` count.
 const EXPECTED={flights:COUNTED.length*KINDS.length*2,minutes:perRole*COUNTED.length*2,pic:perRole*PIC_ROLES.length*2,landings:COUNTED.length*KINDS.length*4};
 const hm=(minutes:number)=>`${Math.floor(minutes/60)}:${String(minutes%60).padStart(2,"0")}`;
 const fromHm=(value:string)=>{const [hours,minutes]=value.split(":").map(Number);return hours*60+(minutes||0)};
 
 type List=(userId:number,filters:Record<string,unknown>)=>Promise<{total:number;summary:Record<string,number>}>;
-let list:List,dashboard:(userId:number,period:string)=>Promise<{total:{minutes:number;flights:number};safetyMinutes:number}>;
+let list:List,dashboard:(userId:number,period:string)=>Promise<{total:{minutes:number;flights:number;landings:number};safetyMinutes:number;safetyFlights:number}>;
 let insights:(userId:number,period:string,category?:string)=>Promise<{summary:Record<string,number>}>;
 let exportFlights:(request:Request)=>Promise<Response>;
 
@@ -48,7 +49,7 @@ before(async()=>{
   let day=0;
   for(const role of [...COUNTED,...AUXILIARY])for(const kind of KINDS)for(const certified of [false,true]){
     const date=new Date(Date.UTC(2025,0,1+day++)).toISOString().slice(0,10);
-    rows.push(`(${PILOT},'${date}','${kind.evidence}','${kind.category}','${kind.registration}','${kind.class}','${kind.off}','${kind.takeoff}','${kind.landing}','${kind.on}','${role}',2,1,1,${certified?"NOW(),'synthetic'":"NULL,''"})`);
+    rows.push(`(${PILOT},'${date}','${kind.evidence}','${kind.category}','${kind.registration}','${kind.class}','${kind.off}','${kind.takeoff}','${kind.landing}','${kind.on}','${role}',2,${certified?"1,1":"0,0"},${certified?"NOW(),'synthetic'":"NULL,''"})`);
   }
   psql(`DELETE FROM flights WHERE user_id=${PILOT};
     INSERT INTO flights(user_id,date,evidence,regulatory_category,registration,aircraft_class,off_block,takeoff,landing,on_block,role,starts,landings_day,landings_night,certified_at,certification_hash) VALUES ${rows.join(",")};
@@ -72,7 +73,9 @@ const printed=async(params:Record<string,string>={})=>{
   const html=await renderPage("app/(protected)/print/page.tsx",{auxiliary:"include",...params}),last=(values:string[])=>values.at(-1)??"0:00";
   const fcl=last([...html.matchAll(/TOTAL TIME[^<]*<\/td>(?:<td[^>]*>[^<]*<\/td>){3}<td[^>]*>([^<]*)<\/td>/g)].map(match=>match[1]));
   const neutral=html.split("<h1>").slice(1).filter(page=>/^(SAILPLANE|BALLOON|OTHER)/.test(page)).map(page=>({title:page.slice(0,page.indexOf("<")),total:/RUNNING[^·]*· (\d+:\d\d)/.exec(page)?.[1]??"0:00"}));
-  return{html,minutes:fromHm(fcl)+sum([...new Map(neutral.map(item=>[item.title,item.total])).values()].map(fromHm))};
+  const row=[...html.matchAll(/TOTAL TIME[^<]*<\/td>(.*?)<\/tr>/g)].at(-1)?.[1]??"",cells=[...row.matchAll(/<td[^>]*>([^<]*)/g)].map(match=>Number(match[1])||0);
+  const landings=cells.slice(5,7),neutralLandings=html.split("<h1>").slice(1).flatMap(page=>/^(SAILPLANE|BALLOON|OTHER)/.test(page)?[Number(/(\d+) landings/.exec(page)?.[1])||0]:[]);
+  return{html,landings:sum([...landings,...neutralLandings]),minutes:fromHm(fcl)+sum([...new Map(neutral.map(item=>[item.title,item.total])).values()].map(fromHm))};
 };
 
 test("list, statistics, dashboard, print, CSV and spreadsheet show one logged flight time",{skip:!enabled},async()=>{
@@ -81,13 +84,20 @@ test("list, statistics, dashboard, print, CSV and spreadsheet show one logged fl
   assert.deepEqual([statistics.flights,statistics.minutes,statistics.picMinutes,statistics.dayLandings+statistics.nightLandings],[EXPECTED.flights,EXPECTED.minutes,EXPECTED.pic,EXPECTED.landings],"statistics");
   // The dashboard total deliberately includes Safety Pilot time and names it on the screen.
   assert.ok(overview.safetyMinutes>0);
-  assert.equal(overview.total.minutes-overview.safetyMinutes,EXPECTED.minutes,"dashboard");
-  assert.equal((await printed()).minutes,EXPECTED.minutes,"print");
+  assert.deepEqual([overview.total.flights-overview.safetyFlights,overview.total.minutes-overview.safetyMinutes,overview.total.landings],[EXPECTED.flights,EXPECTED.minutes,EXPECTED.landings],"dashboard");
+  const print=await printed();
+  assert.deepEqual([print.minutes,print.landings],[EXPECTED.minutes,EXPECTED.landings],"print");
   assert.equal(await csvLogged(),EXPECTED.minutes,"CSV");
   const sheet=await exported("format=xls&auxiliary=include"),metric=(name:string)=>new RegExp(`>${name}</Data></Cell><Cell[^>]*><Data[^>]*>([^<]*)<`).exec(sheet)?.[1];
   assert.deepEqual([metric("Flights"),metric("Logged time"),metric("Landings")],[String(EXPECTED.flights),hm(EXPECTED.minutes),String(EXPECTED.landings)],"spreadsheet summary");
   const without=await exported("format=xls");
   assert.equal(new RegExp(">Logged time</Data></Cell><Cell[^>]*><Data[^>]*>([^<]*)<").exec(without)?.[1],hm(EXPECTED.minutes),"the auxiliary choice never changes a total");
+});
+
+test("aircraft flown counts the same flights and time",{skip:!enabled},async()=>{
+  const html=await renderComponent("components/aircraft-qualifications-section.tsx","AircraftQualificationsSection",{userId:PILOT}),flown=html.slice(html.indexOf("Aircraft flown"));
+  const rows=[...flown.matchAll(/· (\d+) flights? · (\d+:\d\d)/g)];
+  assert.deepEqual([sum(rows.map(row=>Number(row[1]))),sum(rows.map(row=>fromHm(row[2])))],[EXPECTED.flights,EXPECTED.minutes]);
 });
 
 test("the totals agree inside every category as well",{skip:!enabled},async()=>{
@@ -131,4 +141,22 @@ test("every uncertified row is printed with DRAFT and long remarks continue in f
   assert.equal([...html.matchAll(/data-print-marker="">DRAFT</g)].length,drafts);
   assert.equal(html.split(note).length-1,KINDS.length,"the full text is printed once for each shortened row");
   assert.equal([...html.matchAll(/continued below \[/g)].length,KINDS.length);
+});
+
+test("sheets of continued remarks name the holder and the printed period",{skip:!enabled},async()=>{
+  const holder=psql(`SELECT display_name FROM users WHERE id=${PILOT}`),heads=(html:string)=>[...html.matchAll(/data-print-continued="">.*?<thead>(.*?)<\/thead>/g)].map(match=>match[1]);
+  const full=heads((await printed()).html),extract=heads(await renderPage("app/(protected)/print/page.tsx",{from:"2025-01-01",to:"2025-01-31"}));
+  assert.ok(full.length&&extract.length);
+  for(const head of [...full,...extract])assert.ok(head.includes(`Holder: ${holder}`),head);
+  for(const head of extract)assert.match(head,/EXTRACT · Not the complete logbook\. Only records dated from 01\/01\/2025 to 31\/01\/2025/);
+  for(const head of full)assert.doesNotMatch(head,/EXTRACT/);
+});
+
+test("same-day flights without block times are printed in take-off order",{skip:!enabled},async()=>{
+  psql(`INSERT INTO flights(user_id,date,evidence,regulatory_category,registration,aircraft_class,off_block,takeoff,landing,on_block,role,note) VALUES
+    (${PILOT},'2031-01-01','EASA','SAILPLANE','OK-ORD','GLIDER','','15:00','15:20','','PIC','third'),(${PILOT},'2031-01-01','EASA','SAILPLANE','OK-ORD','GLIDER','','09:00','09:20','','PIC','first'),
+    (${PILOT},'2031-01-01','EASA','SAILPLANE','OK-ORD','GLIDER','12:00','','','12:20','PIC','second'),
+    (${PILOT},'2031-01-02','ULL','ULL','OK-ORU','ULL','','15:00','15:20','','PIC','third'),(${PILOT},'2031-01-02','ULL','ULL','OK-ORU','ULL','','09:00','09:20','','PIC','first')`);
+  const html=await renderPage("app/(protected)/print/page.tsx",{from:"2031-01-01",to:"2031-01-02"});
+  assert.deepEqual([...html.matchAll(/remarksText">(first|second|third)</g)].map(match=>match[1]),["first","third","first","second","third"]);
 });

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { registerHooks } from "node:module";
 import { before,beforeEach,test } from "node:test";
 import { actAs,actionResult,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
 import { flightFingerprint } from "../../lib/flight-dedup.ts";
+import { portableBackupDigest } from "../../lib/portable-backup.ts";
+import { renderPage } from "./render-page.ts";
 
 // One flight identity in every path that refuses duplicates: entry, GPS import, accepting a shared
 // flight and Trash restore (backup restore uses the same key, see tests/flight-dedup.test.ts).
@@ -12,11 +15,15 @@ const databaseUrl=process.env.DATABASE_URL??"";
 const PILOT=9001,OTHER=9002;
 // Each test has its own day, because accepted flights keep immutable provenance and cannot be removed.
 let DAY="2026-07-01",days=0;
-type State={error?:string;redirectTo?:string};
-let flights:{createFlight:(state:State,form:FormData)=>Promise<State>;importKmlFlight:(state:State,form:FormData)=>Promise<State>};
-let sharing:{inviteCrewMember:(id:number,form:FormData)=>Promise<void>;acceptSharedFlight:(id:number)=>Promise<void>};
+type State={error?:string;success?:string;redirectTo?:string};
+let flights:{createFlight:(state:State,form:FormData)=>Promise<State>;importKmlFlight:(state:State,form:FormData)=>Promise<State>;updateFlight:(id:number,state:State,form:FormData)=>Promise<State>;applyGpsTimes:(id:number,state:State,form:FormData)=>Promise<State>;attachKmlTrack:(id:number,state:State,form:FormData)=>Promise<State>};
+let certification:{startCertifiedCorrection:(id:number,form:FormData)=>Promise<void>};
+let backups:{restorePortableBackup:(state:object,form:FormData)=>Promise<{error?:string;preview?:{add:Record<string,number>;skip:Record<string,number>}}>};
+let health:(userId:number)=>Promise<{quality:Record<string,unknown>;issues:Array<Record<string,unknown>>}>;
+let lookup:(request:Request)=>Promise<Response>;
+let sharing:{inviteCrewMember:(id:number,form:FormData)=>Promise<void>;acceptSharedFlight:(id:number)=>Promise<void>;signOnlyInstructorParticipation:(id:number,form:FormData)=>Promise<void>};
 let trash:{moveFlightToTrash:(userId:number,id:number)=>Promise<boolean>;restoreDeletedFlightRecord:(userId:number,id:number)=>Promise<{flightId?:number;error?:string}>};
-let overlaps:(userId:number,flight:Record<string,unknown>)=>Promise<Array<{id:number}>>;
+let overlaps:(userId:number,flight:Record<string,unknown>)=>Promise<{overlapping:Array<{id:number}>;untimed:Array<{id:number}>}>;
 
 function psql(statement:string){
   const result=spawnSync("psql",["-d",databaseUrl,"-X","-v","ON_ERROR_STOP=1","-qAt"],{input:statement,encoding:"utf8",env:{...process.env,PGCONNECT_TIMEOUT:"5"}});
@@ -42,10 +49,14 @@ before(async()=>{
   flights=await importServerModule<typeof flights>("app/(protected)/flights/actions.ts");
   sharing=await importServerModule<typeof sharing>("app/(protected)/flights/shared-actions.ts");
   trash=await importServerModule<typeof trash>("lib/flight-trash.ts");
-  const loader=await importServerModule<{getFlightOverlaps:typeof overlaps}>("lib/data/flight-overlaps.ts").catch(()=>null);
-  if(loader)overlaps=loader.getFlightOverlaps;
+  certification=await importServerModule<typeof certification>("app/(protected)/flights/certification-actions.ts");
+  backups=await importServerModule<typeof backups>("app/(protected)/export/actions.ts");
+  ({getDatabaseData:health}=await importServerModule<{getDatabaseData:typeof health}>("lib/data/database.ts"));
+  ({getFlightOverlaps:overlaps}=await importServerModule<{getFlightOverlaps:typeof overlaps}>("lib/data/flight-overlaps.ts"));
+  registerHooks({resolve:(specifier,context,next)=>next(specifier==="next/server"?"next/server.js":specifier,context)});
+  ({GET:lookup}=await importServerModule<{GET:typeof lookup}>("app/api/flights/overlaps/route.ts"));
 });
-const nextDay=()=>{DAY=`2026-07-${String(1+2*days++).padStart(2,"0")}`};
+const nextDay=()=>{DAY=new Date(Date.UTC(2026,5,1+2*days++)).toISOString().slice(0,10)};
 beforeEach(()=>{
   if(!enabled)return;
   actAs(PILOT);
@@ -146,12 +157,139 @@ test("the Trash restore lock is the fingerprint the other paths lock",{skip:!ena
 
 test("overlapping flights in the same aircraft are named, never blocked",{skip:!enabled},async()=>{
   const first=await create(glider("10:00","10:30")),second=await create(glider("10:20","10:45"));
-  const at=(takeoff:string,landing:string,values:Record<string,unknown>={})=>overlaps(PILOT,{date:DAY,registration:" ok-1234",offBlock:"",takeoff,landing,onBlock:"",...values}).then(rows=>rows.map(row=>row.id));
+  const at=(takeoff:string,landing:string,values:Record<string,unknown>={})=>overlaps(PILOT,{date:DAY,registration:" ok-1234",offBlock:"",takeoff,landing,onBlock:"",...values}).then(found=>found.overlapping.map(row=>row.id));
   assert.deepEqual(await at("10:25","10:28"),[first,second]);
   assert.deepEqual(await at("10:20","10:45",{id:second}),[first],"a flight never overlaps itself");
   assert.deepEqual(await at("10:45","11:00"),[]);
   assert.deepEqual(await at("10:25","10:28",{registration:"OK-E2E"}),[]);
-  assert.deepEqual(await overlaps(OTHER,{date:DAY,registration:"OK-1234",offBlock:"",takeoff:"10:25",landing:"10:28",onBlock:""}),[],"another pilot's flights stay private");
+  assert.deepEqual(await overlaps(OTHER,{date:DAY,registration:"OK-1234",offBlock:"",takeoff:"10:25",landing:"10:28",onBlock:""}),{overlapping:[],untimed:[]},"another pilot's flights stay private");
   const night=await create(glider("23:40","00:20",{date:"2026-08-05"}));
   assert.deepEqual(await at("00:10","00:30",{date:"2026-08-06"}),[night]);
+});
+
+test("a flight of the same day without any time is pointed out, never blocked",{skip:!enabled},async()=>{
+  const untimed=await create(glider("","")),timed=await create(glider("10:00","10:30"));
+  const found=async(values:Record<string,unknown>)=>{const {overlapping,untimed}=await overlaps(PILOT,{date:DAY,registration:"OK-1234",offBlock:"",takeoff:"",landing:"",onBlock:"",...values});return[overlapping,untimed].map(rows=>rows.map(row=>row.id))};
+  assert.deepEqual(await found({id:timed,takeoff:"10:00",landing:"10:30"}),[[],[untimed]]);
+  assert.deepEqual(await found({takeoff:"12:00"}),[[],[untimed]],"a start alone is enough");
+  assert.deepEqual(await found({}),[[],[]]);
+  const page=await renderPage("app/(protected)/flights/[id]/page.tsx",{},{id:String(timed)}),warning=page.slice(page.indexOf('data-flight-overlap'));
+  assert.match(warning,/^data-flight-overlap="">.{0,40}A flight in this aircraft on this date has no times recorded/);
+  assert.ok(warning.includes(`href="/flights/${untimed}"`));
+});
+
+test("the overlap lookup accepts any spelling of the registration and refuses malformed input",{skip:!enabled},async()=>{
+  const id=await create(glider("10:00","10:30"));
+  const ask=(values:Record<string,string>)=>lookup(new Request(`https://fly-tally.com/api/flights/overlaps?${new URLSearchParams({registration:"OK-1234",date:DAY,takeoff:"10:10",landing:"10:20",...values})}`));
+  for(const registration of ["OK-1234","OK1234","ok 1234"]){
+    const response=await ask({registration});
+    assert.equal(response.status,200);
+    assert.deepEqual((await response.json() as {overlapping:Array<{id:number}>}).overlapping.map(row=>row.id),[id],registration);
+  }
+  const nul=String.fromCharCode(0);
+  for(const values of [{date:"2024-02-31"},{date:"2024-13-01"},{date:""},{registration:`OK${nul}1234`},{registration:""},{takeoff:"25:00"},{landing:`10:20${nul}`},{id:"x"},{id:"-1"}] as Array<Record<string,string>>)assert.equal((await ask(values)).status,400,JSON.stringify(values));
+});
+
+test("an old backup of recorded glider flights previews them as present",{skip:!enabled},async()=>{
+  const ids=[await create(glider("10:00","10:20",{intent:"certify"})),await create(glider("11:30","11:55",{intent:"certify"}))];
+  psql(`INSERT INTO flight_tracks(user_id,flight_id,file_name,point_count,distance_km,coordinates_json) VALUES(${PILOT},${ids[1]},'second.gpx',2,1,'[]')`);
+  const rows=(table:string,where:string)=>JSON.parse(psql(`SELECT COALESCE(json_agg(t),'[]')::text FROM ${table} t WHERE ${where}`)) as unknown[];
+  const arrays:Record<string,unknown[]>={flights:rows("flights",`id IN (${ids})`),aircraft:[],rates:[],airports:[],expiries:[],settings:[],flight_tracks:rows("flight_tracks",`flight_id=${ids[1]}`),track_points:[],audit_log:[]};
+  const payload={format:"pilot-logbook-portable",version:5,exported_at:"2026-08-22T12:00:00.000Z",profile:{},counts:Object.fromEntries(Object.entries(arrays).map(([key,value])=>[key,value.length])),...arrays};
+  const file=JSON.stringify({...payload,integrity:{algorithm:"SHA-256",payload_sha256:await portableBackupDigest(JSON.stringify(payload))}});
+  const form=fields({intent:"preview"});form.set("backup",new File([file],"backup.json",{type:"application/json"}));
+  const {preview,error}=await backups.restorePortableBackup({},form);
+  assert.ok(preview,error);
+  assert.deepEqual([preview.add.flights,preview.skip.flights,preview.add.flight_tracks,preview.skip.flight_tracks],[0,2,0,1]);
+});
+
+test("data health counts and lists the pairs that entry refuses",{skip:!enabled},async()=>{
+  const full=await create(glider("10:05","10:20",{offBlock:"10:00",onBlock:"10:25"})),before=Number((await health(PILOT)).quality.duplicate_flights);
+  assert.match((await run(flights.createFlight({},glider("","",{offBlock:"10:00",onBlock:"10:25"})))).error??"",/already exists/);
+  const second=Number(psql(`INSERT INTO flights(user_id,date,registration,evidence,off_block,on_block,departure,arrival,role) SELECT user_id,date,registration,evidence,off_block,on_block,departure,arrival,role FROM flights WHERE id=${full} RETURNING id`));
+  await create(glider("15:00","15:20"));await create(glider("16:00","16:20"));
+  const after=await health(PILOT),listed=after.issues.filter(issue=>issue.code==="exact_duplicate").map(issue=>Number(issue.id));
+  assert.equal(Number(after.quality.duplicate_flights),before+1);
+  assert.ok(listed.includes(second)&&!listed.includes(full));
+});
+
+const DUPLICATE=/already exists/;
+test("a flight cannot be edited into another one",{skip:!enabled},async()=>{
+  await create(glider("10:00","10:20"));
+  const second=await create(glider("11:30","11:55")),stored=()=>psql(`SELECT takeoff||' '||note FROM flights WHERE id=${second}`);
+  const edit=(id:number,takeoff:string,landing:string,values:Record<string,string>={})=>run(flights.updateFlight(id,{},glider(takeoff,landing,values)));
+  assert.match((await edit(second,"10:00","10:20")).error??"",DUPLICATE);
+  assert.equal(stored(),"11:30");
+  assert.ok((await edit(second,"11:30","11:50",{note:"kept"})).success,"the same identity stays editable");
+  assert.equal(stored(),"11:30 kept");
+  assert.ok((await edit(second,"12:00","12:20")).success);
+  // A correction of a certified flight follows the same rule.
+  const certified=await create(glider("14:00","14:20",{intent:"certify"}));
+  await actionResult(certification.startCertifiedCorrection(certified,fields({reason:"Wrong take-off time entered"})).then(()=>({})));
+  assert.equal(psql(`SELECT certified_at IS NULL FROM flights WHERE id=${certified}`),"t");
+  assert.match((await edit(certified,"10:00","10:20")).error??"",DUPLICATE);
+  assert.ok((await edit(certified,"14:05","14:20")).success);
+  // Two old duplicates can still be corrected.
+  const twin=Number(psql(`INSERT INTO flights(user_id,date,registration,aircraft_type,evidence,aircraft_class,regulatory_category,takeoff,landing,departure,arrival,role) SELECT user_id,date,registration,aircraft_type,evidence,aircraft_class,regulatory_category,takeoff,landing,departure,arrival,role FROM flights WHERE id=${second} RETURNING id`));
+  assert.ok((await edit(twin,"12:00","12:20",{note:"twin"})).success);
+});
+
+test("GPS times cannot turn a flight into another one",{skip:!enabled},async()=>{
+  const track=await create(glider("","")),form=new FormData();
+  form.set("kml",trackFile("16:00"));
+  const saved=await run(flights.attachKmlTrack(track,{},form));
+  assert.ok(saved.success,JSON.stringify(saved));
+  const [off,takeoff]=psql(`SELECT off_block||','||takeoff FROM flights WHERE id=${track}`).split(",");
+  psql(`UPDATE flights SET off_block='08:00',on_block='08:30' WHERE id=${track}`);
+  await create(glider(takeoff,"16:20",{offBlock:off,onBlock:"16:30"}));
+  assert.match((await run(flights.applyGpsTimes(track,{},new FormData()))).error??"",DUPLICATE);
+  assert.equal(psql(`SELECT off_block FROM flights WHERE id=${track}`),"08:00");
+  const blank=await create(glider("",""));
+  const again=new FormData();again.set("kml",trackFile("16:00"));
+  assert.match((await run(flights.attachKmlTrack(blank,{},again))).error??"",DUPLICATE);
+  assert.equal(psql(`SELECT COUNT(*) FROM flight_tracks WHERE flight_id=${blank}`),"0");
+});
+
+const detail=(id:number)=>renderPage("app/(protected)/flights/[id]/page.tsx",{},{id:String(id)});
+const invite=(id:number,to:number,role:string)=>actionResult(sharing.inviteCrewMember(id,fields({participant_id:String(to),participant_role:role})).then(()=>({})));
+const invitations=(id:number)=>Number(psql(`SELECT COUNT(*) FROM flight_participations WHERE source_flight_id=${id} AND status='pending'`));
+test("the page offers a PIC invitation exactly when the action sends it",{skip:!enabled},async()=>{
+  const shared=await create(glider("10:00","10:20",{intent:"certify"}));
+  await invite(shared,OTHER,"OBSERVER");
+  // The other pilot's own later flight in the same glider is not the shared one.
+  actAs(OTHER);
+  const own=await create(glider("15:00","15:20",{intent:"certify"}));
+  assert.match(await detail(own),/<option>PIC<\/option>/);
+  assert.equal((await invite(own,PILOT,"PIC")).redirectTo,undefined);
+  assert.equal(invitations(own),1);
+  // The same flight entered by the invited pilot counts as shared: no offer, and the action says why.
+  const same=await create(glider("10:00","10:20",{intent:"certify"})),page=await detail(same);
+  assert.doesNotMatch(page,/<option>PIC<\/option>/);
+  assert.match(page,/PIC re-sharing is unavailable/);
+  assert.equal((await invite(same,PILOT,"PIC")).redirectTo,`/flights/${same}?invite=blocked`);
+  assert.equal(invitations(same),0);
+  assert.match(await renderPage("app/(protected)/flights/[id]/page.tsx",{invite:"blocked"},{id:String(same)}),/role="alert">The invitation was not sent/);
+});
+
+test("a flight with an unknown role cannot be shared as PIC",{skip:!enabled},async()=>{
+  const columns="date,registration,aircraft_type,evidence,aircraft_class,regulatory_category,landing,departure,arrival,certified_at,certified_by_user_id,certification_hash,certification_version,record_revision,locked_at";
+  const id=await create(glider("10:00","10:20",{intent:"certify"})),copy=(takeoff:string,role:string)=>Number(psql(`INSERT INTO flights(user_id,takeoff,role,${columns}) SELECT user_id,'${takeoff}','${role}',${columns} FROM flights WHERE id=${id} RETURNING id`));
+  const unknown=copy("09:00","CAPTAIN"),known=copy("09:10","PIC");
+  assert.equal((await invite(unknown,OTHER,"PIC")).redirectTo,`/flights/${unknown}?invite=blocked`);
+  assert.equal(invitations(unknown),0);
+  await invite(known,OTHER,"PIC");
+  assert.equal(invitations(known),1);
+});
+
+test("an instructor's signature reaches the printed page",{skip:!enabled},async()=>{
+  const id=await create(glider("10:00","10:20",{role:"DUAL",instructor:"Browser Friend",commander:"Browser Friend",intent:"certify"}));
+  assert.notEqual(psql(`SELECT COALESCE(certified_at::text,'') FROM flights WHERE id=${id}`),"");
+  const print=()=>renderPage("app/(protected)/print/page.tsx",{from:DAY,to:DAY});
+  assert.doesNotMatch(await print(),/FI SIGNED/);
+  await invite(id,OTHER,"INSTRUCTOR");
+  const invitation=Number(psql(`SELECT id FROM flight_participations WHERE source_flight_id=${id}`)),signer=psql(`SELECT display_name FROM users WHERE id=${OTHER}`);
+  actAs(OTHER);
+  await actionResult(sharing.signOnlyInstructorParticipation(invitation,new FormData()).then(()=>({})));
+  actAs(PILOT);
+  assert.ok((await print()).includes(`data-print-marker="">FI SIGNED: ${signer}<`));
 });

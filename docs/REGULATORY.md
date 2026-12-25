@@ -101,9 +101,10 @@ The services that assemble these evaluations from the database are `lib/recency-
 Every total uses one definition. The flight list, Statistics, Dashboard, print, CSV and spreadsheet export must agree (`tests/integration/postgres-logged-time-totals.test.ts`).
 
 - Sailplane and Balloon: AIR (take-off to landing) when recorded, otherwise BLOCK. Every other category: BLOCK.
-- Safety Pilot, passenger and observer records count no time, flights, PIC or landings. Drafts count.
-- In TypeScript this is `categoryPrintLoggedMinutes()`. The SQL queries state the same rule in place, so that they stay single set-based reads.
-- Labelled exception: the Dashboard total includes Safety Pilot time and names the amount. FSTD time is always separate.
+- Safety Pilot, passenger and observer records are not flights flown: they count no flights, time, function time or landings. Drafts count.
+- Landings are the recorded day and night landings. Old rows without them use their undivided `starts` count, as day landings.
+- In TypeScript this is `categoryPrintLoggedMinutes()` and `recordedLandings()` in `lib/category-print.ts`. The SQL queries state the same rules in place, so that they stay single set-based reads.
+- Labelled exception: the Dashboard total includes Safety Pilot flights and time, but not their landings, and names both amounts. FSTD time is always separate.
 
 ## 2. Data dictionary essentials
 
