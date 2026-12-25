@@ -7,7 +7,7 @@
 // and tooling/apply-currency-v21-disposable.mjs (v20 and v21, schema-first).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync,readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -75,4 +75,11 @@ export async function importServerModule<T=Record<string,unknown>>(file:string):
   process.env.FLYTALLY_LOCAL_POSTGRES="1";
   useServerModules();
   return await import(pathToFileURL(path.join(root,file)).href) as T;
+}
+
+/** The real CREATE TABLE statement of a table the bootstrapped fixture leaves out, taken from its lib/ schema module. */
+export function createTableStatement(table:string,file="lib/db-optimization.ts"):string{
+  const statement=readFileSync(path.join(root,file),"utf8").match(new RegExp("sql`(CREATE TABLE IF NOT EXISTS "+table+" [\\s\\S]*?)`"))?.[1];
+  assert.ok(statement,`${table} in ${file}`);
+  return`${statement};`;
 }
