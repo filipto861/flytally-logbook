@@ -1,11 +1,11 @@
 import { getSession } from "@/lib/auth/session";
+import { csvCell } from "@/lib/csv-cell";
 import { getProfessionalExperienceForUser } from "@/lib/professional-experience-service";
 import type { ProfessionalExperienceBreakdownRow } from "@/lib/professional-experience";
 
 export const dynamic="force-dynamic";
 
 const clean=(value:unknown)=>String(value??"").trim();
-const esc=(value:unknown)=>`"${clean(value).replaceAll('"','""')}"`;
 const xml=(value:unknown)=>clean(value).replace(/[<>&'\"]/g,char=>({"<":"&lt;",">":"&gt;","&":"&amp;","'":"&apos;",'"':"&quot;"}[char]!));
 const hm=(value:unknown)=>{const total=Math.max(0,Math.round(Number(value)||0));return`${Math.floor(total/60)}:${String(total%60).padStart(2,"0")}`};
 const sheet=(name:string,columns:string[],rows:Array<Record<string,unknown>>)=>`<Worksheet ss:Name="${xml(name)}"><Table><Row>${columns.map(column=>`<Cell><Data ss:Type="String">${xml(column)}</Data></Cell>`).join("")}</Row>${rows.map(row=>`<Row>${columns.map(column=>`<Cell><Data ss:Type="String">${xml(row[column])}</Data></Cell>`).join("")}</Row>`).join("")}</Table></Worksheet>`;
@@ -54,6 +54,6 @@ export async function GET(request:Request){
     ...roleRows.map(row=>({section:"role",name:row.role,flights:row.flights,certified_time:row.creditable_time,last_flown:row.last_flown})),
     ...contextRows.map(row=>({section:"operation context",name:row.context,flights:row.flights,certified_time:row.creditable_time,last_flown:row.last_flown,recorded:row.recorded})),
   ];
-  const csv='\ufeff'+columns.join(';')+'\n'+csvRows.map(row=>columns.map(column=>esc(row[column])).join(';')).join('\n');
+  const csv='\ufeff'+columns.join(';')+'\n'+csvRows.map(row=>columns.map(column=>csvCell(clean(row[column]),column==="flights"?"number":"text")).join(';')).join('\n');
   return new Response(csv,{headers:{"content-type":"text/csv; charset=utf-8","content-disposition":`attachment; filename=flytally-professional-experience-${scope}-${stamp}.csv`,"cache-control":"private, no-store"}});
 }
