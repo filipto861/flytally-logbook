@@ -90,9 +90,20 @@ The services that assemble these evaluations from the database are `lib/recency-
 - **Layout.** FCL.050 column groups 1–12 on A4 landscape, 10 fixed rows per page by default. Page, previous-page and running totals are computed independently of the rendered text (`lib/easa-print-layout.ts` → `paginateEasaRecords()`, `totalsForEasaRecord()`).
 - **Category layouts.** Separate layouts exist for Part-SFCL, Part-BFCL and other categories (`lib/category-print.ts`).
 - **Scope filters.** Complete / ULL / EASA / ULL+EASA, plus a category filter (`lib/logbook-print.ts`). Filtering changes which records are selected, not the layout.
-- **Remarks markers.** `CRCP`, `<role> · NON-CREDITABLE`, `FI SIGNED: <name>` (current revision only) and `DRAFT` for uncertified rows.
+- **Date range.** A print with a date range is titled an extract on every page. It states the period, that every total covers only the records of that period, and that no earlier totals are brought forward (`lib/print-coverage.ts`). FlyTally does not compute totals brought forward.
+- **Status markers.** `DRAFT` (uncertified), `FI SIGNED: <name>` (current revision only) and `<role> · NON-CREDITABLE` are printed as their own lines before the remarks, so remarks of any length cannot hide them (`lib/print-remarks.ts`). `CRCP` stays part of the remarks.
+- **Long remarks.** Remarks that do not fit the row are cut between words with a visible `… continued below [n]`, and the full text follows below the table of the same page.
 - **Aircraft type.** The type cell shows a compact ICAO code (a FlyTally presentation choice). A per-page *Aircraft identity key* maps it back to the full make/model/variant.
 - **Holder identity.** `printIdentity()` takes the licence number and validity from the active `pilot_licences` row. The legacy `user_expiries` / preferences mirror is a fallback only. Missing holder name, address or licence number, and an expired licence, are warned about before printing.
+
+### 1.6 Logged flight time
+
+Every total uses one definition. The flight list, Statistics, Dashboard, print, CSV and spreadsheet export must agree (`tests/integration/postgres-logged-time-totals.test.ts`).
+
+- Sailplane and Balloon: AIR (take-off to landing) when recorded, otherwise BLOCK. Every other category: BLOCK.
+- Safety Pilot, passenger and observer records count no time, flights, PIC or landings. Drafts count.
+- In TypeScript this is `categoryPrintLoggedMinutes()`. The SQL queries state the same rule in place, so that they stay single set-based reads.
+- Labelled exception: the Dashboard total includes Safety Pilot time and names the amount. FSTD time is always separate.
 
 ## 2. Data dictionary essentials
 
