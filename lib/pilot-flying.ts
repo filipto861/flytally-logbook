@@ -1,4 +1,5 @@
 import { aircraftCategoryCapabilities } from "./aircraft-category.ts";
+import type { CivilTwilightMovementSuggestion } from "./civil-twilight.ts";
 
 /**
  * "Were you the pilot flying?" has no default. The database column is NOT NULL, so a stored `false`
@@ -36,6 +37,21 @@ type LandingReview={starts:string;landingsDay:string;landingsNight:string;landin
 export function reviewWithLandingTotal<T extends LandingReview>(review:T,starts:string):T{
   const split=review.landingSplitSource==="SUGGESTED"?{landingsDay:"",landingsNight:"",landingSplitSource:"UNSET"}:{};
   return{...review,...split,starts,pfMovement:review.pfMovement==="no"?"no":"",takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:""};
+}
+
+type PilotFlyingCounts={takeoffsDay:unknown;takeoffsNight:unknown;approachesDay:unknown;approachesNight:unknown};
+/** PF movements are part of the reviewed flight, so neither count can be higher than its landing total. */
+export function pilotFlyingCountError(counts:PilotFlyingCounts,landingTotal:number){
+  const total=`${landingTotal} landing${landingTotal===1?"":"s"}`,takeoffs=Number(counts.takeoffsDay)+Number(counts.takeoffsNight),approaches=Number(counts.approachesDay)+Number(counts.approachesNight);
+  if(takeoffs>landingTotal)return`PF take-offs (${takeoffs}) cannot exceed the reviewed total of ${total}.`;
+  if(approaches>landingTotal)return`PF approaches (${approaches}) cannot exceed the reviewed total of ${total}. If you also flew a go-around, save a draft and add that approach in Logbook data.`;
+  return"";
+}
+
+/** PF counts to offer after a Yes: the GPS suggestion while it fits the reviewed landing total, otherwise blank for the pilot to fill in. */
+export function suggestedPilotFlyingCounts(suggestion:CivilTwilightMovementSuggestion|null,landingTotal:string){
+  if(suggestion?.status!=="AVAILABLE"||suggestion.approachesDay+suggestion.approachesNight!==Number(landingTotal)||landingTotal.trim()==="")return{takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:""};
+  return{takeoffsDay:String(suggestion.takeoffsDay),takeoffsNight:String(suggestion.takeoffsNight),approachesDay:String(suggestion.approachesDay),approachesNight:String(suggestion.approachesNight)};
 }
 
 /**

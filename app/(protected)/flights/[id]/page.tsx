@@ -15,7 +15,7 @@ import { formatMoneyAmount } from "@/lib/monetary-amount";
 import { DeleteFlightButton } from "@/components/delete-flight-button";
 import { VoidCertifiedFlightButton } from "@/components/void-certified-flight-button";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
-import { blockingComplianceIssues,flightCertificationCompliance,pilotFlyingCompliance } from "@/lib/fcl050-compliance";
+import { blockingComplianceIssues,flightCertificationCompliance,landingEntryCompliance,pilotFlyingCompliance } from "@/lib/fcl050-compliance";
 import { ULL_BLOCK_REQUIRED,ullBlockTimesMissing } from "@/lib/easa-logbook";
 import { certifyFlight,startCertifiedCorrection,voidCertifiedFlight } from "../certification-actions";
 import { measureServerTask } from "@/lib/performance";
@@ -68,7 +68,7 @@ export default async function FlightDetailPage({params,searchParams}:{params:Pro
   const legacyGpsImportTask=isLegacyGpsImportTask(flight.task);
   const hasCertifiedHistory=certified||recordRevision>1||Boolean(correctionReason),participantOwned=Boolean(participantOwnRows[0]);
   const attach=attachKmlTrack.bind(null,id),apply=applyGpsTimes.bind(null,id),dropTrack=deleteTrack.bind(null,id),detect=redetectFlightAirports.bind(null,id),toggleLock=setFlightLock.bind(null,id),locked=Boolean(flight.locked_at)||certified;
-  const certificationCompliance=[...flightCertificationCompliance(raw,pilotName),...pilotFlyingCompliance(raw)],certificationBlockers=blockingComplianceIssues(certificationCompliance),easa=String(flight.evidence??"").trim().toUpperCase()==="EASA";
+  const certificationCompliance=[...flightCertificationCompliance(raw,pilotName),...pilotFlyingCompliance(raw),...landingEntryCompliance(raw)],certificationBlockers=blockingComplianceIssues(certificationCompliance),easa=String(flight.evidence??"").trim().toUpperCase()==="EASA";
   const completion=certified&&context.certified==="1"?"certified":context.saved==="1"&&context.certify==="blocked"?"certification-blocked":context.saved==="1"&&context.certify==="deferred"?"certification-deferred":context.saved==="1"?"draft-saved":null;
   const moneyBilling=parseOptionalBilling(flight.billing_basis),rateCode=raw.price_currency_code,rateScale=raw.price_currency_minor_units,rateDecimal=raw.price_per_hour_decimal,rateHasCurrencyFields=[rateCode,rateScale,rateDecimal].some(x=>x!==null&&x!==undefined&&x!=="");
   const rateCurrency=supportedIsoCurrency(rateCode),rateMetadataValid=Boolean(rateCurrency&&rateScale!==null&&rateScale!==undefined&&Number(rateScale)===rateCurrency.minorUnits&&rateDecimal!==null&&rateDecimal!==undefined);

@@ -1,5 +1,6 @@
 import { resolveRegulatoryAircraftCategory } from "./aircraft-category.ts";
 import { allocatedFunctionTimes,formatEasaDuration,ULL_BLOCK_REQUIRED,ullBlockTimesMissing } from "./easa-logbook.ts";
+import { LANDINGS_REQUIRED_STORED,landingsUnconfirmed } from "./landing-evidence.ts";
 import { PILOT_FLYING_REQUIRED_STORED,pilotFlyingUnconfirmed,type PilotFlyingConfirmation } from "./pilot-flying.ts";
 import { isAuxiliaryLogbookRole,pilotInCommandName } from "./logbook-print.ts";
 import { roleRequiresMultiPilotOperation } from "./professional-context.ts";
@@ -159,6 +160,11 @@ export function flightCertificationCompliance(row:Record<string,unknown>,pilotNa
 /** Kept apart from the record's own content rules: only the pilot's current answer can clear it. */
 export function pilotFlyingCompliance(row:Record<string,unknown>,confirmation:PilotFlyingConfirmation=""):ComplianceIssue[]{
   return!row.certified_at&&pilotFlyingUnconfirmed(row,confirmation)?[issue("pilot_flying","movement_evidence_recorded",PILOT_FLYING_REQUIRED_STORED)]:[];
+}
+
+/** Kept apart for the same reason: a stored zero does not say whether the pilot entered it. */
+export function landingEntryCompliance(row:Record<string,unknown>,confirmed=false):ComplianceIssue[]{
+  return!row.certified_at&&landingsUnconfirmed(row,confirmed)?[issue("landings","landings_day",LANDINGS_REQUIRED_STORED)]:[];
 }
 
 export function fstdCompliance(row:Record<string,unknown>):ComplianceIssue[]{

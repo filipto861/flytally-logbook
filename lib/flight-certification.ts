@@ -6,7 +6,7 @@ import { ensureV132Schema } from "@/lib/v132-schema";
 import { ensureV162Schema } from "@/lib/v162-schema";
 import { ensureV164Schema } from "@/lib/v164-schema";
 import { ensureV166Schema } from "@/lib/v166-schema";
-import { blockingComplianceIssues,flightCertificationCompliance,pilotFlyingCompliance,type ComplianceIssue } from "@/lib/fcl050-compliance";
+import { blockingComplianceIssues,flightCertificationCompliance,landingEntryCompliance,pilotFlyingCompliance,type ComplianceIssue } from "@/lib/fcl050-compliance";
 import type { PilotFlyingConfirmation } from "@/lib/pilot-flying";
 import { flightCertificationHash } from "@/lib/certification-integrity";
 import { refreshRecencySnapshot } from "@/lib/recency-service";
@@ -46,8 +46,8 @@ async function certificationRow(userId:number,flightId:number){
   return rows[0]??null;
 }
 
-/** `pilotFlying` is the pilot's answer in the submission being certified. Without it, a flight stored as not PF is blocked. */
-export async function certifyStoredFlight(userId:number,flightId:number,expectedRowXmin?:string,pilotFlying:PilotFlyingConfirmation=""):Promise<StoredFlightCertificationResult>{
+/** `pilotFlying` is the pilot's answer in the submission being certified. Without it, a flight stored as not PF is blocked. `landingsEntered` says that submission states a landing count; without it, a flight stored with no landings is blocked. */
+export async function certifyStoredFlight(userId:number,flightId:number,expectedRowXmin?:string,pilotFlying:PilotFlyingConfirmation="",landingsEntered=false):Promise<StoredFlightCertificationResult>{
   if(!Number.isSafeInteger(userId)||userId<=0||!Number.isSafeInteger(flightId)||flightId<=0)return{status:"not-found",flightId};
   await ensureDatabaseOptimizations();
   await Promise.all([ensureV132Schema(),ensureV162Schema(),ensureV164Schema(),ensureV166Schema()]);
@@ -57,7 +57,7 @@ export async function certifyStoredFlight(userId:number,flightId:number,expected
   if(expectedRowXmin!==undefined&&String(row.row_xmin??"")!==expectedRowXmin)return{status:"stale",flightId};
   if(row.certified_at)return{status:"already-certified",flightId};
 
-  const issues=blockingComplianceIssues([...flightCertificationCompliance(row,text(row.pilot_name)),...pilotFlyingCompliance(row,pilotFlying)]);
+  const issues=blockingComplianceIssues([...flightCertificationCompliance(row,text(row.pilot_name)),...pilotFlyingCompliance(row,pilotFlying),...landingEntryCompliance(row,landingsEntered)]);
   if(issues.length)return{status:"blocked",flightId,issues};
   if(row.locked_at)return{status:"locked",flightId};
 
