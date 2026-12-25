@@ -47,7 +47,7 @@ Full run while eight auditors loaded the machine: 105 passed, 22 failed, 2 skipp
 | S2 | Security package A (sign-in) | high | approved |
 | S3 | Security package B (shared flights) | high | approved |
 | S4 | Security package C (exports, proxies, unused actions) | medium | **merged** `dda4344`: verify 1147/1147, postgres full 50/50 (Node 22) |
-| C1 | Strict time parsing and function-time allocation | high | in progress |
+| C1 | Strict time parsing and function-time allocation | high | **merged** `0a6dd99` after independent review: verify 1157/1157, postgres full 51/51 (Node 22) |
 | C2 | PIC name, aircraft context, PF evidence, Add aircraft | high | approved |
 | C3 | Recency correctness incl. purpose trigger migration | high, schema | approved |
 | C4 | Instructor signing: role credit, revocation history | high, schema | approved |
