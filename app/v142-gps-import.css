@@ -11,7 +11,7 @@
 .profile-event-marker{position:absolute;top:0;bottom:0;width:48px;transform:translateX(-24px);padding:0;border:0;background:transparent;color:var(--text);cursor:pointer;pointer-events:auto;z-index:3}
 .profile-event-marker::after{content:"";position:absolute;left:50%;top:27px;bottom:0;border-left:2px dashed currentColor;opacity:.82}
 .profile-event-marker>span{position:absolute;top:2px;left:50%;transform:translateX(-50%);max-width:72px;padding:3px 6px;border:1px solid currentColor;border-radius:6px;background:var(--panel);font-size:.56rem;font-weight:900;line-height:1.1;white-space:nowrap;box-shadow:0 2px 8px #0007}
-.profile-event-marker.takeoff{color:#67e8f9}.profile-event-marker.landing{color:#86efac}.profile-event-marker.touch-and-go{color:#fbbf24}.profile-event-marker.split{color:#f0abfc}
+.profile-event-marker.takeoff{color:var(--link)}.profile-event-marker.landing{color:var(--success-text)}.profile-event-marker.touch-and-go{color:var(--warning-text)}.profile-event-marker.split{color:color-mix(in srgb,#f0abfc 45%,var(--text))}
 .profile-event-marker.touch-and-go>span{top:22px}.profile-event-marker.touch-and-go::after{top:46px}
 .import-event-strip{display:flex;gap:7px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:thin}
 .import-event-strip button{flex:0 0 auto;display:grid;gap:2px;min-width:82px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text);text-align:left;cursor:pointer}

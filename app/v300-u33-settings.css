@@ -1,7 +1,7 @@
 /* FlyTally v3.0 U3.3 — task-oriented Settings hierarchy. */
 .settings-workspace-nav{display:flex;gap:6px;width:max-content;max-width:100%;margin:-6px 0 22px;padding:4px;border:1px solid var(--line);border-radius:13px;background:var(--panel);overflow-x:auto;scrollbar-width:none}
 .settings-workspace-nav::-webkit-scrollbar{display:none}
-.settings-workspace-nav a{display:flex;align-items:center;justify-content:center;min-height:38px;padding:8px 12px;border-radius:9px;color:var(--muted);font-size:.82rem;font-weight:800;text-decoration:none;white-space:nowrap}
+.settings-workspace-nav a{display:flex;align-items:center;justify-content:center;min-height:var(--ui-touch-min-height);padding:8px 12px;border-radius:9px;color:var(--muted);font-size:.82rem;font-weight:800;text-decoration:none;white-space:nowrap}
 .settings-workspace-nav a:hover{background:var(--panel2);color:var(--text)}
 .settings-workspace-nav a.active{background:var(--panel2);color:var(--text);box-shadow:0 1px 6px rgba(0,0,0,.14)}
 
@@ -11,7 +11,9 @@
 .u33-general-form{gap:12px}.u33-general-form .profile-grid{margin:0}
 .u33-preference-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}
 .u33-preference-card{margin:0;min-width:0}
-.u33-preference-card.install-app-panel{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.u33-preference-card.install-app-panel{display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
+.u33-preference-card .install-app-control{min-width:0;justify-items:start}
+.u33-preference-card .install-app-control small{text-align:left}
 .u33-preference-card .appearance-form{margin-top:14px;max-width:none}
 
 .u33-security-panel,.u33-session-panel{margin:0}
@@ -43,7 +45,7 @@ html[data-theme="light"] .u33-privacy-error{background:#fff3f4;color:#7a2431;bor
   .u33-footprint-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:700px){
-  .settings-workspace-nav{width:100%}.settings-workspace-nav a{flex:1 0 auto}
+  .settings-workspace-nav{width:100%}.settings-workspace-nav a{flex:1 0 auto;min-height:var(--ui-touch-min-height)}
   .u33-workspace-heading{align-items:stretch;flex-direction:column}.u33-workspace-heading>.secondary-button{width:100%;text-align:center}
   .u33-preference-card.install-app-panel{grid-template-columns:1fr}
 }
