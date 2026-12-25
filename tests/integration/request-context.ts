@@ -1,7 +1,10 @@
 // Runs real server actions and route handlers outside Next.js. next/headers, next/navigation and
 // next/cache are replaced by small in-memory versions that a test can steer and inspect. Unlike
 // actAs() in server-modules.ts, the signed-in user comes from the real session behind the cookie.
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { useServerModules } from "./server-modules.ts";
 
 type RequestState={headers:Record<string,string>;cookies:Map<string,string>};
@@ -34,6 +37,11 @@ export function useRequestStubs(){
     if(specifier==="next/server")return next("next/server.js",context);
     if(specifier==="@/lib/auth/require-user")return next(new URL("../../lib/auth/require-user.ts",import.meta.url).href,context);
     return next(specifier,context);
+  },load(url,context,next){
+    // Some actions import a helper from a component file; Node.js does not read .tsx by itself.
+    if(!url.endsWith(".tsx"))return next(url,context);
+    const compilerOptions={module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ESNext,jsx:ts.JsxEmit.ReactJSX};
+    return{format:"module",source:ts.transpileModule(readFileSync(fileURLToPath(url),"utf8"),{compilerOptions}).outputText,shortCircuit:true};
   }});
 }
 

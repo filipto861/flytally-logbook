@@ -67,8 +67,14 @@ export async function eraseAccountForPrivacy(userId:number){
     // Other pilots keep their notifications and signed evidence, but the notification text stops naming this pilot.
     sql`UPDATE user_notifications SET body=regexp_replace(body,'^.* signed ','Deleted pilot signed ') WHERE user_id<>${userId} AND (
       dedupe_key IN (SELECT 'approval-signed:'||id FROM instructor_flight_approvals WHERE instructor_user_id=${userId})
+      OR dedupe_key IN (SELECT 'participation-signed:'||id FROM flight_participations WHERE participant_user_id=${userId})
       OR dedupe_key IN (SELECT 'aircraft-training-signed:'||id FROM pilot_qualifications WHERE verified_by_user_id=${userId}))`,
     sql`DELETE FROM user_notifications WHERE href IN (SELECT '/connections/aircraft/'||id FROM aircraft_profile_shares WHERE source_user_id=${userId})`,
+    // Deleting an aircraft also deletes its shares, so those notifications have no row to be found by. A
+    // notification does not store who caused it; what is left is the name, among pilots connected to this one.
+    sql`UPDATE user_notifications n SET body='Deleted pilot'||substr(n.body,length(BTRIM(u.display_name))+1) FROM users u
+      WHERE u.id=${userId} AND BTRIM(u.display_name)<>'' AND n.user_id<>u.id AND n.kind='aircraft_share' AND starts_with(n.body,BTRIM(u.display_name)||' shared an aircraft profile with you.')
+        AND EXISTS(SELECT 1 FROM pilot_connections c WHERE (c.requester_user_id=u.id AND c.recipient_user_id=n.user_id) OR (c.recipient_user_id=u.id AND c.requester_user_id=n.user_id))`,
     sql`DELETE FROM aircraft_profile_shares WHERE source_user_id=${userId} OR recipient_user_id=${userId}`,
     sql`DELETE FROM aircraft_photos WHERE user_id=${userId}`,
     sql`DELETE FROM auth_invites WHERE used_by_user_id=${userId} OR LOWER(BTRIM(email))=(SELECT LOWER(BTRIM(email)) FROM users WHERE id=${userId})`,
