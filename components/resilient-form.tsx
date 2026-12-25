@@ -20,8 +20,10 @@ export function ResilientForm({action,draft,version="",versionName="rowVersion",
     const answer=await send(()=>action(form));
     setResult(answer??{});
     if(answer?.error)return;
-    saved.current=true;
-    if(!changed()){if(answer&&"version" in answer&&answer.version)setHeld(answer.version);setGeneration(value=>value+1)}
+    // What was typed while the save was running stays, and the new version belongs to it.
+    if(answer&&"version" in answer&&answer.version)setHeld(answer.version);
+    saved.current=!changed();
+    if(saved.current)setGeneration(value=>value+1);
   };
   const revealInvalid=(event:SyntheticEvent)=>{const section=(event.target as HTMLElement).closest("details");if(section)section.open=true};
   return <form ref={formRef} action={submit} className={className} onInvalidCapture={revealInvalid} onReset={event=>{if(!saved.current)event.preventDefault()}}>

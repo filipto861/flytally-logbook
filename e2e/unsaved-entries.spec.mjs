@@ -1,5 +1,5 @@
 import { test,expect } from "@playwright/test";
-import { ensureDetailsOpen,expectNoHorizontalOverflow,loginBrowserPilot } from "./browser-actions.mjs";
+import { ensureDetailsOpen,expectNoHorizontalOverflow,holdPost,loginBrowserPilot } from "./browser-actions.mjs";
 import { browserSqlScalar,runBrowserFlightFixtureCleanup,runBrowserSql } from "./browser-db.mjs";
 import { openGpsFlightContext } from "./gps-actions.mjs";
 
@@ -171,7 +171,14 @@ test("settings and a new licence keep their fields after a refused and a failed 
   await settings.locator('[name="timezone"]').fill("Europe/Prague");await settings.getByRole("button",{name:/Save/}).click();
   await expect(settings.getByText("Settings saved.")).toBeVisible();await expect(settings.locator('[name="home_airport"]')).toHaveValue("ZZUA");
   // Its own second save is not a conflict.
-  await settings.locator('[name="home_airport"]').fill("LKLT");await settings.getByRole("button",{name:/Save/}).click();
+  await settings.locator('[name="home_airport"]').fill("LKPR");
+  // What is typed while a save is running stays in the form and is still unsaved.
+  const gate=await holdPost(page,"**/profile*");
+  await settings.getByRole("button",{name:/Save/}).click();await expect.poll(()=>gate.count()).toBe(1);
+  await settings.locator('[name="home_airport"]').fill("LKLT");gate.release();
+  await expect(settings.getByText("Settings saved.")).toBeVisible();await gate.cleanup();
+  await expect(settings.locator('[name="home_airport"]')).toHaveValue("LKLT");expect(await drafts(page)).toBe(1);
+  await settings.getByRole("button",{name:/Save/}).click();
   await expect.poll(()=>browserSqlScalar("SELECT home_airport FROM user_settings WHERE user_id=9001")).toBe("LKLT");
   expect(browserSqlScalar("SELECT display_name FROM users WHERE id=9001")).toBe(name);
 

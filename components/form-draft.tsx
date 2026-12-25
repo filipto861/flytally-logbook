@@ -166,8 +166,10 @@ export function useFormDraft(options:Options):FormDraftControl{
     try{if(userId&&claimed===userId&&draftOwner(localStorage)!==String(userId))return{error:SIGNED_OUT}}catch{/* Without storage the server decides. */}
     const saved=()=>{
       if(!sent)return;
-      baseline.current=sent;touched.current=false;clearTimeout(timer.current);setResult(null);
-      try{localStorage.removeItem(draftKey(userId,latest.current.form,slot.current))}catch{/* Nothing was kept. */}
+      // What was typed while the save was running is not part of it.
+      const later=element?.isConnected?changedFields(sent.fields,read(element)):{fields:[],groups:[]};
+      baseline.current=sent;touched.current=later.fields.length+later.groups.length>0;clearTimeout(timer.current);setResult(null);
+      if(touched.current)flushRef.current();else try{localStorage.removeItem(draftKey(userId,latest.current.form,slot.current))}catch{/* Nothing was kept. */}
     };
     busy.current=true;
     try{
