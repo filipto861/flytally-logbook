@@ -45,7 +45,9 @@ One semantic normalisation boundary serves both sources:
 - Manual: `FlightForm` → `parseFlightInput(FormData)` → `manualFlightCandidate()` → `normalizeFlightDraft()` → `FlightInput`
 - GPS: reviewed source state → `gpsFlightCandidate()` → the same `normalizeFlightDraft()` → `FlightInput`
 
-`normalizeFlightDraft()` is pure (no DB, auth or FormData). GPS adds only track provenance, date-effective prices, duplicate locks and atomic flight+track persistence. GPS suggestions for an already saved flight require explicit review before they overwrite saved values. GPS import is PIC-only until other roles reach parity with manual Role/Crew semantics. GPS T&G, takeoff and day/night values are evidence-limited suggestions.
+`normalizeFlightDraft()` is pure (no DB, auth or FormData). It stores entered values exactly or refuses them with the field named; it never clamps, cuts or reinterprets them. Typed durations (Night, IFR, FSTD) go through the strict `parseDurationInput()` in `lib/duration-input.ts`. GPS adds only track provenance, date-effective prices, duplicate locks and atomic flight+track persistence. GPS suggestions for an already saved flight require explicit review before they overwrite saved values. When GPS times change a saved flight, `reallocateStoredFlight()` recalculates function time and re-checks Night / IFR with the same rules as the form, and refuses the change if they do not fit. GPS import is PIC-only until other roles reach parity with manual Role/Crew semantics. GPS T&G, takeoff and day/night values are evidence-limited suggestions.
+
+Judge every change to GPS detection (`lib/track-processing.ts`) with `npm run test:gps-accuracy`. It measures the real detector on simulated flights with known landings and fails when the result is worse than the committed baseline. It is not a real-world accuracy figure. See [tooling/gps-accuracy](tooling/gps-accuracy/README.md).
 
 ## Collaboration
 

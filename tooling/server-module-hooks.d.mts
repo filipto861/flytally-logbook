@@ -1,1 +1,1 @@
-export function useServerModules():void;
+export function useServerModules(replacements?:Record<string,string>):void;

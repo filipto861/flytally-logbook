@@ -16,12 +16,13 @@
     "test:postgres:scale": "node tooling/run-postgres-tests.mjs scale",
     "test:postgres:full": "node tooling/run-postgres-tests.mjs full",
     "test:browser": "node tooling/run-auth-browser.mjs",
+    "test:gps-accuracy": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --experimental-strip-types tooling/gps-accuracy/run.mjs --quiet && node tooling/gps-accuracy/gate.mjs",
     "verify": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",
     "leaflet": "^1.9.4",
-    "next": "^16.4.6",
+    "next": "^16.5.3",
     "openid-client": "^6.8.7",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

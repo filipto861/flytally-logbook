@@ -42,28 +42,34 @@ Full run while eight auditors loaded the machine: 105 passed, 22 failed, 2 skipp
 
 | Id | Goal | Risk | Status |
 |---|---|---|---|
-| T1 | Test fixture built from the real migrations and gates | tests only | proposed |
-| S1 | Framework security update | medium | proposed |
-| S2 | Security package A (sign-in) | high | proposed |
-| S3 | Security package B (shared flights) | high | proposed |
-| S4 | Security package C (exports, proxies, unused actions) | medium | proposed |
-| C1 | Strict time parsing and function-time allocation | high | proposed |
-| C2 | PIC name, aircraft context, PF evidence, Add aircraft | high | proposed |
-| C3 | Recency correctness incl. purpose trigger migration | high, schema | proposed |
-| C4 | Instructor signing: role credit, revocation history | high, schema | proposed |
-| C5 | GPS import correctness (counts, size, dates, night) | medium | proposed |
-| B1 | Save resilience: keep input on failure, stale-save guard | medium | proposed |
-| B2 | Print and list totals, currency label, glider duplicates | medium to high | proposed |
-| B3 | Backup download and cron scaling, deletion leftovers | medium | proposed |
-| G1 | Commit the GPS measurement harness | none | proposed |
-| G2 | Time-normalised detection (remedies A+B+C), unknown states | medium | proposed |
-| U1 | Light-theme contrast, overflow, touch targets, dialogs | low | proposed |
-| U2 | First-flight journey improvements | medium | proposed |
-| K1 | Delete dead files, functions and CSS; shrink icon | low | proposed |
-| K2 | Documents, `.env.example`, user-facing wording | none | proposed |
-| R1 | Release checkpoint | — | proposed |
+| T1 | Test fixture built from the real migrations and gates | tests only | in progress |
+| S1 | Framework security update | medium | **merged** `f1f5723`: next 16.5.3; integration `d0080b5`: verify 1140/1140, postgres full 49/49 (Node 22) |
+| S2 | Security package A (sign-in) | high | approved |
+| S3 | Security package B (shared flights) | high | approved |
+| S4 | Security package C (exports, proxies, unused actions) | medium | **merged** `dda4344`: verify 1147/1147, postgres full 50/50 (Node 22) |
+| C1 | Strict time parsing and function-time allocation | high | **merged** `0a6dd99` after independent review: verify 1157/1157, postgres full 51/51 (Node 22) |
+| C2 | PIC name, aircraft context, PF evidence, Add aircraft | high | approved |
+| C3 | Recency correctness incl. purpose trigger migration | high, schema | approved |
+| C4 | Instructor signing: role credit, revocation history | high, schema | approved |
+| C5 | GPS import correctness (counts, size, dates, night) | medium | approved |
+| B1 | Save resilience: keep input on failure, stale-save guard | medium | approved |
+| B2 | Print and list totals, currency label, glider duplicates | medium to high | approved |
+| B3 | Backup download and cron scaling, deletion leftovers | medium | approved |
+| G1 | Commit the GPS measurement harness | none | **merged** `d0080b5`: `npm run test:gps-accuracy` gate passes, baseline reproduced |
+| G2 | Time-normalised detection (remedies A+B+C), unknown states | medium | approved |
+| U1 | Light-theme contrast, overflow, touch targets, dialogs | low | approved |
+| U2 | First-flight journey improvements | medium | approved |
+| K1 | Delete dead files, functions and CSS; shrink icon | low | approved |
+| K2 | Documents, `.env.example`, user-facing wording | none | approved |
+| R1 | Release checkpoint | — | approved |
 
 Proposed for later: ADS-B import build, GPS remedies D to G, CSS tokens and `@layer`, schema-init consolidation, folder restructuring, removal of restore execution code, new certification hash version, external backup copy, monitoring, push redesign.
+
+## Production facts (read-only catalog check, 2026-12-25, owner-approved)
+
+- Production runs PostgreSQL major 18; CI and local tests use 16. T1 follow-up: test on 18.
+- Schema registry is at v21. The purpose trigger from `lib/v148-schema.ts` is installed as in the repository. No stored flight is affected by it yet, so the C3 migration has nothing to repair.
+- `aircraft.default_price_per_hour` is nullable in production (the fixture's NOT NULL is fixture-only).
 
 ## Owner decisions (2026-12-25)
 
@@ -77,3 +83,5 @@ Proposed for later: ADS-B import build, GPS remedies D to G, CSS tokens and `@la
 8. ADS-B: build postponed; coverage test of about 23 USD approved in principle, to be arranged with the owner.
 9. Owner will supply real GPS tracks with known landing counts.
 10. Fix account deletion now; monitoring after the release.
+11. A ULL flight must have block time: no AIR-time fallback; ULL certification requires Off-block and On-block (C1).
+12. CSV export keeps an older rate that has no recorded currency, with the currency blank (S4, chief default, owner informed).

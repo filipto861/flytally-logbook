@@ -10,9 +10,34 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { useServerModules } from "../../tooling/server-module-hooks.mjs";
+import { useServerModules as installServerModules } from "../../tooling/server-module-hooks.mjs";
 
 const root=path.resolve(import.meta.dirname,"../..");
+
+// Server actions need a request: the signed-in pilot, cache revalidation and redirects.
+// Outside Next.js these three are replaced by the smallest honest stand-ins. Everything
+// else in an action (parsing, authority, SQL, certification) is the real module.
+const js=(source:string)=>`data:text/javascript,${encodeURIComponent(source)}`;
+const REQUEST_MODULES:Record<string,string>={
+  "@/lib/auth/require-user":js(`export async function requireUser(){const userId=globalThis.__flytallyTestUserId;if(!userId)throw new Error("actAs(userId) was not called");return{userId,role:"user",exp:0,sessionId:"integration-test"}}`),
+  "next/cache":js(`export function revalidatePath(){}export function revalidateTag(){}`),
+  "next/navigation":js(`export function redirect(url){throw Object.assign(new Error("NEXT_REDIRECT"),{redirectTo:url})}export function notFound(){throw new Error("NEXT_NOT_FOUND")}`),
+};
+
+/** Sets the pilot that server actions imported through importServerModule() run as. */
+export function actAs(userId:number){(globalThis as {__flytallyTestUserId?:number}).__flytallyTestUserId=userId}
+
+/** Runs an action that redirects after success and returns the redirect target, or its returned state. */
+export async function actionResult<T extends object>(run:Promise<T>):Promise<T&{redirectTo?:string}>{
+  try{return await run}catch(error){
+    const redirectTo=(error as {redirectTo?:unknown}).redirectTo;
+    if(typeof redirectTo!=="string")throw error;
+    return{redirectTo} as T&{redirectTo?:string};
+  }
+}
+
+/** Installs the shared module loading with the replacements above; importServerModule() does this by itself. */
+export function useServerModules(){installServerModules(REQUEST_MODULES)}
 
 /** Rebuilds the runner's disposable database as the full production-like schema (v21). */
 export function bootstrapProductionSchema(){

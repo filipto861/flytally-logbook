@@ -9,17 +9,24 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root=fileURLToPath(new URL("../",import.meta.url));
 let hooked=false;
 
-export function useServerModules(){
+/** Installed once per process. `replacements` maps a specifier to the module URL to load instead. */
+export function useServerModules(replacements={}){
   if(hooked)return;
   hooked=true;
   registerHooks({
     resolve(specifier,context,next){
       if(specifier==="server-only")return{url:"data:text/javascript,export%20%7B%7D",shortCircuit:true};
+      if(Object.hasOwn(replacements,specifier))return{url:replacements[specifier],shortCircuit:true};
       if(specifier.startsWith("@/")){
         const base=path.join(root,specifier.slice(2));
         for(const candidate of [base+".ts",base+".tsx",path.join(base,"index.ts")]){
           if(existsSync(candidate))return next(pathToFileURL(candidate).href,context);
         }
+      }
+      // Bundler-style relative imports without an extension ("./track-processing").
+      if(/^\.{1,2}\//.test(specifier)&&!path.extname(specifier)&&context.parentURL?.startsWith("file:")){
+        const candidate=new URL(`${specifier}.ts`,context.parentURL);
+        if(existsSync(candidate))return next(candidate.href,context);
       }
       return next(specifier,context);
     },

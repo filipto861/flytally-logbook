@@ -3,8 +3,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/require-user";
 import { hashPassword,verifyPassword } from "@/lib/auth/password";
+import { newPasswordError } from "@/lib/auth/password-rules";
 import { revokeOtherSessions,revokeSession } from "@/lib/auth/session";
-import { recordAuthEvent } from "@/lib/auth/security";
+import { clearLoginAttempts,passwordChangeHash,recordAuthEvent,reserveLoginAttempt } from "@/lib/auth/security";
 import { sql } from "@/lib/db";
 import { licenceProfileMap,parsePilotPreferences,type PilotPreferences } from "@/lib/logbook-print";
 import { refreshRecencySnapshot } from "@/lib/recency-service";
@@ -38,18 +39,6 @@ async function syncPilotLicenceIdentity(userId:number,licenceId:number,input:{ty
   await writePreferences(userId,current.row,{...current.preferences,licence_profiles:profiles});
 }
 
-export async function saveProfile(f:FormData){const {userId}=await requireUser();const name=s(f,"display_name");if(!name)return;await sql`UPDATE users SET display_name=${name},updated_at=NOW() WHERE id=${userId}`;refresh();}
-
-export async function saveSettings(f:FormData){
-  const {userId}=await requireUser(),current=await currentSettings(userId),existing=current.preferences,row=current.row;
-  const preferences=JSON.stringify({...existing,default_evidence:pick(f,"default_evidence",existing.default_evidence)||"ULL"});
-  const timezone=normalizeSaveableTimeZone(pick(f,"timezone",row.timezone));
-  if(!timezone)redirect("/profile?settingsError=timezone");
-  const currency=supportedIsoCurrency(pick(f,"currency",row.currency))?.code;if(!currency)redirect("/profile?settingsError=currency");const homeAirport=pick(f,"home_airport",row.home_airport).toUpperCase(),defaultRole=pick(f,"default_role",row.default_role)||"PIC";
-  await sql`INSERT INTO user_settings(user_id,timezone,currency,home_airport,default_role,preferences_json,created_at,updated_at) VALUES(${userId},${timezone},${currency},${homeAirport},${defaultRole},${preferences},NOW(),NOW()) ON CONFLICT(user_id) DO UPDATE SET timezone=EXCLUDED.timezone,currency=EXCLUDED.currency,home_airport=EXCLUDED.home_airport,default_role=EXCLUDED.default_role,preferences_json=EXCLUDED.preferences_json,updated_at=NOW()`;
-  refresh();
-}
-
 export async function saveAccountSettings(f:FormData){
   const {userId}=await requireUser(),current=await currentSettings(userId),existing=current.preferences,row=current.row;
   const name=s(f,"display_name");if(!name)return;
@@ -63,24 +52,6 @@ export async function saveAccountSettings(f:FormData){
   ]);refresh();revalidatePath("/dashboard");
 }
 
-// Legacy licence actions remain for existing backups and records. v1.31 uses pilot_licences as the primary UI model.
-export async function addLicence(f:FormData){
-  const {userId}=await requireUser(),label=s(f,"label"),date=s(f,"expiry_date"),number=s(f,"licence_number").slice(0,100),address=s(f,"holder_address").slice(0,500),scope=licenceScope(s(f,"logbook_scope"));
-  if(!label||!date||!number)return;
-  const inserted=await sql`INSERT INTO user_expiries(user_id,category,label,expiry_date,warning_days,note,active,created_at,updated_at) VALUES(${userId},'Licence',${label},${date},${Number(s(f,"warning_days"))||30},${s(f,"note")},1,NOW(),NOW()) RETURNING id` as Array<{id:number|string}>;
-  const id=String(inserted[0]?.id??"");if(!id)return;
-  const current=await currentSettings(userId),profiles={...licenceProfileMap(current.preferences),[id]:{scope,number,address}};
-  await writePreferences(userId,current.row,{...current.preferences,licence_profiles:profiles});refresh();
-}
-export async function saveLicence(f:FormData){
-  const {userId}=await requireUser(),id=Number(s(f,"id")),label=s(f,"label"),date=s(f,"expiry_date"),number=s(f,"licence_number").slice(0,100),address=s(f,"holder_address").slice(0,500),scope=licenceScope(s(f,"logbook_scope"));
-  if(!id||!label||!date||!number)return;
-  await sql`UPDATE user_expiries SET category='Licence',label=${label},expiry_date=${date},warning_days=${Number(s(f,"warning_days"))||30},note=${s(f,"note")},updated_at=NOW() WHERE id=${id} AND user_id=${userId}`;
-  const current=await currentSettings(userId),profiles={...licenceProfileMap(current.preferences),[String(id)]:{scope,number,address}};
-  await writePreferences(userId,current.row,{...current.preferences,licence_profiles:profiles});refresh();
-}
-
-export async function addExpiry(f:FormData){const {userId}=await requireUser();const label=s(f,"label"),date=s(f,"expiry_date");if(!label||!date)return;const category=s(f,"category")==="Licence"?"Document":s(f,"category")||"Document";await sql`INSERT INTO user_expiries(user_id,category,label,expiry_date,warning_days,note,active,created_at,updated_at) VALUES(${userId},${category},${label},${date},${Number(s(f,"warning_days"))||30},${s(f,"note")},1,NOW(),NOW())`;refresh();}
 export async function toggleExpiry(f:FormData){const {userId}=await requireUser();await sql`UPDATE user_expiries SET active=CASE WHEN active=1 THEN 0 ELSE 1 END,updated_at=NOW() WHERE id=${Number(s(f,"id"))} AND user_id=${userId}`;refresh();}
 export async function deleteExpiry(f:FormData){const {userId}=await requireUser(),id=Number(s(f,"id"));if(!id)return;const current=await currentSettings(userId),profiles={...licenceProfileMap(current.preferences)};delete profiles[String(id)];await sql`DELETE FROM user_expiries WHERE id=${id} AND user_id=${userId}`;await writePreferences(userId,current.row,{...current.preferences,licence_profiles:profiles});refresh();}
 
@@ -112,7 +83,19 @@ export async function saveDocumentCredential(f:FormData){
   await sql`UPDATE user_expiries SET category='Document',label=${label},expiry_date=${expiry||"9999-12-31"},warning_days=${Math.max(1,Number(s(f,"warning_days"))||30)},note=${documentPayload(f,mode)},active=1,updated_at=NOW() WHERE id=${id} AND user_id=${userId}`;refresh();
 }
 
-export async function changePassword(f:FormData){const session=await requireUser();const current=s(f,"current_password"),next=s(f,"new_password"),confirm=s(f,"confirm_password");if(next.length<12||next.length>128||next!==confirm)return;const rows=await sql`SELECT password_hash FROM user_credentials WHERE user_id=${session.userId}` as Array<{password_hash:string}>;if(!rows[0]||!await verifyPassword(current,rows[0].password_hash))return;const hash=await hashPassword(next);await sql`UPDATE user_credentials SET password_hash=${hash},updated_at=NOW() WHERE user_id=${session.userId}`;await revokeOtherSessions(session.userId,session.sessionId);await recordAuthEvent(session.userId,"password_changed");revalidatePath("/profile");}
+export type ChangePasswordState={error?:string;success?:string};
+export async function changePassword(_:ChangePasswordState,f:FormData):Promise<ChangePasswordState>{
+  const session=await requireUser(),raw=(key:string)=>String(f.get(key)??""),next=raw("new_password"),invalid=newPasswordError(next,raw("confirm_password"));
+  if(invalid)return{error:invalid};
+  const attempts=passwordChangeHash(session.userId,session.sessionId);
+  if(!await reserveLoginAttempt(attempts,attempts))return{error:"Too many incorrect attempts. Wait 15 minutes, then try again."};
+  const rows=await sql`SELECT password_hash FROM user_credentials WHERE user_id=${session.userId}` as Array<{password_hash:string}>;
+  if(!rows[0]||!await verifyPassword(raw("current_password"),rows[0].password_hash))return{error:"Current password is incorrect."};
+  const hash=await hashPassword(next);
+  await sql`UPDATE user_credentials SET password_hash=${hash},updated_at=NOW() WHERE user_id=${session.userId}`;await clearLoginAttempts(attempts);
+  await revokeOtherSessions(session.userId,session.sessionId);await recordAuthEvent(session.userId,"password_changed");revalidatePath("/profile");
+  return{success:"Password changed. Your other devices have been signed out."};
+}
 export async function revokeDevice(f:FormData){const session=await requireUser();const id=s(f,"session_id");if(!id||id===session.sessionId)return;await revokeSession(session.userId,id);await recordAuthEvent(session.userId,"session_revoked");revalidatePath("/profile");}
 export async function logoutOtherDevices(){const session=await requireUser();await revokeOtherSessions(session.userId,session.sessionId);await recordAuthEvent(session.userId,"other_sessions_revoked");revalidatePath("/profile");}
 export async function disconnectGoogle(){const session=await requireUser();const credentials=await sql`SELECT 1 FROM user_credentials WHERE user_id=${session.userId} LIMIT 1`;if(!credentials[0])return;await sql`DELETE FROM auth_identities WHERE user_id=${session.userId} AND provider='google'`;await recordAuthEvent(session.userId,"google_disconnected");revalidatePath("/profile");}

@@ -41,7 +41,6 @@ async function persistAircraft(form:FormData):Promise<AircraftSaveResult>{
   refreshPricing();
   return{ok:true,message:id?"Aircraft profile saved.":"Aircraft added."};
 }
-export async function saveAircraft(form:FormData){await persistAircraft(form);}
 export async function saveAircraftWithResult(form:FormData){return persistAircraft(form);}
 export async function toggleAircraft(form:FormData){const {userId}=await requireUser();await sql`UPDATE aircraft SET active=CASE WHEN active=1 THEN 0 ELSE 1 END,updated_at=NOW() WHERE id=${n(form,"id")} AND user_id=${userId}`;revalidatePath("/database");revalidatePath("/flights/new");revalidatePath("/flights");}
 export async function deleteAircraftWithResult(form:FormData):Promise<AircraftDeleteResult>{
