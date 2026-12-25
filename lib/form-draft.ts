@@ -11,8 +11,12 @@ export type DraftField={
   checked?:boolean;
   /** Repeated rows are kept together, because removing a row changes the others. */
   group?:string;
+  /** Values that depend on each other, for example landings and pilot-flying counts. The name is shown. */
+  set?:string;
   /** What the pilot sees next to the field. */
   label?:string;
+  /** The text of the chosen option, where that is not the value itself. */
+  shown?:string;
 };
 export type FormDraft={
   savedAt:number;
@@ -21,6 +25,8 @@ export type FormDraft={
   fields:DraftField[];
   /** The fields as they were when the form was opened. They tell what the pilot changed. */
   before:DraftField[];
+  /** The fields the pilot typed or chose, by fieldId(). The form may have changed others because of them. */
+  own:string[];
   /** Values that are not form fields, for example where a GPS track was split. */
   extra?:unknown;
 };
@@ -29,7 +35,7 @@ export type DraftStorage=Pick<Storage,"getItem"|"setItem"|"removeItem"|"key"|"le
 
 export const DRAFT_PREFIX="flytally:draft:v1:";
 export const DRAFT_OWNER="flytally:draft-owner";
-export const DRAFT_MAX_AGE=14*24*60*60*1000;
+export const DRAFT_MAX_AGE=7*24*60*60*1000;
 
 const userPrefix=(userId:number)=>`${DRAFT_PREFIX}${userId}:`;
 const formPrefix=(userId:number,form:string)=>`${userPrefix(userId)}${encodeURIComponent(form)}:`;
@@ -37,9 +43,10 @@ export const draftKey=(userId:number,form:string,slot:string)=>`${formPrefix(use
 const keys=(storage:DraftStorage)=>Array.from({length:storage.length},(_,index)=>storage.key(index)).filter((key):key is string=>Boolean(key?.startsWith(DRAFT_PREFIX)));
 
 export const draftOwner=(storage:DraftStorage)=>storage.getItem(DRAFT_OWNER);
-/** The signed-in user owns the store. Entries of anybody else are removed first. */
-export function claimDrafts(storage:DraftStorage,userId:number){
-  for(const key of keys(storage))if(!key.startsWith(userPrefix(userId)))storage.removeItem(key);
+const usable=(draft:FormDraft|null,now:number):draft is FormDraft=>draft!==null&&now-draft.savedAt<=DRAFT_MAX_AGE;
+/** The signed-in user owns the store. Entries of anybody else are removed first, and so are old ones of any form. */
+export function claimDrafts(storage:DraftStorage,userId:number,now:number){
+  for(const key of keys(storage))if(!key.startsWith(userPrefix(userId))||!usable(parseDraft(storage.getItem(key)),now))storage.removeItem(key);
   storage.setItem(DRAFT_OWNER,String(userId));
 }
 export function clearAllDrafts(storage:DraftStorage){
@@ -58,7 +65,7 @@ const isField=(value:unknown):value is DraftField=>{const field=value as DraftFi
 export function parseDraft(raw:string|null):FormDraft|null{
   try{
     const value=JSON.parse(raw??"") as FormDraft|null;
-    return value&&typeof value.savedAt==="number"&&typeof value.version==="string"&&[value.fields,value.before].every(fields=>Array.isArray(fields)&&fields.every(isField))?value:null;
+    return value&&typeof value.savedAt==="number"&&typeof value.version==="string"&&[value.fields,value.before].every(fields=>Array.isArray(fields)&&fields.every(isField))&&Array.isArray(value.own)?value:null;
   }catch{return null}
 }
 /** The kept entries of a user, newest first. Without `form`, of every form. Unusable and old ones are removed. */
@@ -67,7 +74,7 @@ export function listDrafts(storage:DraftStorage,userId:number,form:string|null,n
   for(const key of keys(storage)){
     if(!key.startsWith(prefix))continue;
     const draft=parseDraft(storage.getItem(key));
-    if(!draft||now-draft.savedAt>DRAFT_MAX_AGE)storage.removeItem(key);
+    if(!usable(draft,now))storage.removeItem(key);
     else found.push({...draft,key});
   }
   return found.sort((a,b)=>b.savedAt-a.savedAt);
@@ -75,13 +82,15 @@ export function listDrafts(storage:DraftStorage,userId:number,form:string|null,n
 /** The form an entry belongs to, as given to draftKey(). */
 export const draftForm=(draft:StoredDraft)=>decodeURIComponent(draft.key.slice(DRAFT_PREFIX.length).split(":")[1]??"");
 
-const sameField=(a:DraftField,b:DraftField)=>a.name===b.name&&a.index===b.index&&(a.checked===undefined||a.value===b.value);
-const equalField=(a:DraftField,b:DraftField|undefined)=>b!==undefined&&a.value===b.value&&a.checked===b.checked;
-const groupText=(fields:DraftField[],group:string)=>JSON.stringify(fields.filter(field=>field.group===group).map(({name,value,index,checked})=>[name,value,index,checked]));
+export const fieldId=(field:DraftField)=>[field.name,field.index,field.checked===undefined?"":field.value].join("|");
+const same=(a:DraftField|undefined,b:DraftField|undefined)=>a?.value===b?.value&&a?.checked===b?.checked;
+const textOf=(fields:DraftField[],belongs:(field:DraftField)=>boolean)=>JSON.stringify(fields.filter(belongs).map(({name,value,index,checked})=>[name,value,index,checked]).sort());
+const inGroup=(group:string)=>(field:DraftField)=>field.group===group,inSet=(set:string)=>(field:DraftField)=>field.set===set;
+const names=(fields:DraftField[],kind:"group"|"set")=>[...new Set(fields.flatMap(field=>field[kind]??[]))];
 /** The fields that differ from the ones the form was opened with. A changed group is returned whole. */
 export function changedFields(before:DraftField[],now:DraftField[]){
-  const groups=[...new Set([...before,...now].flatMap(field=>field.group??[]))].filter(group=>groupText(before,group)!==groupText(now,group));
-  return{groups,fields:now.filter(field=>field.group!==undefined?groups.includes(field.group):!equalField(field,before.find(item=>sameField(item,field))))};
+  const groups=names([...before,...now],"group").filter(group=>textOf(before,inGroup(group))!==textOf(now,inGroup(group))),opened=new Map(before.map(field=>[fieldId(field),field]));
+  return{groups,fields:now.filter(field=>field.group!==undefined?groups.includes(field.group):!same(field,opened.get(fieldId(field))))};
 }
 
 export type DraftPlan={
@@ -89,22 +98,34 @@ export type DraftPlan={
   fields:DraftField[];
   /** Groups whose rows are replaced by those in `fields`, even when there are none left. */
   groups:string[];
-  /** Fields that were also changed elsewhere, with the value that is saved now. */
-  replaced:Array<{field:DraftField;current:DraftField}>;
-  /** Rows that are not filled in, because the saved rows were changed elsewhere too. */
-  held:DraftField[];
+  /** Values the form derived itself last time. It normally derives them again; the pilot hears of it when not. */
+  derived:DraftField[];
+  /** Values that belong together and are left as saved. The pilot sees both and decides. */
+  held:Array<{name:string;mine:DraftField[];saved:DraftField[]}>;
 };
 /**
  * How to put a kept entry back. On the record it was made from, the form becomes what it was. On a newer
- * record only the pilot's own changes are put in, and everything changed on both sides is named.
+ * record only what the pilot typed or chose is put in. Values that depend on each other are not mixed
+ * from two versions: a set that either side changed, and rows that both sides changed, stay as saved.
  */
-export function planRestore(draft:FormDraft,current:DraftField[],newer:boolean):DraftPlan{
-  if(!newer)return{fields:draft.fields,groups:[...new Set([...draft.before,...draft.fields].flatMap(field=>field.group??[]))],replaced:[],held:[]};
-  const mine=changedFields(draft.before,draft.fields),clashing=mine.groups.filter(group=>groupText(draft.before,group)!==groupText(current,group)&&groupText(draft.fields,group)!==groupText(current,group));
-  const fields=mine.fields.filter(field=>field.group===undefined||!clashing.includes(field.group)),replaced:DraftPlan["replaced"]=[];
-  for(const field of fields){
-    const saved=field.group===undefined?current.find(item=>sameField(item,field)):undefined;
-    if(saved&&!equalField(saved,draft.before.find(item=>sameField(item,field)))&&!equalField(saved,field))replaced.push({field,current:saved});
-  }
-  return{fields,groups:mine.groups.filter(group=>!clashing.includes(group)),replaced,held:mine.fields.filter(field=>field.group!==undefined&&clashing.includes(field.group))};
+export function planRestore(draft:FormDraft,record:DraftField[],newer:boolean):DraftPlan{
+  if(!newer)return{fields:draft.fields,groups:names([...draft.before,...draft.fields],"group"),derived:[],held:[]};
+  const own=new Set(draft.own),mine=changedFields(draft.before,draft.fields),differs=(belongs:(field:DraftField)=>boolean)=>({mine:textOf(draft.before,belongs)!==textOf(draft.fields,belongs),theirs:textOf(draft.before,belongs)!==textOf(record,belongs)});
+  const heldGroups=mine.groups.filter(group=>differs(inGroup(group)).theirs&&textOf(draft.fields,inGroup(group))!==textOf(record,inGroup(group)));
+  const sets=names([...draft.before,...draft.fields,...record],"set"),heldSets=sets.filter(set=>differs(inSet(set)).mine&&textOf(draft.fields,inSet(set))!==textOf(record,inSet(set)));
+  const held=[...heldSets.map(name=>({name,belongs:inSet(name)})),...heldGroups.map(name=>({name:name.replace(/^./,letter=>letter.toUpperCase()),belongs:inGroup(name)}))];
+  return{
+    fields:mine.fields.filter(field=>field.group!==undefined?!heldGroups.includes(field.group):field.set===undefined&&own.has(fieldId(field))),
+    groups:mine.groups.filter(group=>!heldGroups.includes(group)),
+    derived:mine.fields.filter(field=>field.group===undefined&&field.set===undefined&&!own.has(fieldId(field))),
+    held:held.map(({name,belongs})=>({name,mine:draft.fields.filter(belongs),saved:record.filter(belongs)})),
+  };
+}
+
+export type DraftDifference={now?:DraftField;saved?:DraftField};
+const blank=(field:DraftField|undefined)=>!field||(field.checked===undefined?!field.value.trim():!field.checked);
+/** Every value in which the form differs from the saved record, whoever or whatever changed it. */
+export function differences(record:DraftField[],now:DraftField[]):DraftDifference[]{
+  const saved=new Map(record.map(field=>[fieldId(field),field])),current=new Map(now.map(field=>[fieldId(field),field]));
+  return[...new Set([...current.keys(),...saved.keys()])].map(id=>({now:current.get(id),saved:saved.get(id)})).filter(item=>!same(item.now,item.saved)&&!(blank(item.now)&&blank(item.saved)));
 }

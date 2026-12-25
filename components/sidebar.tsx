@@ -6,6 +6,7 @@ import { logout } from "@/app/login/actions";
 import styles from "./sidebar.module.css";
 import { NavIcon } from "./nav-icon";
 import { keptDrafts } from "./form-draft";
+import { keptEntryText } from "./kept-entries";
 import { NotificationBell } from "./notification-bell";
 
 const mainLinks=[
@@ -102,7 +103,7 @@ export function Sidebar({userId,role="user",attentionCount=0,notificationCount=0
       : pathname===href||pathname.startsWith(`${href}/`);
 
   // Signing out removes unsaved entries from this device, because the next person may be somebody else.
-  const confirmSignOut=(event:FormEvent)=>{const kept=keptDrafts(userId).length;if(kept&&!window.confirm(`You have ${kept===1?"an unsaved entry":`${kept} unsaved entries`} on this device. Sign out and delete ${kept===1?"it":"them"}?`))event.preventDefault()};
+  const confirmSignOut=(event:FormEvent)=>{const kept=keptDrafts(userId);if(kept.length&&!window.confirm(`You have ${kept.length===1?"an unsaved entry":`${kept.length} unsaved entries`} on this device:\n${kept.map(keptEntryText).join("\n")}\n\nSign out and delete ${kept.length===1?"it":"them"}?`))event.preventDefault()};
 
   const moreActive=recordLinks.some(link=>activeFor(link.href))||(role==="admin"&&pathname.startsWith("/admin"));
 

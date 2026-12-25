@@ -15,6 +15,7 @@ import { BILLING_SHARES,parseOptionalBilling } from "@/lib/billing";
 import { useUnsavedFormGuard } from "@/components/use-unsaved-form-guard";
 import { useFormDraft } from "@/components/form-draft";
 import type { FormDraft } from "@/lib/form-draft";
+import { trackDigest } from "@/lib/track-digest";
 import { describeFlight } from "@/lib/flight-draft-summary";
 import { PendingActionButton } from "@/components/pending-action-button";
 import { GPS_IMPORT_ROLES,gpsImportRequiresOperationEngine,gpsImportSourceRequirements,resolveGpsImportAircraftContext } from "@/lib/gps-import-integrity";
@@ -34,10 +35,10 @@ import { type CivilTwilightNightTimeSuggestion } from "@/lib/civil-twilight";
 const GpsImportReviewPlayer=dynamic(()=>import("@/components/gps-import-review-player").then(module=>module.GpsImportReviewPlayer),{ssr:false,loading:()=> <div className="track-map-loading">Loading visual GPS review…</div>});
 
 /** What a kept review needs besides its fields: its file, the splits and the crew overrides. */
-type KeptReview={file:string;points:number;cuts:number[];overrides:PartRoleCrewOverride[]};
+type KeptReview={file:string;/** The recording itself, because another one can have the same name and length. */digest:string;cuts:number[];overrides:PartRoleCrewOverride[]};
 type Action=(state:FlightActionState,data:FormData)=>Promise<FlightActionState>;
 type AirportAction=(requests:AirportDetectionRequest[])=>Promise<AirportDetectionResult>;
-type Analysis={name:string;/** Why no flight can be made from this file; "" when it can. */problem:string;points:KmlPoint[];suggested:number[];details:SplitSuggestion[];registration:string;timeBasis:TrackTimeBasis;format:TrackFileFormat;source:TrackSource;quality:TrackQuality};
+type Analysis={name:string;/** Why no flight can be made from this file; "" when it can. */problem:string;points:KmlPoint[];digest:string;suggested:number[];details:SplitSuggestion[];registration:string;timeBasis:TrackTimeBasis;format:TrackFileFormat;source:TrackSource;quality:TrackQuality};
 /** The added aircraft is selected once a track is loaded, because loading a track clears the selection. */
 const NO_REGISTRATIONS:string[]=[];
 /** Room for the " · Reviewed import 20/20" text the server appends to split imports. */
@@ -74,7 +75,7 @@ function inspect(source:string,name:string):Analysis{
   const inspection=inspectTrackFile(source,name),points=inspection.points;
   const registration=name.toUpperCase().replaceAll("_","-").match(/\bOK-?[A-Z]{3}\d{0,2}\b/)?.[0]?.replace(/^OK(?!-)/,"OK-")||"";
   const problem=trackImportProblem(source,name,points);
-  return{name,problem,points,suggested:suggestedSplits(points),details:suggestedSplitDetails(points),registration,timeBasis:trackTimeBasis(points),format:inspection.format,source:inspection.source,quality:inspection.quality};
+  return{name,problem,points,digest:trackDigest(points),suggested:suggestedSplits(points),details:suggestedSplitDetails(points),registration,timeBasis:trackTimeBasis(points),format:inspection.format,source:inspection.source,quality:inspection.quality};
 }
 
 function nightTimeUnavailableText(suggestion:CivilTwilightNightTimeSuggestion|null){
@@ -152,12 +153,16 @@ function SafetyPilotFields({namePrefix="",mode,commander,connectedPicUserId,picC
 export function KmlImportForm({action,airportAction,aircraft,picConnections}:{action:Action;airportAction:AirportAction;aircraft:AircraftOption[];picConnections:ConnectedPicOption[]}){
   // The track file itself is never kept. The review fits only the same file, so that has to be chosen again first.
   const keptReview=useRef<KeptReview|null>(null),restoreReview=useRef<(kept:KeptReview)=>void>(()=>{});
-  const missingTrack=(draft:FormDraft)=>{const kept=draft.extra as KeptReview|undefined,open=keptReview.current;return !kept||kept.file!==open?.file||kept.points!==open.points?`Choose the track file ${kept?.file??""} again first. FlyTally does not keep GPS files on this device. Then restore your review.`:""};
+  const missingTrack=(draft:FormDraft)=>{
+    const kept=draft.extra as KeptReview|undefined,open=keptReview.current;
+    if(open&&kept?.digest===open.digest)return"";
+    return open&&kept?.file===open.file?`This ${kept.file} is a different recording than the one you reviewed, so your review cannot be restored onto it. Choose the original file, or discard the review.`:`Choose the track file ${kept?.file??""} again first. FlyTally does not keep GPS files on this device. Then restore your review.`;
+  };
   const{formRef,notice,send}=useFormDraft({form:"gps-import",hint:`GPS files can be up to ${TRACK_FILE_MAX_BYTES/1024/1024} MB.`,describe:describeFlight,extra:()=>keptReview.current,restoreExtra:extra=>restoreReview.current(extra as KeptReview),blocked:missingTrack});
   const [state,formAction]=useActionState((previous:FlightActionState,data:FormData)=>send(()=>action(previous,data)) as Promise<FlightActionState>,{}),[analysis,setAnalysis]=useState<Analysis|null>(null),[sourceError,setSourceError]=useState(""),[readingSource,setReadingSource]=useState(false),[cuts,setCuts]=useState<number[]>([]),[reviews,setReviews]=useState<Review[]>([]),[roleCrewOverrides,setRoleCrewOverrides]=useState<PartRoleCrewOverride[]>([]),[overrideResetNotice,setOverrideResetNotice]=useState(""),[registration,setRegistration]=useState(""),[regulatoryCategory,setRegulatoryCategory]=useState(""),[role,setRole]=useState<(typeof GPS_IMPORT_ROLES)[number]>("PIC"),[commonInstructor,setCommonInstructor]=useState(""),[commonCommander,setCommonCommander]=useState(""),[commonActualPicMode,setCommonActualPicMode]=useState<SafetyPilotMode>("manual"),[commonConnectedPicUserId,setCommonConnectedPicUserId]=useState(""),[billing,setBilling]=useState<ImportBillingChoice>(""),[billingShare,setBillingShare]=useState(1),[balloonOperation,setBalloonOperation]=useState(""),[operationType,setOperationType]=useState(""),[engineType,setEngineType]=useState(""),[airportCount,setAirportCount]=useState<number|null>(null),[airportOptions,setAirportOptions]=useState<AirportOptions[]>([]),[detecting,setDetecting]=useState(false),[gpsWarningAcknowledged,setGpsWarningAcknowledged]=useState(false);
   const{dirty,markDirty,beginSubmit}=useUnsavedFormGuard(),errorRef=useRef<HTMLParagraphElement>(null),fileEpoch=useRef(0),acceptedFile=useRef<File|null>(null),sourceInputRef=useRef<HTMLInputElement>(null);
   const parts=useMemo(()=>analysis&&!analysis.problem?splitPoints(analysis.points,cuts):[],[analysis,cuts]),facts=useMemo(()=>parts.map(partFacts),[parts]);
-  keptReview.current=analysis&&!analysis.problem?{file:analysis.name,points:analysis.points.length,cuts,overrides:roleCrewOverrides}:null;
+  keptReview.current=analysis&&!analysis.problem?{file:analysis.name,digest:analysis.digest,cuts,overrides:roleCrewOverrides}:null;
   const visualTrack=useMemo(()=>analysis?mapTrack(analysis.points,-1,registration,undefined,1800):null,[analysis,registration]);
   const visualEvents=useMemo(()=>analysis?importReviewEvents(analysis,cuts):[],[analysis,cuts]);
 

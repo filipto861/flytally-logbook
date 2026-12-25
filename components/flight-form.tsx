@@ -57,6 +57,11 @@ function Submit({editing=false,certifyDisabled=false,onAttempt}:{editing?:boolea
   </>;
 }
 
+/** Values that make sense only together. After the flight changed elsewhere, the pilot enters them again. */
+const DEPENDENT_VALUES={
+  "Landings and pilot flying":["landingsDay","landingsNight","movementEvidenceRecorded","takeoffsDay","takeoffsNight","approachesDay","approachesNight","launches","launchMethod","balloonOperation"],
+  "Billing":["billingBasis","billingShare"],
+};
 type FlightFormProps={defaultCurrency?:string;action:Action;aircraft:AircraftOption[];initial?:Initial;calendarDefault?:SaveableCalendarDefault;instructors?:Array<{name:string}>;picConnections?:PicConnection[];connectedPic?:ConnectedPicInitial;expenses?:FlightExpenseRecord[];formId?:string;pilotName?:string};
 /** An open form that has no changes of its own starts again from the record when that changes. */
 export function FlightForm(props:FlightFormProps){
@@ -67,7 +72,7 @@ function OpenFlightForm({defaultCurrency="",action,aircraft,initial={},calendarD
   const field=(name:string,fallback="")=>String(initial[name]??fallback),editing=Boolean(initial.id);
   // The copy this form was opened with. A refresh of the page around it must not make an older entry look current.
   const stored={row:field("row_xmin"),expenses:expenses.map(item=>Number(item.id)).sort((a,b)=>a-b).join(",")},held=useRef(stored),version=held.current;
-  const{formRef,notice,send,changed,reload}=useFormDraft({form:editing?`flight:${initial.id}`:"flight-new",version:editing?`${version.row}/${version.expenses}`:"",describe:describeFlight});
+  const{formRef,notice,send,changed,reload}=useFormDraft({form:editing?`flight:${initial.id}`:"flight-new",version:editing?`${version.row}/${version.expenses}`:"",describe:describeFlight,sets:DEPENDENT_VALUES});
   const[state,formAction]=useActionState(async(previous:FlightActionState,data:FormData)=>{
     const answer=await send(()=>action(previous,data)) as FlightActionState;
     if(answer?.rowVersion!==undefined&&answer.expensesVersion!==undefined)held.current={row:answer.rowVersion,expenses:answer.expensesVersion};
