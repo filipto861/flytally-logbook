@@ -1,5 +1,5 @@
 import { resolveRegulatoryAircraftCategory } from "./aircraft-category.ts";
-import { allocatedFunctionTimes } from "./easa-logbook.ts";
+import { allocatedFunctionTimes,formatEasaDuration } from "./easa-logbook.ts";
 import { isAuxiliaryLogbookRole,pilotInCommandName } from "./logbook-print.ts";
 import { roleRequiresMultiPilotOperation } from "./professional-context.ts";
 
@@ -102,8 +102,23 @@ function categorySpecificFlightCompliance(row:Record<string,unknown>,pilotName:s
   return issues;
 }
 
+/**
+ * The only gate for ULL records: the stored function time must match the credited flight time
+ * (BLOCK, or AIR when BLOCK is not recorded). FCL.050 content rules do not apply to ULL.
+ */
+function ullFunctionTimeCompliance(row:Record<string,unknown>):ComplianceIssue[]{
+  if(row.certified_at)return[];
+  const role=upper(row.role),block=number(row.block_minutes)||duration(row.off_block,row.on_block),credited=block||number(row.air_minutes)||duration(row.takeoff,row.landing),expected=allocatedFunctionTimes(role,credited);
+  const pairs=[[row.pic_minutes,expected.picMinutes],[row.copilot_minutes,expected.copilotMinutes],[row.dual_minutes,expected.dualMinutes],[row.instructor_minutes,expected.instructorMinutes]] as const;
+  const unallocated=credited>0&&!isAuxiliaryLogbookRole(role)&&pairs.every(([,minutes])=>minutes===0);
+  if(!unallocated&&pairs.every(([stored,minutes])=>number(stored)===minutes))return[];
+  const fix=unallocated?"Select a valid pilot role and save the flight again.":credited>0&&!block?"Enter Off-block and On-block and save the flight again.":"Open Logbook data, check the times and role, and save the flight again.";
+  return[issue("function_time_allocation","role",`${role||"Pilot"} function time does not match the flight time of ${formatEasaDuration(credited)}. ${fix}`)];
+}
+
 /** Category-aware certification gate. Part-FCL behavior remains delegated to the established FCL.050 engine. */
 export function flightCertificationCompliance(row:Record<string,unknown>,pilotName=""):ComplianceIssue[]{
+  if(upper(row.evidence)==="ULL")return ullFunctionTimeCompliance(row);
   if(upper(row.evidence)!=="EASA")return[];
   const category=resolveRegulatoryAircraftCategory({regulatoryCategory:row.regulatory_category,aircraftClass:row.aircraft_class,evidence:row.evidence});
   if(category==="SAILPLANE"||category==="BALLOON")return categorySpecificFlightCompliance(row,pilotName,category);
