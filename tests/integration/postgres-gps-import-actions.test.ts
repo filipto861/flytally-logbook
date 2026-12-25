@@ -73,15 +73,14 @@ before(async()=>{
   actAs(PILOT);
 });
 
-test("an import with more PF movements than reviewed landings is refused",{skip:!enabled},async()=>{
+test("PF take-offs are limited by the flight, approaches of a go-around are stored",{skip:!enabled},async()=>{
   const total=count("flights");
-  // A go-around the detector took for a landing: one landing, but two take-offs and approaches.
   assert.match((await run(flights.importKmlFlight({},importForm(gpx(),pf(2,0,1,0))))).error??"",/^Flight 1: PF take-offs \(2\)/);
-  assert.match((await run(flights.importKmlFlight({},importForm(gpx(),pf(1,0,1,1))))).error??"",/^Flight 1: PF approaches \(2\)/);
+  assert.match((await run(flights.importKmlFlight({},importForm(gpx(),pf(1,0,100,0))))).error??"",/explicit PF take-off and approach counts/);
   assert.equal(count("flights"),total);
-  const id=savedId(await run(flights.importKmlFlight({},importForm(gpx(),{...pf(2,1,3,0),part_0_starts:"3",part_0_landingsDay:"2",part_0_landingsNight:"1"}))));
+  const id=savedId(await run(flights.importKmlFlight({},importForm(gpx(),{...pf(2,1,4,1),part_0_starts:"3",part_0_landingsDay:"2",part_0_landingsNight:"1"}))));
   const stored=row(id);
-  assert.deepEqual([stored.starts,stored.landings_day,stored.landings_night,stored.takeoffs_day,stored.takeoffs_night,stored.approaches_day,stored.approaches_night],[3,2,1,2,1,3,0]);
+  assert.deepEqual([stored.starts,stored.landings_day,stored.landings_night,stored.takeoffs_day,stored.takeoffs_night,stored.approaches_day,stored.approaches_night],[3,2,1,2,1,4,1]);
 });
 
 test("estimated block times are stored only after the pilot confirmed or replaced them",{skip:!enabled},async()=>{
@@ -129,6 +128,7 @@ test("a track of another date is attached only on request and never supplies val
     const refused=await run(flights.attachKmlTrack(id,{},attachForm(gpx(),...ticked)));
     assert.match(refused.error??"",/2026-10-20 12:05 UTC.*2026-05-01/,ticked.join("+"));
     assert.equal(refused.trackDateMismatch,true);
+    assert.doesNotMatch(refused.error??"",/local date/);
   }
   assert.equal(count(`flight_tracks WHERE flight_id=${id}`),0);
   assert.match((await run(flights.attachKmlTrack(id,{},attachForm(gpx(),"attachOtherDate")))).success??"",/track only/);
@@ -140,7 +140,12 @@ test("a track of another date is attached only on request and never supplies val
 
 test("a flight dated by local date does not get UTC times of the day before",{skip:!enabled},async()=>{
   const late={takeoff:"22:30",landing:"23:10",date:"2026-10-19"},local=draft({date:"2026-10-20"}),utc=draft({date:"2026-10-19"});
-  assert.equal((await run(flights.attachKmlTrack(local,{},attachForm(gpx(late),"fillBlank")))).trackDateMismatch,true);
+  const refused=await run(flights.attachKmlTrack(local,{},attachForm(gpx(late),"fillBlank")));
+  assert.equal(refused.trackDateMismatch,true);
+  assert.match(refused.error??"",/local date can be one day off.*to the UTC date, or attach the file as a track only/);
+  await run(flights.attachKmlTrack(local,{},attachForm(gpx(late),"attachOtherDate")));
+  assert.match((await run(flights.applyGpsTimes(local,{},new FormData()))).error??"",/not applied.*local date can be one day off/);
+  assert.equal(row(local).off_block,"");
   assert.equal((await run(flights.attachKmlTrack(utc,{},attachForm(gpx(late),"fillBlank")))).error,undefined);
   assert.deepEqual([row(utc).off_block,row(utc).on_block,row(utc).pic_minutes],["22:25","23:15",50]);
 });
@@ -169,4 +174,14 @@ test("a flight without an entered landing count can be drafted but not certified
 
   assert.match((await run(flights.updateFlight(id,{},manualForm({intent:"certify",landingsDay:"0"})))).redirectTo??"",/certified=1/);
   assert.equal(row(id).starts,0,"an entered zero is certified as zero");
+});
+
+test("a sailplane flight needs an entered launch count",{skip:!enabled},async()=>{
+  psql(`INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,evidence,default_role,billing_basis,default_price_per_hour,active) VALUES(${PILOT},'OK-GLD1','L-13','LET','L-13','GLIDER','SAILPLANE','EASA','PIC','',0,1)`);
+  const glider=(launches:string)=>manualForm({date:"2026-10-14",registration:"OK-GLD1",aircraftType:"L-13",aircraftClass:"GLIDER",regulatoryCategory:"SAILPLANE",launchMethod:"WINCH",launches,landingsDay:"1",intent:"certify"}),total=count("flights");
+  for(const launches of ["","0"])assert.match((await run(flights.createFlight({},glider(launches)))).error??"",/at least one sailplane launch/);
+  assert.equal(count("flights"),total);
+  const saved=await run(flights.createFlight({},glider("2"))),id=savedId(saved);
+  assert.equal(row(id).launches,2);
+  assert.ok(row(id).certified_at,JSON.stringify(saved));
 });

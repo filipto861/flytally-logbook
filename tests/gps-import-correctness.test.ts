@@ -34,15 +34,17 @@ test("PF counts are offered only while they fit the reviewed landing total",()=>
   assert.deepEqual(suggestedPilotFlyingCounts({status:"UNAVAILABLE"},"1"),blank);
 });
 
-test("PF take-offs and approaches cannot exceed the reviewed landings",()=>{
+test("PF take-offs cannot exceed the flight, a go-around adds an approach without a landing",()=>{
   const counts=(takeoffsDay:string,takeoffsNight:string,approachesDay:string,approachesNight:string)=>({takeoffsDay,takeoffsNight,approachesDay,approachesNight});
   assert.equal(pilotFlyingCountError(counts("3","1","2","2"),4),"");
   assert.equal(pilotFlyingCountError(counts("0","0","0","0"),4),"","another pilot flew them");
   assert.match(pilotFlyingCountError(counts("2","0","1","0"),1),/take-offs \(2\).*1 landing\./);
-  assert.match(pilotFlyingCountError(counts("1","0","1","1"),1),/approaches \(2\).*go-around/);
+  assert.equal(pilotFlyingCountError(counts("1","0","2","1"),1),"");
 
   const base=withLandingSuggestion(reviewFor(log("2026-07-10T10:05:00Z","2026-07-10T10:45:00Z")),{status:"AVAILABLE",day:1,night:0,total:1});
   assert.equal(gpsSourceReviewReady({...base,pfMovement:"yes",...counts("1","0","1","0")},EASA_SEP),true);
+  assert.equal(gpsSourceReviewReady({...base,pfMovement:"yes",...counts("1","0","3","0")},EASA_SEP),true);
+  assert.equal(gpsSourceReviewReady({...base,pfMovement:"yes",...counts("1","0","100","0")},EASA_SEP),false,"above the field maximum");
   assert.equal(gpsSourceReviewReady({...base,pfMovement:"yes",...counts("2","0","1","0")},EASA_SEP),false);
   assert.equal(gpsSourceReviewReady({...base,pfMovement:"yes",...counts("","0","1","0")},EASA_SEP),false);
 });
@@ -121,7 +123,7 @@ test("a track belongs to a flight only when the UTC date matches",()=>{
   const envelope=flightEnvelope(log("2026-06-17T10:05:00Z","2026-06-17T10:45:00Z")),status=(date:string,start="",of=envelope)=>trackDateCheck(date,start,of).status;
   assert.equal(status("2026-06-17"),"match");
   assert.equal(status("2026-06-17","09:50"),"match");
-  assert.deepEqual(trackDateCheck("2026-05-01","",envelope),{status:"mismatch",flight:"2026-05-01",track:"2026-06-17 10:05"});
+  assert.deepEqual(trackDateCheck("2026-05-01","",envelope),{status:"mismatch",flight:"2026-05-01",track:"2026-06-17 10:05",localDateHint:""});
   for(const date of ["2026-06-16","2026-06-18","","not a date"])assert.equal(status(date),"mismatch",date);
   // Around UTC midnight the record starts with Off-block, which can be on the day before Takeoff.
   const midnight=flightEnvelope(log("2026-06-17T00:02:00Z","2026-06-17T00:45:00Z"));
@@ -130,6 +132,9 @@ test("a track belongs to a flight only when the UTC date matches",()=>{
   assert.equal(status("2026-06-17","00:00",midnight),"match");
   assert.equal(status("2026-06-17","",midnight),"mismatch","filled in, Off-block 23:57 would be a day late");
   assert.equal(status("2026-06-17","",flightEnvelope(log("2026-06-16T22:30:00Z","2026-06-16T23:10:00Z"))),"mismatch","a local date is not the UTC date");
+  const hint=(date:string)=>{const result=trackDateCheck(date,"",envelope);return result.status==="mismatch"?result.localDateHint:null};
+  for(const date of ["2026-06-16","2026-06-18"])assert.match(hint(date)??"",/use UTC.*local date.*one day/,date);
+  for(const date of ["2026-06-15","2026-06-19","2025-06-17",""])assert.equal(hint(date),"",date);
   assert.equal(status("2026-06-17","",flightEnvelope([{lat:50,lon:14,alt:null,time:null},{lat:50.1,lon:14,alt:null,time:null}])),"unknown");
 });
 

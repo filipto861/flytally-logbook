@@ -39,12 +39,10 @@ export function reviewWithLandingTotal<T extends LandingReview>(review:T,starts:
   return{...review,...split,starts,pfMovement:review.pfMovement==="no"?"no":"",takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:""};
 }
 
-type PilotFlyingCounts={takeoffsDay:unknown;takeoffsNight:unknown;approachesDay:unknown;approachesNight:unknown};
-/** PF movements are part of the reviewed flight, so neither count can be higher than its landing total. */
-export function pilotFlyingCountError(counts:PilotFlyingCounts,landingTotal:number){
-  const total=`${landingTotal} landing${landingTotal===1?"":"s"}`,takeoffs=Number(counts.takeoffsDay)+Number(counts.takeoffsNight),approaches=Number(counts.approachesDay)+Number(counts.approachesNight);
-  if(takeoffs>landingTotal)return`PF take-offs (${takeoffs}) cannot exceed the reviewed total of ${total}.`;
-  if(approaches>landingTotal)return`PF approaches (${approaches}) cannot exceed the reviewed total of ${total}. If you also flew a go-around, save a draft and add that approach in Logbook data.`;
+/** PF take-offs cannot exceed the flight's total. Approaches have no such limit, because one that ends in a go-around has no landing. */
+export function pilotFlyingCountError(counts:{takeoffsDay:unknown;takeoffsNight:unknown},landingTotal:number){
+  const takeoffs=Number(counts.takeoffsDay)+Number(counts.takeoffsNight);
+  if(takeoffs>landingTotal)return`PF take-offs (${takeoffs}) cannot exceed the reviewed total of ${landingTotal} landing${landingTotal===1?"":"s"}.`;
   return"";
 }
 

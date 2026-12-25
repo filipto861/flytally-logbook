@@ -16,7 +16,7 @@ export function trackFileSizeError(bytes:number){
   return`This file is ${(Math.ceil(bytes/1024/1024*10)/10).toFixed(1)} MB. GPS files can be up to ${TRACK_FILE_MAX_BYTES/1024/1024} MB. Export one flight instead of the whole log, or use a longer recording interval.`;
 }
 
-export type TrackDateCheck={status:"match"}|{status:"unknown"}|{status:"mismatch";flight:string;track:string};
+export type TrackDateCheck={status:"match"}|{status:"unknown"}|{status:"mismatch";flight:string;track:string;/** One sentence for the pilot when a local date explains the difference. */localDateHint:string};
 
 /**
  * Does the track belong to the UTC date of this flight record? Only clock times are stored, so the
@@ -30,5 +30,6 @@ export function trackDateCheck(date:string,start:string,envelope:Pick<FlightEnve
   const flightMillis=Date.parse(`${date.slice(0,10)}T${from}:00Z`),hours=Math.abs(Date.parse(envelope.takeoffUtc!)-flightMillis)/3_600_000;
   // An unreadable stored date gives NaN and must not pass.
   if(hours<=12)return{status:"match"};
-  return{status:"mismatch",flight:[date.slice(0,10)||"no date",start].filter(Boolean).join(" "),track:`${takeoff.date} ${takeoff.time}`};
+  const dayApart=Math.abs(Date.parse(takeoff.date)-Date.parse(date.slice(0,10)))===86_400_000;
+  return{status:"mismatch",localDateHint:dayApart?"GPS tracks use UTC, so a flight recorded with its local date can be one day off around midnight.":"",flight:[date.slice(0,10)||"no date",start].filter(Boolean).join(" "),track:`${takeoff.date} ${takeoff.time}`};
 }
