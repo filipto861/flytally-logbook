@@ -1,3 +1,4 @@
+import { resolveRegulatoryAircraftCategory } from "./aircraft-category.ts";
 import { ROLES } from "./flight-input.ts";
 
 export const CREW_ROLES=["CO-PILOT","SAFETY PILOT","INSTRUCTOR","EXAMINER","OBSERVER","PIC"] as const;
@@ -30,8 +31,16 @@ export function crewRoleCredits(role:unknown,blockMinutes:number){
     role:normalized,
     pic:normalized==="INSTRUCTOR"||normalized==="EXAMINER"||normalized==="PIC"?minutes:0,
     copilot:normalized==="CO-PILOT"?minutes:0,
-    instructor:normalized==="INSTRUCTOR"?minutes:0,
+    // FI/FE time, allocated as in allocatedFunctionTimes(), which certification checks against.
+    instructor:normalized==="INSTRUCTOR"||normalized==="EXAMINER"?minutes:0,
   };
+}
+
+/** An EASA flight recorded as single-pilot has no co-pilot, so a CO-PILOT record of it could not be certified. */
+export function coPilotPossible(flight:Record<string,unknown>){
+  if(String(flight.evidence??"").trim().toUpperCase()!=="EASA")return true;
+  const category=resolveRegulatoryAircraftCategory({regulatoryCategory:flight.regulatory_category,aircraftClass:flight.aircraft_class,evidence:flight.evidence});
+  return category==="SAILPLANE"||category==="BALLOON"||String(flight.operation_type??"").trim().toUpperCase()==="MP";
 }
 
 export function verifierRoleForFlight(role:unknown):VerifierRole|null{

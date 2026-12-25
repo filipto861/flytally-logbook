@@ -52,21 +52,6 @@ test("generic and dedicated PIC invites persist different immutable commander pr
   assert.match(actions,/active_pic\.participant_role='PIC' AND active_pic\.status IN \('pending','accepted'\)/);
 });
 
-test("generic PIC materialization copies the complete certified event but recalculates recipient role credit",()=>{
-  const actions=read("app/(protected)/flights/shared-actions.ts");
-  const start=actions.indexOf("async function materializeParticipation");
-  const end=actions.indexOf("async function insertPicParticipation",start);
-  assert.ok(start>=0&&end>start);
-  const materialize=actions.slice(start,end);
-  assert.match(materialize,/f\.note/);
-  assert.match(materialize,/Number\(row\.landings_day\)\|\|0/);
-  assert.match(materialize,/Number\(row\.night_minutes\)\|\|0/);
-  assert.match(materialize,/Number\(row\.ifr_minutes\)\|\|0/);
-  assert.match(materialize,/credit=crewRoleCredits\(participantRole,creditMinutes\)/);
-  assert.match(materialize,/\$\{credit\.pic\},\$\{credit\.copilot\},0,\$\{credit\.instructor\}/);
-  assert.match(materialize,/recipientNote=pic\?text\(row\.note\)/);
-});
-
 test("certified flight UI exposes PIC in generic sharing while preserving the dedicated Actual PIC panel",()=>{
   const detail=read("app/(protected)/flights/[id]/page.tsx");
   assert.match(detail,/canInviteAsPic\(role\)&&!participantOwned&&!activePicParticipation/);
@@ -74,12 +59,4 @@ test("certified flight UI exposes PIC in generic sharing while preserving the de
   assert.match(detail,/role==="SAFETY PILOT"&&connectedPic/);
   assert.match(detail,/Number\(member\.participant_user_id\)===connectedPic\.connectedUserId/);
   assert.match(detail,/PIC re-sharing is unavailable because this flight was itself added from another shared or verified flight/);
-});
-
-test("recipient preview follows invitation provenance and shows the copied source note for PIC",()=>{
-  const page=read("app/(protected)/connections/shared/[id]/page.tsx");
-  assert.match(page,/p\.pic_commander_basis/);
-  assert.match(page,/picCommanderBasis==="CERTIFIED_SOURCE_COMMANDER"\?row\.commander:row\.participant_name/);
-  assert.match(page,/note:pic\?row\.note:""/);
-  assert.match(page,/with the complete certified event data/);
 });

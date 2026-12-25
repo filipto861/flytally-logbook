@@ -339,6 +339,8 @@ export function resetSafetyPilotPicInviteFixture(){
 export function resetE14LegacyTaskFixture(){
   runBrowserSql(`
     UPDATE users SET display_name='Browser Friend' WHERE id=9002;
+    -- A shared flight can be reviewed only while the two pilots are connected.
+    UPDATE pilot_connections SET status='accepted',accepted_at=NOW(),updated_at=NOW() WHERE id=7001;
   `);
   runBrowserFlightFixtureCleanup(`
     DELETE FROM flight_participations WHERE id=9915 OR source_flight_id IN (9914,9915);
@@ -369,7 +371,7 @@ export function resetE14LegacyTaskFixture(){
       id,source_flight_id,source_user_id,participant_user_id,participant_role,
       source_revision,source_hash,status
     ) VALUES(
-      9915,9915,9002,9001,'CO-PILOT',1,'browser-e14-shared-hash','pending'
+      9915,9915,9002,9001,'OBSERVER',1,'browser-e14-shared-hash','pending'
     );
   `);
 }
@@ -379,6 +381,7 @@ export function clearE14LegacyTaskFixture(){
     DELETE FROM flight_participations WHERE id=9915 OR source_flight_id IN (9914,9915);
     DELETE FROM flights WHERE id IN (9914,9915);
   `);
+  runBrowserSql("UPDATE pilot_connections SET status='pending',accepted_at=NULL,updated_at=NOW() WHERE id=7001;");
 }
 
 export function revokeSafetyPilotPicInviteConnectionFixture(){

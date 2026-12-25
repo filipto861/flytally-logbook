@@ -9,38 +9,17 @@ import { sharedFlightCreditMinutes } from "../lib/shared-flight-credit.ts";
 const root=path.resolve(import.meta.dirname,"..");
 const read=(file:string)=>fs.readFileSync(path.join(root,file),"utf8");
 
-test("PIC materialization uses explicit commander provenance while preserving canonical PIC credit",()=>{
-  const actions=read("app/(protected)/flights/shared-actions.ts");
-  const start=actions.indexOf("async function materializeParticipation");
-  const end=actions.indexOf("async function insertPicParticipation",start);
-  assert.ok(start>=0&&end>start);
-  const materialize=actions.slice(start,end);
-  assert.match(materialize,/p\.pic_commander_basis/);
-  assert.match(materialize,/normalizePicCommanderBasis\(row\.pic_commander_basis\)\?\?\"CERTIFIED_SOURCE_COMMANDER\"/);
-  assert.match(materialize,/picCommanderBasis===\"CERTIFIED_SOURCE_COMMANDER\"\?text\(row\.commander\):participantName/);
-  assert.match(materialize,/credit=crewRoleCredits\(participantRole,creditMinutes\)/);
-  assert.match(materialize,/recipientNote=pic\?text\(row\.note\)/);
-});
-
-test("PIC materialization rechecks Connection for every PIC and linked Actual-PIC evidence for certified-source commander basis",()=>{
+test("PIC materialization rechecks the Connection and linked Actual-PIC evidence for certified-source commander basis",()=>{
   const actions=read("app/(protected)/flights/shared-actions.ts");
   const start=actions.indexOf("async function materializeParticipation");
   const end=actions.indexOf("async function insertPicParticipation",start);
   const materialize=actions.slice(start,end);
-  assert.match(materialize,/participantRole!==\"PIC\"/);
   assert.match(materialize,/pc\.status='accepted'/);
   assert.match(materialize,/picCommanderBasis!==\"CERTIFIED_SOURCE_COMMANDER\"/);
   assert.match(materialize,/UPPER\(TRIM\(COALESCE\(sf\.role,''\)\)\)='SAFETY PILOT'/);
   assert.match(materialize,/linked\.connected_user_id=\$\{userId\}/);
   assert.match(materialize,/picCommanderBasis!==\"RECIPIENT_ACCOUNT\"/);
   assert.match(materialize,/lineage\.participant_flight_id=sf\.id/);
-});
-
-test("PIC recipient preview follows the stored commander provenance",()=>{
-  const page=read("app/(protected)/connections/shared/[id]/page.tsx");
-  assert.match(page,/p\.pic_commander_basis/);
-  assert.match(page,/normalizePicCommanderBasis\(row\.pic_commander_basis\)\?\?\"CERTIFIED_SOURCE_COMMANDER\"/);
-  assert.match(page,/picCommanderBasis===\"CERTIFIED_SOURCE_COMMANDER\"\?row\.commander:row\.participant_name/);
 });
 
 test("SP4 PIC materialization credit follows the canonical ordinary PIC path",()=>{

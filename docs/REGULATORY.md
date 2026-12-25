@@ -173,6 +173,10 @@ GPS tracks, costs, map styling and dashboard configuration are **not** part of t
 6. **Revocation keeps history.** Status becomes `revoked`, with a timestamp and reason, and the row is not deleted. A revoked verification is never counted as current.
 7. **The credential snapshot is frozen at signing**, so later profile edits do not rewrite historical evidence.
 8. **"Sign & add FI entry"** (`app/(protected)/flights/shared-actions.ts` → `signAndAddInstructorParticipation`, `materializeParticipation`) creates a separate instructor-owned FI record. Deleting that copy never alters the student's source record or its verification.
+   - Every copy names the actual PIC of the certified source flight as commander. A PIC, FI or examiner copy names the recipient. Pilot-flying evidence is left for the recipient to answer.
+   - Signing and adding a copy both require an accepted connection and the exact certified revision that was shared.
+   - A role the flight does not have, such as a co-pilot of a single-pilot EASA aeroplane flight, gives no copy.
+   - The signer can revoke a signature after the connection has ended.
 9. **Views read different things:**
    - Flight detail and Print read current-revision evidence only.
    - Audit (`/flights/[id]/audit`) and the Authority Verification Report (`/flights/[id]/verification-report`, `lib/authority-verification.ts`) show the full revision and signature history, with live SHA-256 and HMAC verification status.

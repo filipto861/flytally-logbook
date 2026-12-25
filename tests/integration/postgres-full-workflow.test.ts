@@ -135,15 +135,15 @@ test("AC-01/03/04/05/06/26 full certified workflow stays consistent across curre
   }
 
   const signInsert=sqlBlock(shared,"INSERT INTO flight_verifications(flight_id,flight_user_id,signer_user_id,verification_role,record_revision,flight_hash");
-  const signParticipation=sqlBlock(shared,"UPDATE flight_participations SET status='accepted',responded_at=NOW(),decision_note=");
-  const signApproval=sqlBlock(shared,"UPDATE instructor_flight_approvals SET status='approved',decided_at=NOW(),decision_note=");
+  const signParticipation=sqlBlock(shared,"UPDATE flight_participations p SET status='accepted',responded_at=NOW(),decision_note=");
+  const signApproval=sqlBlock(shared,"UPDATE instructor_flight_approvals a SET status='approved',decided_at=NOW(),decision_note=");
   const credentialSnapshot={identity:"Test Instructor",source:"FlyTally account",licences:[{licence_type:"CPL(A)",licence_number:"CZ.FCL.TEST",authority:"CAA CZ"}],qualifications:[{qualification_type:"FI(A)",certificate_reference:"FI-TEST"}]};
   function signRevision(revision:number,hash:string,participationId:number,approvalId:number,note:string){
     const payload={flightId:401,flightUserId:41,signerUserId:42,recordRevision:revision,flightHash:hash,verificationRole:"INSTRUCTOR",credentialSnapshot};
     const signature=signVerificationPayload(payload);
-    run(render(signInsert,{"payload.flightId":401,"payload.flightUserId":41,"session.userId":42,verificationRole:"INSTRUCTOR","payload.recordRevision":revision,"payload.flightHash":hash,"JSON.stringify(credentialSnapshot)":JSON.stringify(credentialSnapshot),signature,note}));
-    run(render(signParticipation,{note,participationId,"session.userId":42}));
-    run(render(signApproval,{note,"Number(row.approval_id)||0":approvalId,"payload.flightId":401,"payload.flightUserId":41,"session.userId":42,"payload.recordRevision":revision,"payload.flightHash":hash}));
+    run(render(signInsert,{"payload.flightId":401,"payload.flightUserId":41,"session.userId":42,verificationRole:"INSTRUCTOR","payload.recordRevision":revision,"payload.flightHash":hash,"JSON.stringify(credentialSnapshot)":JSON.stringify(credentialSnapshot),signature,note,participationId}));
+    run(render(signParticipation,{note,participationId,signature,"session.userId":42}));
+    run(render(signApproval,{note,signature,"Number(row.approval_id)||0":approvalId,"payload.flightId":401,"payload.flightUserId":41,"session.userId":42,"payload.recordRevision":revision,"payload.flightHash":hash}));
     const verification=rows(`SELECT * FROM flight_verifications WHERE flight_id=401 AND flight_user_id=41 AND signer_user_id=42 AND record_revision=${revision}`)[0];
     assert.equal(verificationCryptographicStatus(verification),"verified");
     return Number(verification.id);
