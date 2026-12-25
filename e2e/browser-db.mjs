@@ -248,8 +248,10 @@ export function resetF24VerificationFixture(){
 /** A certified DUAL flight of its own for every run: the signature history of a flight can never be cleared. */
 export function newSignatureHistoryFlight(){
   resetF24VerificationFixture();
+  const id=Number(browserSqlScalar("SELECT COALESCE(MAX(id),99049)+1 FROM flights WHERE id BETWEEN 99050 AND 99099"));
   const columns=browserSqlScalar("SELECT string_agg(quote_ident(column_name),',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='public' AND table_name='flights' AND column_name<>'id'");
-  const id=Number(browserSqlScalar(`INSERT INTO flights(${columns}) SELECT ${columns} FROM flights WHERE id=9904 RETURNING id`));
+  const values=columns.replace(/\bcertification_hash\b/,"'PENDING_FIXTURE_SIGNATURE'");
+  runBrowserSql(`INSERT INTO flights(id,${columns}) SELECT ${id},${values} FROM flights WHERE id=9904;`);
   signCertifiedBrowserFixture(id);
   return id;
 }
@@ -296,11 +298,12 @@ function browserFixtureCertification(mode,row){
   return String(result.stdout??"").trim();
 }
 
-// Canonical signing for the two exact, disposable browser-only certified fixtures.
+// Canonical signing for the exact, disposable browser-only certified fixtures:
+// 9903, 9904 and the signature history flights 99050 to 99099.
 // Backup/restore exercises the whole account; even unrelated certified fixtures
 // must carry a verifiable hash, not merely look like certified records.
 function signCertifiedBrowserFixture(flightId){
-  if(flightId!==9903&&flightId!==9904)throw new Error("Unexpected signed browser fixture ID");
+  if(flightId!==9903&&flightId!==9904&&!(flightId>=99050&&flightId<=99099))throw new Error("Unexpected signed browser fixture ID");
   const rowSql=`SELECT row_to_json(f)::text FROM flights f WHERE id=${flightId} AND user_id=9001`;
   const unsignedRow=JSON.parse(browserSqlScalar(rowSql));
   const signature=browserFixtureCertification("sign",unsignedRow);

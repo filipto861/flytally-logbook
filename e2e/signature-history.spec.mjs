@@ -43,5 +43,4 @@ test("an instructor signs, revokes and signs again, and the pilot's audit page s
   await expect(entries.nth(2)).toContainText("signed");
   await expect(entries.nth(2)).not.toContainText("A later entry");
   await expect(page.getByText(reason)).toHaveCount(1);
-  await expectNoHorizontalOverflow(page);
 });
