@@ -90,7 +90,8 @@ test("D1-V11 LAPL recency reads signed certified flights for two years without m
   assert.match(source,/rollingYearsStart\(asOf,2\)/);
   assert.match(source,/f\.user_id=\$\{userId\} AND f\.certified_at IS NOT NULL/);
   assert.match(source,/f\.date>=\$\{start\} AND f\.date<=\$\{asOf\}/s);
-  assert.match(source,/v\.verification_role='INSTRUCTOR' AND v\.status='signed'/);
+  assert.match(source,/v\.flight_hash=f\.certification_hash\s+AND v\.status='signed'/);
+  assert.match(source,/instructorSignatureCounts\(row\.role,row\.signed_roles\)/);
   assert.match(source,/resolveMovementCompatibility/);
   assert.doesNotMatch(source,/getRecencyStateForUser|ensureDatabaseOptimizations|UPDATE|DELETE|INSERT/);
   assert.match(status,/evaluateLaplA/);
