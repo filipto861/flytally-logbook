@@ -1,4 +1,4 @@
-export const DATABASE_SCHEMA_VERSION=22;
+export const DATABASE_SCHEMA_VERSION=23;
 
 export const DATABASE_MIGRATIONS=[
   {version:1,name:"flight audit and locking"},
@@ -23,6 +23,7 @@ export const DATABASE_MIGRATIONS=[
   {version:20,name:"certified flight void archive and provenance"},
   {version:21,name:"source-backed currency exact-money"},
   {version:22,name:"flight purpose codes preserved"},
+  {version:23,name:"instructor signature history and removable shared copies"},
 ] as const;
 
 export function pendingMigrationVersions(applied:Iterable<number>){

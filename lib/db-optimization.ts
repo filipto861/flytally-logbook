@@ -1,4 +1,5 @@
 import { assertFlightPurposeSchema } from "@/lib/flight-purpose-schema";
+import { SIGNATURE_HISTORY_TRIGGERS,assertSignatureHistorySchema } from "@/lib/signature-history-schema";
 import "server-only";
 import { sql } from "@/lib/db";
 import { DATABASE_SCHEMA_VERSION,pendingMigrationVersions } from "@/lib/migration-plan";
@@ -1082,6 +1083,13 @@ async function migrateDatabase(){
     const functions=await sql`SELECT prosrc FROM pg_proc WHERE oid=to_regprocedure('public.flytally_sync_flight_purpose()')` as Array<{prosrc:string}>;
     assertFlightPurposeSchema(registeredV22.name,functions[0]?.prosrc);
   }
+  const registeredV23=rows.find(row=>Number(row.version)===23);
+  if(registeredV23){
+    const triggers=await sql`SELECT c.relname||'.'||t.tgname name,md5(regexp_replace(p.prosrc,'[[:space:]]+',' ','g')) fingerprint
+      FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_class c ON c.oid=t.tgrelid
+      WHERE c.relnamespace='public'::regnamespace AND t.tgenabled='O' AND t.tgname=ANY(${`{${SIGNATURE_HISTORY_TRIGGERS.join(",")}}`}::text[])` as Array<{name:string;fingerprint:string}>;
+    assertSignatureHistorySchema(registeredV23.name,triggers);
+  }
   for(const version of pendingMigrationVersions(rows.map(row=>Number(row.version)))){
     // Schema-first production migration must have already committed version 21.
     // Only an explicit, verified disposable browser fixture may create v21.
@@ -1097,8 +1105,9 @@ async function migrateDatabase(){
     })){
       throw new Error("Currency schema v21 requires approved explicit migration before runtime.");
     }
-    // v22 has no runtime statements at all: sql/migrations/v22-migrate.sql is its only source.
+    // v22 and v23 have no runtime statements at all: their scripts in sql/migrations are the only source.
     if(version===22)throw new Error("Flight purpose schema v22 requires sql/migrations/v22-migrate.sql before runtime.");
+    if(version===23)throw new Error("Signature history schema v23 requires sql/migrations/v23-migrate.sql before runtime.");
     await sql.transaction([
       sql`SELECT pg_advisory_xact_lock(704190104)`,
       ...migrationQueries(version),
