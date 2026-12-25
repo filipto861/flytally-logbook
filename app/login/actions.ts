@@ -46,5 +46,5 @@ export async function login(_: LoginState, formData: FormData): Promise<LoginSta
 
 export async function logout() {
   await destroySession();
-  redirect("/login");
+  redirect("/login?signedOut=1");
 }

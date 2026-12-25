@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect,useRef,useState } from "react";
+import { useEffect,useRef,useState,type FormEvent } from "react";
 import { logout } from "@/app/login/actions";
 import styles from "./sidebar.module.css";
 import { NavIcon } from "./nav-icon";
+import { keptDrafts } from "./form-draft";
 import { NotificationBell } from "./notification-bell";
 
 const mainLinks=[
@@ -22,7 +23,7 @@ const recordLinks=[
   {href:"/profile",icon:"settings",label:"Settings"},
 ] as const;
 
-export function Sidebar({role="user",attentionCount=0,notificationCount=0}:{role?:"admin"|"user";attentionCount?:number;notificationCount?:number}){
+export function Sidebar({userId,role="user",attentionCount=0,notificationCount=0}:{userId:number;role?:"admin"|"user";attentionCount?:number;notificationCount?:number}){
   const pathname=usePathname();
   const [collapsed,setCollapsed]=useState(false);
   const [mobile,setMobile]=useState(false);
@@ -100,6 +101,9 @@ export function Sidebar({role="user",attentionCount=0,notificationCount=0}:{role
       ? pathname===href||pathname.startsWith("/flights/")||pathname==="/fstd"
       : pathname===href||pathname.startsWith(`${href}/`);
 
+  // Signing out removes unsaved entries from this device, because the next person may be somebody else.
+  const confirmSignOut=(event:FormEvent)=>{const kept=keptDrafts(userId).length;if(kept&&!window.confirm(`You have ${kept===1?"an unsaved entry":`${kept} unsaved entries`} on this device. Sign out and delete ${kept===1?"it":"them"}?`))event.preventDefault()};
+
   const moreActive=recordLinks.some(link=>activeFor(link.href))||(role==="admin"&&pathname.startsWith("/admin"));
 
   return <aside className={`sidebar${collapsed?" collapsed":""}${mobile?" mobile-open":""}`}>
@@ -123,13 +127,13 @@ export function Sidebar({role="user",attentionCount=0,notificationCount=0}:{role
       </div>
 
       {role==="admin"?<Link className={`${pathname.startsWith("/admin")?"active":""} ${styles.adminLink}`} href="/admin" title="Administration" aria-current={pathname.startsWith("/admin")?"page":undefined} onClick={()=>setMobile(false)}><i><NavIcon name="admin"/></i><span>Administration</span></Link>:null}
-      <form action={logout} className="mobile-only-signout"><button className="ghost-button" title="Sign out"><i><NavIcon name="signout"/></i><span>Sign out</span></button></form>
+      <form action={logout} onSubmit={confirmSignOut} className="mobile-only-signout"><button className="ghost-button" title="Sign out"><i><NavIcon name="signout"/></i><span>Sign out</span></button></form>
     </nav>
     {moreOpen&&collapsed?<div ref={morePanelRef} id="sidebar-more-panel" role="navigation" className="sidebar-more-panel" style={{top:morePosition.top,left:morePosition.left}} aria-label="Pilot and records navigation">
       <div className="sidebar-more-panel-title">Pilot & records</div>
       {recordLinks.map(link=><Link key={link.href} href={link.href} aria-current={activeFor(link.href)?"page":undefined} onClick={()=>setMoreOpen(false)}><NavIcon name={link.icon}/>{link.label}</Link>)}
       {role==="admin"?<Link href="/admin" aria-current={pathname.startsWith("/admin")?"page":undefined} onClick={()=>setMoreOpen(false)}><NavIcon name="admin"/>Administration</Link>:null}
     </div>:null}
-    <div className="sidebar-utility"><NotificationBell initialCount={notificationCount} onNavigate={()=>setMobile(false)}/><form action={logout} className="desktop-signout"><button className="ghost-button" title="Sign out"><i><NavIcon name="signout"/></i><span>Sign out</span></button></form></div>
+    <div className="sidebar-utility"><NotificationBell initialCount={notificationCount} onNavigate={()=>setMobile(false)}/><form action={logout} onSubmit={confirmSignOut} className="desktop-signout"><button className="ghost-button" title="Sign out"><i><NavIcon name="signout"/></i><span>Sign out</span></button></form></div>
   </aside>;
 }
