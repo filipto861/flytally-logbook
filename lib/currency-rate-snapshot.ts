@@ -35,3 +35,19 @@ export function validateCurrencyRateSnapshot(row:CurrencyRateSnapshot|undefined)
     rate_decimal:row.rate_decimal,
   };
 }
+
+/**
+ * Hourly rate of a stored flight for output, following the flight detail page: a complete v21 tuple shows its
+ * exact amount and currency, an older amount without a recorded currency keeps the currency blank, and an
+ * unknown, incomplete or unsupported rate is blank. Never assumes a currency or shows unknown as zero.
+ */
+export function recordedHourlyRate(row:Record<string,unknown>):{amount:string;currency:string}{
+  const blank={amount:"",currency:""},{price_currency_code:code,price_currency_minor_units:units,price_per_hour_decimal:decimal}=row;
+  if([code,units,decimal].every(value=>value===null||value===undefined)){
+    const amount=String(row.price_per_hour??"").trim();
+    return Number(amount)>0?{amount,currency:""}:blank;
+  }
+  const iso=supportedIsoCurrency(code);
+  if(!iso||units===null||units===undefined||Number(units)!==iso.minorUnits||decimal===null||decimal===undefined)return blank;
+  return{amount:String(decimal),currency:iso.code};
+}
