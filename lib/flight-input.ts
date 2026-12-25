@@ -1,6 +1,6 @@
 import { serializeOptionalBilling } from "./billing.ts";
 import { flightDateKey } from "./dashboard-math.ts";
-import { allocatedFunctionTimes,creditedFlightMinutes,defaultEngineType,EASA_ROLES,ENGINE_TYPES,OPERATION_TYPES,formatEasaDuration } from "./easa-logbook.ts";
+import { allocatedFunctionTimes,defaultEngineType,EASA_ROLES,ENGINE_TYPES,OPERATION_TYPES,formatEasaDuration } from "./easa-logbook.ts";
 import { parseDurationInput } from "./duration-input.ts";
 import { manualFlightCandidate,type CandidateSemantic,type FlightDraftCandidate } from "./flight-draft-candidate.ts";
 import { flightPurposeApplicable,flightPurposeTask,normalizeFlightPurposeCodes,primaryFlightPurposeCode,stripFlightPurposeTasks } from "./flight-purpose.ts";
@@ -79,7 +79,8 @@ function creditFlightTime(input:TimelineMinutes&{regulatoryCategory:string;role:
     if(limit!==null&&value>limit)return{error:`${label} (${formatEasaDuration(value)}) cannot exceed ${block!==null?"BLOCK":"AIR"} time (${formatEasaDuration(limit)}).`} as const;
     if(value>MAX_FLIGHT_MINUTES)return{error:`${label} cannot exceed 18 hours.`} as const;
   }
-  return{allocation:allocatedFunctionTimes(input.role,creditedFlightMinutes(input.regulatoryCategory,block,air))} as const;
+  const credited=["SAILPLANE","BALLOON"].includes(input.regulatoryCategory)?(air||block||0):block??0;
+  return{allocation:allocatedFunctionTimes(input.role,credited)} as const;
 }
 
 /**

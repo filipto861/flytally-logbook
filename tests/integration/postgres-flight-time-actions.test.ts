@@ -282,17 +282,20 @@ test("a ULL flight whose function time does not match its flight time cannot be 
   assert.equal((await certify(PILOT,id)).status,"certified");
 });
 
-test("a ULL flight with only take-off and landing times says what is missing, and certifies once it is entered",{skip:!enabled},async()=>{
-  const id=draft({...ULL,off_block:"",on_block:"",landing:"11:15",pic_minutes:0});
-  assert.equal((await run(flights.updateFlight(id,{},editForm(id)))).error,undefined,"the draft itself can be saved");
-  assert.equal(row(id).pic_minutes,0);
-  const blocked=await certify(PILOT,id);
-  assert.equal(blocked.status,"blocked");
-  assert.deepEqual(blocked.issues?.map(issue=>issue.message),[ULL_BLOCK_REQUIRED]);
-  const form=editForm(id);form.set("offBlock","10:00");form.set("onBlock","11:20");
-  assert.equal((await run(flights.updateFlight(id,{},form))).error,undefined);
-  assert.equal((await certify(PILOT,id)).status,"certified");
-  assert.equal(row(id).pic_minutes,80);
+test("a ULL flight without block time can be drafted but certifies only once Off-block and On-block are entered",{skip:!enabled},async()=>{
+  for(const times of [{off_block:"",on_block:"",landing:"11:15"},{off_block:"",takeoff:"",landing:"",on_block:""}] as Array<Record<string,string>>){
+    const id=draft({...ULL,...times,pic_minutes:0});
+    assert.equal((await run(flights.updateFlight(id,{},editForm(id)))).error,undefined,"the draft itself can be saved");
+    assert.equal(row(id).pic_minutes,0,"AIR is never credited for ULL");
+    const blocked=await certify(PILOT,id);
+    assert.equal(blocked.status,"blocked");
+    assert.deepEqual(blocked.issues?.map(issue=>issue.message),[ULL_BLOCK_REQUIRED]);
+    assert.equal(row(id).certified_at,null);
+    const form=editForm(id);form.set("offBlock","10:00");form.set("onBlock","11:20");
+    assert.equal((await run(flights.updateFlight(id,{},form))).error,undefined);
+    assert.equal((await certify(PILOT,id)).status,"certified");
+    assert.equal(row(id).pic_minutes,80);
+  }
 });
 
 test("correcting an old certified ULL flight without BLOCK keeps the original and needs both block times",{skip:!enabled},async()=>{

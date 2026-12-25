@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseFlightInput } from "../lib/flight-input.ts";
-import { ULL_BLOCK_REQUIRED } from "../lib/easa-logbook.ts";
+import { parseFlightInput,ROLES } from "../lib/flight-input.ts";
 import { blockingComplianceIssues,flightCertificationCompliance } from "../lib/fcl050-compliance.ts";
 
 // The pilot's typed value is either stored exactly or refused with the field named.
@@ -97,21 +96,23 @@ test("a task or note that is too long is refused, never shortened",()=>{
   assert.equal(parseFlightInput(flight({note:`${lines}n`})).data?.note,`${lines}n`);
 });
 
-test("ULL certification requires function time equal to the credited flight time and nothing else",()=>{
+test("ULL certification requires block time and matching function time, and nothing else",()=>{
   const ull={evidence:"ULL",regulatory_category:"ULL",aircraft_class:"ULL",role:"PIC",off_block:"10:00",on_block:"11:20",takeoff:"10:05",landing:"11:15",pic_minutes:80};
-  const codes=(row:Record<string,unknown>)=>blockingComplianceIssues(flightCertificationCompliance(row)).map(item=>item.code);
+  const issues=(row:Record<string,unknown>)=>blockingComplianceIssues(flightCertificationCompliance(row));
+  const codes=(row:Record<string,unknown>)=>issues(row).map(item=>item.code);
   assert.deepEqual(codes(ull),[],"no other FCL.050 field is demanded from a ULL record");
+  assert.deepEqual(codes({...ull,takeoff:"",landing:""}),[],"AIR is not required");
   assert.deepEqual(codes({...ull,role:"DUAL",pic_minutes:0,dual_minutes:80}),[]);
   assert.deepEqual(codes({...ull,role:"INSTRUCTOR",instructor_minutes:80}),[]);
   assert.deepEqual(codes({...ull,role:"SAFETY PILOT",pic_minutes:0}),[],"reference roles carry no function time");
-  for(const broken of [{pic_minutes:0},{pic_minutes:89},{pic_minutes:0,dual_minutes:80},{copilot_minutes:80},{role:"SAFETY PILOT"},{role:"",pic_minutes:0},{off_block:"",on_block:"",pic_minutes:0},{off_block:"",on_block:"",takeoff:"",landing:""}])
+  for(const broken of [{pic_minutes:0},{pic_minutes:89},{pic_minutes:0,dual_minutes:80},{copilot_minutes:80},{role:"SAFETY PILOT"},{role:"",pic_minutes:0},{role:"INSTRUKTOR"}])
     assert.deepEqual(codes({...ull,...broken}),["function_time_allocation"],JSON.stringify(broken));
-  // BLOCK is what ULL credits: without it the pilot is told exactly that, whatever is stored.
-  const message=(row:Record<string,unknown>)=>flightCertificationCompliance(row)[0]?.message??"";
-  for(const role of ["PIC","SOLO","SPIC","PICUS","CO-PILOT","CRUISE-RELIEF CO-PILOT","DUAL","FI","INSTRUCTOR","EXAMINER"])
-    for(const pic_minutes of [0,70])assert.equal(message({...ull,role,off_block:"",on_block:"",pic_minutes}),ULL_BLOCK_REQUIRED,role);
-  assert.match(message({...ull,role:"INSTRUKTOR",off_block:"",on_block:""}),/role/);
-  assert.deepEqual(codes({...ull,role:"SAFETY PILOT",off_block:"",on_block:"",pic_minutes:0}),[]);
+  // AIR only, no times at all, or half of BLOCK: always the same reason, whatever the role or stored minutes.
+  const noBlock={off_block:"",on_block:""};
+  for(const role of [...ROLES,"INSTRUKTOR",""])for(const times of [noBlock,{...noBlock,takeoff:"",landing:""},{off_block:null,on_block:null,takeoff:null,landing:null},{on_block:""},{off_block:""}])for(const pic_minutes of [0,70])
+    assert.deepEqual(issues({...ull,role,pic_minutes,...times}).map(item=>item.message),["ULL flights need Off-block and On-block before they can be certified."],`${role} ${JSON.stringify(times)}`);
+  assert.deepEqual(codes({...ull,on_block:"10:00",pic_minutes:0}),["flight_time"]);
   // A record that is already certified is not re-judged by a gate it never met.
   assert.deepEqual(codes({...ull,pic_minutes:0,certified_at:"2026-01-01T00:00:00Z"}),[]);
+  assert.deepEqual(codes({...ull,...noBlock,takeoff:"",landing:"",certified_at:"2026-01-01T00:00:00Z"}),[]);
 });

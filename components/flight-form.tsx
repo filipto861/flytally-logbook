@@ -7,7 +7,7 @@ import type { AircraftOption } from "@/lib/data/aircraft";
 import type { FlightRow } from "@/lib/data/flights";
 import type { FlightActionState } from "@/app/(protected)/flights/actions";
 import { BILLING,CLASSES,EVIDENCE,FLIGHT_NOTE_MAX,FLIGHT_TASK_MAX,LAUNCH_METHODS,ROLES } from "@/lib/flight-input";
-import { defaultEngineType,ENGINE_TYPES,formatEasaDuration,OPERATION_TYPES,ULL_BLOCK_REQUIRED,ullBlockRequired } from "@/lib/easa-logbook";
+import { defaultEngineType,ENGINE_TYPES,formatEasaDuration,OPERATION_TYPES,ULL_BLOCK_REQUIRED,ullBlockTimesMissing } from "@/lib/easa-logbook";
 import { BILLING_SHARES,calculatedFlightPrice,parseOptionalBilling,serializeBilling } from "@/lib/billing";
 import { normalizeChoice,normalizeRegistration,resolveFlightEntryAircraftProfileDefaults,shouldApplyAircraftProfileDefaults } from "@/lib/flight-form-rules";
 import { allowedFlightContexts } from "@/lib/flight-aircraft-context-authority";
@@ -150,7 +150,7 @@ export function FlightForm({defaultCurrency="",action,aircraft,initial={},calend
         <label>Takeoff<input name="takeoff" type="time" value={takeoff} onChange={e=>setTakeoff(e.target.value)}/></label>
         <label>Landing<input name="landing" type="time" value={landing} onChange={e=>setLanding(e.target.value)}/></label>
         <label>On-block<input name="onBlock" type="time" value={on} onChange={e=>setOn(e.target.value)}/></label>
-      </div><div className="flight-time-summary" aria-live="polite"><div><span>BLOCK</span><strong>{durationLabel(blockMinutes)}</strong></div><div><span>AIR</span><strong>{durationLabel(airMinutes)}</strong></div>{ullBlockRequired(submittedEvidence,blockMinutes,airMinutes)?<small className="field-message-error">{ULL_BLOCK_REQUIRED}</small>:balloonFlight?<small>BFCL flight time is taken from take-off to landing (AIR).</small>:editing?<small>{blockMinutes||airMinutes?"Calculated automatically from the timeline above.":"Enter times above to calculate BLOCK and AIR."}</small>:blockMinutes&&airMinutes?null:<small>Enter times above to calculate BLOCK and AIR.</small>}</div></div>
+      </div><div className="flight-time-summary" aria-live="polite"><div><span>BLOCK</span><strong>{durationLabel(blockMinutes)}</strong></div><div><span>AIR</span><strong>{durationLabel(airMinutes)}</strong></div>{(takeoff||landing)&&ullBlockTimesMissing(submittedEvidence,off,on)?<small className="field-message-error">{ULL_BLOCK_REQUIRED}</small>:balloonFlight?<small>BFCL flight time is taken from take-off to landing (AIR).</small>:editing?<small>{blockMinutes||airMinutes?"Calculated automatically from the timeline above.":"Enter times above to calculate BLOCK and AIR."}</small>:blockMinutes&&airMinutes?null:<small>Enter times above to calculate BLOCK and AIR.</small>}</div></div>
     </section>
 <details className="entry-section entry-section-experience" open={experienceRequiredOpen||experienceOpen} onToggle={event=>{if(!experienceRequiredOpen)setExperienceOpen(event.currentTarget.open)}}><summary><span>{entryProfile.category==="balloon"?"Balloon experience":entryProfile.category==="sailplane"?"Sailplane experience":"Flight experience"}</span><small className="experience-summary"><span>{experienceSummary}</span>{entryProfile.showStandardExperience?<span className="entry-summary-action">Change</span>:null}</small></summary><div className="entry-section-body">
   {entryProfile.selected?<p className="entry-context-note">{entryProfile.label} · {entryProfile.context}</p>:null}
