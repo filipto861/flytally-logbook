@@ -1,8 +1,8 @@
 // Runs real server actions and route handlers outside Next.js. next/headers, next/navigation and
-// next/cache are replaced by small in-memory versions that a test can steer and inspect.
-import { existsSync } from "node:fs";
+// next/cache are replaced by small in-memory versions that a test can steer and inspect. Unlike
+// actAs() in server-modules.ts, the signed-in user comes from the real session behind the cookie.
 import { registerHooks } from "node:module";
-import { fileURLToPath } from "node:url";
+import { useServerModules } from "./server-modules.ts";
 
 type RequestState={headers:Record<string,string>;cookies:Map<string,string>};
 const holder=globalThis as typeof globalThis&{__testRequest?:RequestState};
@@ -24,18 +24,15 @@ const stubs:Record<string,string>={
 };
 
 let hooked=false;
-/** Call before importServerModule loads a module that uses next/*. */
+/** Call before importServerModule. Registered after the shared replacements, so these take precedence. */
 export function useRequestStubs(){
   if(hooked)return;
   hooked=true;
+  useServerModules();
   registerHooks({resolve(specifier,context,next){
     if(specifier in stubs)return{url:`data:text/javascript,${encodeURIComponent(stubs[specifier])}`,shortCircuit:true};
     if(specifier==="next/server")return next("next/server.js",context);
-    // Relative imports without an extension ("./session") as the bundler resolves them.
-    if(/^\.\.?\//.test(specifier)&&context.parentURL?.startsWith("file:")){
-      const file=new URL(`${specifier}.ts`,context.parentURL);
-      if(existsSync(fileURLToPath(file)))return next(file.href,context);
-    }
+    if(specifier==="@/lib/auth/require-user")return next(new URL("../../lib/auth/require-user.ts",import.meta.url).href,context);
     return next(specifier,context);
   }});
 }

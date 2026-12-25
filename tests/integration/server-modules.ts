@@ -37,7 +37,8 @@ export async function actionResult<T extends object>(run:Promise<T>):Promise<T&{
   }
 }
 
-function useServerModules(){
+/** Installs the module replacements above; importServerModule() does this by itself. */
+export function useServerModules(){
   if(hooked)return;
   hooked=true;
   registerHooks({
