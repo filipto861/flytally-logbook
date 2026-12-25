@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { before,beforeEach,describe,test } from "node:test";
 import { form,requestFrom,runAction,useRequestStubs } from "./request-context.ts";
-import { bootstrapProductionSchema,createTableStatement,importServerModule } from "./server-modules.ts";
+import { bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
 
 const enabled=process.env.FLYTALLY_POSTGRES_INTEGRATION==="1";
 const databaseUrl=process.env.DATABASE_URL??"";
@@ -40,10 +40,6 @@ const grant=(state:string)=>sql(`INSERT INTO account_entitlements(user_id,entitl
 describe("account deletion",{skip:!enabled},()=>{
   before(()=>{
     bootstrapProductionSchema();
-    // Tables and one column the browser fixture leaves out, from the real schema modules.
-    sql(`${["auth_identities","auth_invites","auth_password_resets"].map(table=>createTableStatement(table)).join("\n")}
-      ${createTableStatement("account_entitlements","lib/v290-schema.ts")}
-      ALTER TABLE pilot_connections ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;`);
   });
   beforeEach(()=>{
     // Brings the pilot back after the deletion in an earlier test.

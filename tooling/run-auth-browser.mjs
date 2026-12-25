@@ -4,9 +4,9 @@
 //     npm run build && npm run test:browser [-- <playwright args>]
 //
 // The database is RESET: it is rebuilt from the browser fixture
-// (tooling/bootstrap-browser-smoke-db.mjs, schema v1..v19), then migrations
-// v20 and v21 are applied schema-first (tooling/apply-currency-v21-disposable.mjs),
-// exactly like production. Requirements enforced by those scripts and by the
+// (tooling/bootstrap-browser-smoke-db.mjs: the real v1..v20 migrations and feature
+// gates plus fixture rows), then migration v21 is applied schema-first
+// (tooling/apply-currency-v21-disposable.mjs), exactly like production. Requirements enforced by those scripts and by the
 // runtime guard in lib/currency-v21-migration-safety.ts: host 127.0.0.1, a
 // non-default port (not 5432/55432), user `flytally` without password and the
 // database name `flytally_currency_test`.
@@ -40,7 +40,7 @@ const env = {
 };
 
 function step(script) {
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL(script, import.meta.url))], { stdio: "inherit", env });
+  const result = spawnSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", fileURLToPath(new URL(script, import.meta.url))], { stdio: "inherit", env });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
 }

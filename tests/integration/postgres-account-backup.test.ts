@@ -38,17 +38,16 @@ before(async()=>{
     INSERT INTO airports(user_id,ident,name) VALUES(${A},'ZZZA','A'),(${B},'ZZZB','X');
     INSERT INTO user_expiries(user_id,label,expiry_date) VALUES(${A},'A','2027-01-01'),(${B},'X','2027-01-01');
     INSERT INTO flight_tracks(user_id,flight_id,file_name) VALUES(${A},9101,'A'),(${B},9201,'X');
-    INSERT INTO flight_audit_log(flight_id,user_id,action) VALUES(9101,${A},'created'),(9201,${B},'created');
     INSERT INTO fstd_sessions(id,user_id,session_date,device_type,total_minutes,remarks) VALUES(9111,${A},'2026-09-02','FNPT II',60,'A'),(9211,${B},'2026-09-02','FNPT II',60,'X');
     INSERT INTO flight_expenses(user_id,flight_id,category,label,amount_minor,currency) VALUES(${A},9101,'FUEL','A',100,'EUR'),(${B},9201,'FUEL','X',100,'EUR');
     INSERT INTO deleted_flights(user_id,original_flight_id,delete_token,flight_data) VALUES(${A},8101,'A-active','{"note":"A"}');
     INSERT INTO deleted_flights(user_id,original_flight_id,delete_token,flight_data,restored_at) VALUES(${A},8102,'A-restored','{"note":"X"}',NOW());
     INSERT INTO deleted_flights(user_id,original_flight_id,delete_token,flight_data,purge_after) VALUES(${A},8103,'A-expired','{"note":"X"}',NOW()-INTERVAL '1 day');
     INSERT INTO deleted_flights(user_id,original_flight_id,delete_token,flight_data) VALUES(${B},8201,'B-active','{"note":"X"}');
-    INSERT INTO pilot_connections(requester_user_id,recipient_user_id,status) VALUES(${B},${C},'pending');
-    INSERT INTO flight_participations(source_flight_id,source_user_id,participant_user_id,participant_role,status) VALUES
-      (9101,${A},${B},'INSTRUCTOR','pending'),(9201,${B},${A},'PIC','pending'),(9301,${B},${C},'PIC','pending');
-    INSERT INTO instructor_flight_approvals(flight_id,student_user_id,instructor_user_id) VALUES(9101,${A},${B}),(9201,${B},${A}),(9301,${C},${B});
+    INSERT INTO pilot_connections(requester_user_id,recipient_user_id,relationship,status) VALUES(${B},${C},'pilot','pending');
+    INSERT INTO flight_participations(source_flight_id,source_user_id,participant_user_id,participant_role,source_revision,source_hash,status) VALUES
+      (9101,${A},${B},'INSTRUCTOR',1,'A','pending'),(9201,${B},${A},'PIC',1,'A','pending'),(9301,${B},${C},'PIC',1,'X','pending');
+    INSERT INTO instructor_flight_approvals(flight_id,student_user_id,instructor_user_id,record_revision,flight_hash) VALUES(9101,${A},${B},1,'A'),(9201,${B},${A},1,'A'),(9301,${C},${B},1,'X');
     INSERT INTO pilot_licences(user_id,licence_type,licence_number,validity_mode) VALUES(${A},'PPL(A)','A','unlimited'),(${B},'PPL(A)','X','unlimited');
     INSERT INTO pilot_qualifications(user_id,qualification_type,validity_mode) VALUES(${A},'SEP','unlimited'),(${B},'SEP','unlimited');
     INSERT INTO user_notifications(user_id,kind,title,body,href,dedupe_key) VALUES(${B},'info','X','X','/','x-only');
@@ -149,8 +148,9 @@ test("each section carries rows of its own table",{skip:!enabled},()=>{
 
 test("every section includes all of the pilot's rows, and Trash only what can still be restored",{skip:!enabled},()=>{
   const count=(name:string)=>(backup[name] as unknown[]).length;
+  // The audit trigger wrote one 'created' row for each of the pilot's two flights.
   const expected:Record<string,number>={
-    rates:1,airports:1,expiries:1,flight_tracks:1,audit_log:1,fstd_sessions:1,flight_expenses:1,pilot_licences:1,pilot_qualifications:1,
+    rates:1,airports:1,expiries:1,flight_tracks:1,audit_log:2,fstd_sessions:1,flight_expenses:1,pilot_licences:1,pilot_qualifications:1,
     spl_recency_evidence:1,helicopter_recency_evidence:1,bpl_recency_evidence:1,flight_certified_revisions:1,fstd_certified_revisions:1,
     voided_certified_flights:1,voided_flight_certified_revisions:1,voided_flight_verifications:1,voided_flight_archive_items:1,
     flight_participations:2,instructor_flight_approvals:2,flight_verifications:2,connection_audit_log:2,flight_source_provenance:1,

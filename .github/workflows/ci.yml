@@ -43,7 +43,7 @@ jobs:
 
   postgres:
     name: PostgreSQL integration
-    runs-on: ubuntu-24.04  # ships PostgreSQL 16; must match production major
+    runs-on: ubuntu-24.04  # ships PostgreSQL 16; production runs major 18 (a job on 18 is still to be added)
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -69,7 +69,7 @@ jobs:
   browser:
     name: Browser (Playwright)
     if: github.event_name == 'workflow_dispatch' && inputs.browser
-    runs-on: ubuntu-24.04  # ships PostgreSQL 16; must match production major
+    runs-on: ubuntu-24.04  # ships PostgreSQL 16; production runs major 18 (a job on 18 is still to be added)
     timeout-minutes: 30
     env:
       FLYTALLY_BROWSER_PASSWORD: FlyTally-Browser-2026!

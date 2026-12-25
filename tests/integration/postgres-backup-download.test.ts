@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { registerHooks } from "node:module";
 import { before,describe,test } from "node:test";
 import { gzipSync } from "node:zlib";
-import { actAs,bootstrapProductionSchema,createTableStatement,importServerModule } from "./server-modules.ts";
+import { actAs,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
 
 const enabled=process.env.FLYTALLY_POSTGRES_INTEGRATION==="1";
 const databaseUrl=process.env.DATABASE_URL??"";
@@ -47,8 +47,6 @@ describe("backup download and scheduled backups",{skip:!enabled},()=>{
   let large="";
   before(async()=>{
     bootstrapProductionSchema();
-    // The retention sweep of the scheduled run cleans this table; the browser fixture has none.
-    sql(createTableStatement("auth_password_resets"));
     sql(`
       INSERT INTO flights(id,user_id,date,evidence,registration,aircraft_type,aircraft_class,departure,arrival,off_block,on_block,role,commander,note)
         SELECT 90000+g,${LARGE},(DATE '2005-01-01'+(g%500))::text,'EASA','OK-S'||(g%20),'B23','SEP','LKLT','LKPR','08:00','09:00','PIC','Scale Pilot',E'Note "quoted" \\\\ back\\n  "integrity": { ěšč 😀 '||g FROM generate_series(1,12000) g WHERE g>7000;

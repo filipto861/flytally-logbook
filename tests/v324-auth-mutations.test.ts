@@ -10,8 +10,6 @@ test("v3.2 U5 seeds deterministic mutation fixtures",()=>{
   const bootstrap=read("tooling/bootstrap-browser-smoke-db.mjs");
   assert.match(bootstrap,/browser-friend@example[.]test/);
   assert.match(bootstrap,/VALUES\(7001,9002,9001,'pilot','pending'/);
-  assert.match(bootstrap,/UNIQUE\(user_id,dedupe_key\)/);
-  assert.match(bootstrap,/created_at TIMESTAMPTZ/);
 });
 
 test("v3.2 U5 fixture resets are localhost-only and browser-only",()=>{
