@@ -19,7 +19,7 @@ export function UtcTimeInput({label,name,value,onChange,utcHint=false,describedB
   // Enter submits the form without leaving the field.
   const onKeyDown=(event:KeyboardEvent)=>{if(event.key==="Enter")finish()};
   return <div>
-    <label>{label}{utcHint?<> <span className="field-hint">UTC</span></>:null}<input name={name} type="text" inputMode="numeric" autoComplete="off" placeholder="HH:MM" maxLength={5} pattern="([01][0-9]|2[0-3]):[0-5][0-9]" title="24-hour UTC time, for example 09:30" value={shown} aria-invalid={Boolean(error)||undefined} aria-describedby={[error?errorId:"",describedBy||""].filter(Boolean).join(" ")||undefined} onChange={event=>{setChecked(false);change(typedUtcTime(event.target.value))}} onKeyDown={onKeyDown} onBlur={finish} onInvalid={()=>setChecked(true)}/>{children}</label>
+    <label>{utcHint?<span>{label} <span className="field-hint">UTC</span></span>:label}<input name={name} type="text" inputMode="numeric" autoComplete="off" placeholder="HH:MM" maxLength={5} pattern="([01][0-9]|2[0-3]):[0-5][0-9]" title="24-hour UTC time, for example 09:30" value={shown} aria-invalid={Boolean(error)||undefined} aria-describedby={[error?errorId:"",describedBy||""].filter(Boolean).join(" ")||undefined} onChange={event=>{setChecked(false);change(typedUtcTime(event.target.value))}} onKeyDown={onKeyDown} onBlur={finish} onInvalid={()=>setChecked(true)}/>{children}</label>
     {error?<small id={errorId} role="alert" className="field-note field-message-error">{error}</small>:null}
   </div>;
 }

@@ -171,7 +171,7 @@ table { width:100%;border-collapse:collapse;white-space:nowrap; } th,td { paddin
   .split-toolbar{gap:8px}.split-row input[type="range"]{min-height:44px}
   .flight-review-card{scroll-margin-top:16px}.review-confirm{min-height:48px;align-items:center}.review-confirm input{min-height:auto;width:22px;height:22px}
   .airport-candidate-list button{min-height:48px}
-  .field-actions{position:sticky;bottom:0;z-index:25;margin-left:-8px;margin-right:-8px;padding:12px 8px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(7,17,31,0),rgba(7,17,31,.96) 24%,rgba(7,17,31,.99));backdrop-filter:blur(10px)}
+  .field-actions{position:sticky;bottom:0;z-index:25;margin-left:-8px;margin-right:-8px;padding:12px 8px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(180deg,transparent,var(--surface) 24%);backdrop-filter:blur(10px)}
   .field-actions .primary-button,.field-actions .secondary-link{min-height:50px}
   .pwa-status{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:none}
 }
