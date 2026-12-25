@@ -71,7 +71,7 @@ async function materializeParticipation(participationId:number,userId:number){
  ),
  copied_tracks AS(
    INSERT INTO flight_tracks(user_id,flight_id,file_name,imported_at,point_count,distance_km,start_utc,end_utc,min_alt_m,max_alt_m,coordinates_json,overview_coordinates_json,overview_version)
-   SELECT ${userId},inserted.id,source_track.file_name,NOW(),source_track.point_count,source_track.distance_km,source_track.start_utc,source_track.end_utc,source_track.min_alt_m,source_track.max_alt_m,source_track.coordinates_json,source_track.overview_coordinates_json,source_track.overview_version
+   SELECT ${userId},inserted.id,${`Flight track ${text(row.date)} ${text(row.registration)}`}||CASE WHEN COUNT(*) OVER()>1 THEN ' ('||ROW_NUMBER() OVER(ORDER BY source_track.id)||')' ELSE '' END,NOW(),source_track.point_count,source_track.distance_km,source_track.start_utc,source_track.end_utc,source_track.min_alt_m,source_track.max_alt_m,source_track.coordinates_json,source_track.overview_coordinates_json,source_track.overview_version
    FROM inserted JOIN flight_tracks source_track ON source_track.flight_id=${Number(row.source_flight_id)} AND source_track.user_id=${Number(row.source_user_id)} RETURNING id
  ),
  chosen AS(
@@ -109,7 +109,18 @@ async function materializeParticipation(participationId:number,userId:number){
 }
 /** Where a pilot goes when no copy was created: back to the review while the request is open, otherwise to Connections. */
 async function backToRequest(participationId:number,userId:number):Promise<never>{
- redirect(await openSharedFlight(participationId,userId)?`/connections/shared/${participationId}?error=duplicate`:"/connections?unavailable=1");
+ const source=await openSharedFlight(participationId,userId);
+ if(source)redirect(`/connections/shared/${participationId}?error=${sharedFlightCopy(source)?"duplicate":"role"}`);
+ return requestUnavailable(userId,participationId);
+}
+/** The request is no longer open. A signature this pilot already gave for it stands, and the message says so. */
+async function requestUnavailable(userId:number,participationId:number,approvalId=0):Promise<never>{
+ const rows=await sql`SELECT EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=${userId} AND c.recipient_user_id=v.flight_user_id) OR (c.recipient_user_id=${userId} AND c.requester_user_id=v.flight_user_id))) connected
+  FROM flight_verifications v WHERE v.signer_user_id=${userId} AND v.status='signed' AND (
+   EXISTS(SELECT 1 FROM flight_participations p WHERE p.id=${participationId} AND p.participant_user_id=${userId} AND p.participant_role='INSTRUCTOR' AND p.source_flight_id=v.flight_id AND p.source_user_id=v.flight_user_id AND p.source_revision=v.record_revision AND p.source_hash=v.flight_hash)
+   OR EXISTS(SELECT 1 FROM instructor_flight_approvals a WHERE a.id=${approvalId} AND a.instructor_user_id=${userId} AND a.flight_id=v.flight_id AND a.student_user_id=v.flight_user_id AND a.record_revision=v.record_revision AND a.flight_hash=v.flight_hash)
+  ) LIMIT 1` as Array<{connected:boolean}>;
+ redirect(rows[0]?`/connections?signed=${rows[0].connected?"changed":"disconnected"}`:"/connections?unavailable=1");
 }
 
 async function insertPicParticipation(sourceFlightId:number,userId:number,participantId:number,basis:PicCommanderBasis){
@@ -207,7 +218,7 @@ export async function declineSharedFlight(participationId:number,form?:FormData)
 async function signInstructorParticipation(participationId:number,addToLogbook:boolean,form:FormData){
  const session=await requireUser();await ensureRuntimeSchema();
  const note=text(form.get("note")).slice(0,500),row=await openSharedFlight(participationId,session.userId);
- if(!row||text(row.participant_role).toUpperCase()!=="INSTRUCTOR")redirect("/connections?unavailable=1");
+ if(!row||text(row.participant_role).toUpperCase()!=="INSTRUCTOR")return requestUnavailable(session.userId,participationId);
  const[licences,qualifications]=await Promise.all([
   sql`SELECT licence_type,licence_number,authority,country,validity_mode,valid_until::text,recency_until::text FROM pilot_licences WHERE user_id=${session.userId} AND active=TRUE ORDER BY id`,
   sql`SELECT qualification_type,certificate_reference,validity_mode,valid_until::text,recency_until::text FROM pilot_qualifications WHERE user_id=${session.userId} AND active=TRUE ORDER BY id`,
@@ -233,7 +244,7 @@ async function signInstructorParticipation(participationId:number,addToLogbook:b
    AND EXISTS(SELECT 1 FROM flight_verifications v WHERE v.flight_id=a.flight_id AND v.flight_user_id=a.student_user_id AND v.signer_user_id=a.instructor_user_id AND v.record_revision=a.record_revision AND v.flight_hash=a.flight_hash AND v.server_signature=${signature} AND v.status='signed')`,
   markRequestRead(session.userId,participationId),
  ]);
- if(!(results[3] as unknown[]).length)redirect("/connections?unavailable=1");
+ if(!(results[3] as unknown[]).length)return requestUnavailable(session.userId,participationId);
  await notifyUser(payload.flightUserId,{kind:"signature_completed",title:"Flight approved and signed",body:`${signer} signed revision ${payload.recordRevision}.`,href:`/flights/${payload.flightId}`,dedupeKey:`participation-signed:${participationId}`});
  await refreshRecencySnapshot(payload.flightUserId);refresh(payload.flightId);
  if(!addToLogbook)redirect("/connections");
@@ -243,4 +254,4 @@ async function signInstructorParticipation(participationId:number,addToLogbook:b
 }
 export async function signOnlyInstructorParticipation(participationId:number,form:FormData){return signInstructorParticipation(participationId,false,form)}export async function signAndAddInstructorParticipation(participationId:number,form:FormData){return signInstructorParticipation(participationId,true,form)}
 export async function acceptSharedFlight(participationId:number){const{userId}=await requireUser();await ensureRuntimeSchema();const type=await sql`SELECT participant_role FROM flight_participations WHERE id=${participationId} AND participant_user_id=${userId} LIMIT 1` as Array<{participant_role:string}>;if(text(type[0]?.participant_role).toUpperCase()==="INSTRUCTOR")redirect(`/connections/shared/${participationId}?error=signature-required`);const flightId=await materializeParticipation(participationId,userId);await markRequestRead(userId,participationId);if(flightId){const source=await sql`SELECT source_user_id,source_flight_id,participant_role FROM flight_participations WHERE id=${participationId} LIMIT 1` as Array<Record<string,unknown>>;if(source[0])await notifyUser(Number(source[0].source_user_id),{kind:"flight_accepted",title:"Flight invitation accepted",body:`Role: ${text(source[0].participant_role)}`,href:`/flights/${source[0].source_flight_id}`,dedupeKey:`flight-accepted:${participationId}`})}if(!flightId)return backToRequest(participationId,userId);revalidatePath(`/flights/${flightId}`);redirect(`/flights/${flightId}`)}
-export async function addApprovedFlightToLogbook(approvalId:number){const{userId}=await requireUser();await ensureRuntimeSchema();if(!Number.isSafeInteger(approvalId)||approvalId<=0)return;let rows=await sql`SELECT id FROM flight_participations WHERE approval_id=${approvalId} AND participant_user_id=${userId} LIMIT 1` as Array<{id:number|string}>;if(!rows[0])rows=await sql`INSERT INTO flight_participations(source_flight_id,source_user_id,participant_user_id,participant_role,source_revision,source_hash,status,approval_id) SELECT a.flight_id,a.student_user_id,a.instructor_user_id,'INSTRUCTOR',a.record_revision,a.flight_hash,'accepted',a.id FROM instructor_flight_approvals a JOIN flights f ON f.id=a.flight_id WHERE a.id=${approvalId} AND a.instructor_user_id=${userId} AND a.status='approved' AND f.user_id=a.student_user_id AND f.certified_at IS NOT NULL AND COALESCE(f.record_revision,1)=a.record_revision AND f.certification_hash=a.flight_hash AND EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=a.student_user_id AND c.recipient_user_id=${userId}) OR (c.recipient_user_id=a.student_user_id AND c.requester_user_id=${userId})) FOR SHARE) ON CONFLICT(source_flight_id,source_revision,participant_user_id) DO UPDATE SET participant_role='INSTRUCTOR',source_hash=EXCLUDED.source_hash,status='accepted',approval_id=EXCLUDED.approval_id WHERE flight_participations.status IN ('pending','accepted') RETURNING id` as Array<{id:number|string}>;const participationId=Number(rows[0]?.id);if(!participationId)redirect("/connections?unavailable=1");const flightId=await materializeParticipation(participationId,userId);if(!flightId)return backToRequest(participationId,userId);revalidatePath(`/flights/${flightId}`);redirect(`/flights/${flightId}`)}
+export async function addApprovedFlightToLogbook(approvalId:number){const{userId}=await requireUser();await ensureRuntimeSchema();if(!Number.isSafeInteger(approvalId)||approvalId<=0)return;let rows=await sql`SELECT id FROM flight_participations WHERE approval_id=${approvalId} AND participant_user_id=${userId} LIMIT 1` as Array<{id:number|string}>;if(!rows[0])rows=await sql`INSERT INTO flight_participations(source_flight_id,source_user_id,participant_user_id,participant_role,source_revision,source_hash,status,approval_id) SELECT a.flight_id,a.student_user_id,a.instructor_user_id,'INSTRUCTOR',a.record_revision,a.flight_hash,'accepted',a.id FROM instructor_flight_approvals a JOIN flights f ON f.id=a.flight_id WHERE a.id=${approvalId} AND a.instructor_user_id=${userId} AND a.status='approved' AND f.user_id=a.student_user_id AND f.certified_at IS NOT NULL AND COALESCE(f.record_revision,1)=a.record_revision AND f.certification_hash=a.flight_hash AND EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=a.student_user_id AND c.recipient_user_id=${userId}) OR (c.recipient_user_id=a.student_user_id AND c.requester_user_id=${userId})) FOR SHARE) ON CONFLICT(source_flight_id,source_revision,participant_user_id) DO UPDATE SET participant_role='INSTRUCTOR',source_hash=EXCLUDED.source_hash,status='accepted',approval_id=EXCLUDED.approval_id WHERE flight_participations.status IN ('pending','accepted') RETURNING id` as Array<{id:number|string}>;const participationId=Number(rows[0]?.id);if(!participationId)return requestUnavailable(userId,0,approvalId);const flightId=await materializeParticipation(participationId,userId);if(!flightId)return backToRequest(participationId,userId);revalidatePath(`/flights/${flightId}`);redirect(`/flights/${flightId}`)}

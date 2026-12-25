@@ -1,4 +1,4 @@
-import { canInviteAsPic,crewRoleCredits,normalizeCrewRole,normalizePicCommanderBasis } from "./crew.ts";
+import { canInviteAsPic,coPilotPossible,crewRoleCredits,normalizeCrewRole,normalizePicCommanderBasis } from "./crew.ts";
 import { pilotInCommandName } from "./logbook-print.ts";
 import { pilotFlyingApplies } from "./pilot-flying.ts";
 import { isSelfPicRole } from "./role-crew.ts";
@@ -7,10 +7,11 @@ import { sharedFlightCreditMinutes } from "./shared-flight-credit.ts";
 const text=(value:unknown)=>String(value??"").trim();
 
 /**
- * What the invited pilot's own record says about roles, names and remarks. The review and the copy both
- * use it, so the pilot is shown exactly what will be created. `row` is the certified source flight with
- * participant_role, pic_commander_basis, source_name and participant_name.
- * Returns null when the invited role does not fit the source flight.
+ * What the invited pilot's own record says about roles, names, remarks, function time and movements. These
+ * can differ from the source flight, so the review and the copy both take them from here. All other flight
+ * data is copied as certified. `row` is the certified source flight with participant_role,
+ * pic_commander_basis, source_name and participant_name.
+ * Returns null when the invited role does not fit the source flight, so that no copy could be certified.
  */
 export function sharedFlightCopy(row:Record<string,unknown>){
   const participantRole=normalizeCrewRole(row.participant_role);if(!participantRole)return null;
@@ -19,6 +20,7 @@ export function sharedFlightCopy(row:Record<string,unknown>){
   const picCommanderBasis=pic?(normalizePicCommanderBasis(row.pic_commander_basis)??"CERTIFIED_SOURCE_COMMANDER"):null;
   if(picCommanderBasis==="RECIPIENT_ACCOUNT"&&!canInviteAsPic(sourceRole))return null;
   if(picCommanderBasis==="CERTIFIED_SOURCE_COMMANDER"&&(sourceRole!=="SAFETY PILOT"||!text(row.commander)))return null;
+  if(participantRole==="CO-PILOT"&&!coPilotPossible(row))return null;
   // In PIC, FI and examiner roles the invited pilot is the PIC, under the name of their own account.
   // In every other role it is the PIC recorded on the source flight; "SELF" there means the source pilot.
   const recorded=pilotInCommandName(row,sourceName),self=isSelfPicRole(role);

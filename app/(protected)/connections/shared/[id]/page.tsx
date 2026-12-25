@@ -24,10 +24,23 @@ function Workflow({status}:{status:"pending"|"accepted"|"added"|"certified"}){
   </div>;
 }
 
+/** The request is open, but the invited role has no certifiable record of this flight. */
+function RoleDoesNotFit({row,participationId}:{row:Record<string,unknown>;participationId:number}){
+  const role=text(row.participant_role),decline=declineSharedFlight.bind(null,participationId);
+  return <>
+    <header className="page-header"><div><p className="eyebrow">FLIGHT REQUEST</p><h1>{text(row.registration)} · {text(row.date)}</h1><p className="muted">{text(row.source_name)} · Invited as {role}</p></div><Link className="secondary-link" href="/connections">← Connections</Link></header>
+    <section className="panel instructor-decision-panel"><div><p className="eyebrow">CANNOT BE ADDED</p><h2>The {role} role does not fit this flight</h2><p className="form-error" role="alert">{role==="CO-PILOT"?"This flight is recorded as single-pilot, so it has no co-pilot entry.":"The recorded roles of this flight do not allow this entry."} Nothing was added to your logbook. Ask {text(row.source_name)} to invite you in another role.</p></div>
+      <div className="instructor-decision-actions">{Number(row.participant_flight_id)>0?<Link className="primary-button" href={`/flights/${text(row.participant_flight_id)}`}>Open my entry</Link>:null}{row.status==="pending"?<form action={decline}><button className="secondary-button">Decline</button></form>:null}</div>
+    </section>
+  </>;
+}
+
 export default async function SharedFlightReview({params,searchParams}:{params:Promise<{id:string}>;searchParams:Promise<{error?:string}>}){
   const {userId}=await requireUser(),participationId=Number((await params).id),query=await searchParams;if(!Number.isSafeInteger(participationId)||participationId<=0)notFound();
   await ensureRuntimeSchema();
-  const row=await openSharedFlight(participationId,userId),copy=row&&sharedFlightCopy(row);if(!row||!copy)notFound();
+  const row=await openSharedFlight(participationId,userId);if(!row)notFound();
+  const copy=sharedFlightCopy(row);
+  if(!copy)return <RoleDoesNotFit row={row} participationId={participationId}/>;
   const own=await findListedAircraft(userId,row.registration),{instructor,pic,role:logbookRole}=copy;
   const hasOwnEntry=Boolean(row.participant_flight_id),participantCertified=Boolean(row.participant_certified_at),verificationStatus=text(row.verification_status).toLowerCase(),signed=verificationStatus==="signed",revoked=verificationStatus==="revoked";
   const accept=acceptSharedFlight.bind(null,participationId),decline=declineSharedFlight.bind(null,participationId),signOnly=signOnlyInstructorParticipation.bind(null,participationId),signAdd=signAndAddInstructorParticipation.bind(null,participationId);
@@ -35,7 +48,8 @@ export default async function SharedFlightReview({params,searchParams}:{params:P
   const minutes=(start:unknown,end:unknown)=>flightMinutes(text(start),text(end));
   const preview={...row,...copy,registration:own?storedRegistration(own.registration):row.registration,instructor:"",verification_name:"",dual_minutes:0,block_minutes:minutes(row.off_block,row.on_block),air_minutes:minutes(row.takeoff,row.landing)};
   const workflowStatus:"pending"|"accepted"|"added"|"certified"=participantCertified?"certified":hasOwnEntry?"added":text(row.status)==="accepted"?"accepted":"pending";
-  const contents=`${row.has_track?"The copy includes the GPS track of this flight. ":""}Costs and rates of ${text(row.source_name)} are never included.`;
+  const professional=[["Operator",row.operator_name],["Flight number",row.flight_number],["Operation context",row.operation_context]].filter(([,value])=>text(value)).map(([label,value])=>`${label}: ${text(value)}`).join(" · ");
+  const contents=`${professional?`Also copied: ${professional}. `:""}${row.has_track?"The copy includes the GPS track of this flight. ":""}Costs and rates of ${text(row.source_name)} are never included.`;
   const revokeControl=signed?<details className="confirm-action"><summary className="secondary-link">Revoke verification…</summary><form action={revoke}><input type="hidden" name="verification_id" value={text(row.verification_id)}/><label>Reason<textarea name="reason" rows={2} minLength={5} maxLength={500} required placeholder="Why is this verification being revoked?"/></label><p className="muted">Revocation is preserved in the audit trail. It does not delete or rewrite the pilot&apos;s certified flight.</p><button className="danger-button">Revoke verification</button></form></details>:null;
   return <>
     <header className="page-header"><div><p className="eyebrow">FLIGHT REQUEST</p><h1>{text(row.registration)} · {text(row.date)}</h1><p className="muted">{text(row.source_name)} · {instructor?"Instructor verification":`Invited as ${copy.participantRole}`}</p></div><Link className="secondary-link" href="/connections">← Connections</Link></header>
