@@ -2,8 +2,9 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth/require-user";
 import { EASA_ROLES } from "@/lib/easa-logbook";
 import { parsePilotPreferences } from "@/lib/logbook-print";
-import { changePassword,deleteAccount,disconnectGoogle,logoutOtherDevices,revokeAllPublicShares,revokeDevice,saveAccountSettings } from "./actions";
+import { deleteAccount,disconnectGoogle,logoutOtherDevices,revokeAllPublicShares,revokeDevice,saveAccountSettings } from "./actions";
 import { saveAppearance } from "./appearance-actions";
+import { ChangePasswordForm } from "./change-password-form";
 import { APPEARANCE_OPTIONS,normalizeAppearance } from "@/lib/ui-preferences";
 import { InstallAppControl } from "@/components/install-app-control";
 import { SettingsWorkspaceNavigation,type SettingsWorkspaceView } from "@/components/settings-workspace-navigation";
@@ -70,7 +71,7 @@ export default async function ProfilePage({searchParams}:{searchParams:Promise<{
         <section className="panel u33-security-panel">
           <div className="security-grid">
             <section><p className="eyebrow">SIGN-IN METHOD</p><h3>Google account</h3><p className="muted">{googleLinked?"Connected. You can use Google to sign in.":"Connect Google after signing in once with your existing password."}</p>{googleLinked?<form action={disconnectGoogle}><PendingActionButton className="secondary-button" disabled={!hasPassword} pendingLabel="Disconnecting…">Disconnect Google</PendingActionButton>{!hasPassword?<small>Add a password before disconnecting your only sign-in method.</small>:null}</form>:<a className="google-button compact" href="/api/auth/google/start?intent=link"><span aria-hidden="true">G</span>Connect Google</a>}</section>
-            {hasPassword?<section><p className="eyebrow">PASSWORD</p><h3>Change password</h3><form action={changePassword} className="stack-form narrow-form"><label>Current password<input type="password" name="current_password" autoComplete="current-password" required/></label><label>New password<input type="password" name="new_password" minLength={12} maxLength={128} autoComplete="new-password" required/><small>At least 12 characters.</small></label><label>Confirm new password<input type="password" name="confirm_password" minLength={12} maxLength={128} autoComplete="new-password" required/></label><PendingActionButton className="primary-button" pendingLabel="Updating…">Change password</PendingActionButton></form></section>:null}
+            {hasPassword?<section><p className="eyebrow">PASSWORD</p><h3>Change password</h3><ChangePasswordForm/></section>:null}
           </div>
         </section>
 
