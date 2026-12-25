@@ -82,7 +82,9 @@ function certifiedFlight(role="PIC",values:Row={},owner=SHARER){
 const requestOf=(sourceId:number)=>Number(psql(`SELECT id FROM flight_participations WHERE source_flight_id=${sourceId} ORDER BY id DESC LIMIT 1`))||0;
 async function invite(sourceId:number,role:string,from=SHARER,to=FRIEND){
   actAs(from);
-  await shared.inviteCrewMember(sourceId,fields({participant_id:to,participant_role:role}));
+  const {redirectTo}=await run(shared.inviteCrewMember(sourceId,fields({participant_id:to,participant_role:role})));
+  // A refused invitation is shown on the flight page, and there is no request.
+  if(redirectTo){assert.equal(redirectTo,`/flights/${sourceId}?invite=blocked`);assert.equal(requestOf(sourceId),0)}
   return requestOf(sourceId);
 }
 const take=(request:number,role:string)=>run(role==="INSTRUCTOR"?shared.signAndAddInstructorParticipation(request,fields()):shared.acceptSharedFlight(request));
@@ -270,7 +272,7 @@ test("the GPS track of a shared flight is copied",{skip:!enabled},async()=>{
   const request=await invite(source,"OBSERVER");actAs(FRIEND);
   assert.match(await open("shared",request)??"",/GPS track/);
   const id=flightIdOf(await take(request,"OBSERVER"));
-  assert.equal(psql(`SELECT user_id||'/'||file_name FROM flight_tracks WHERE flight_id=${id}`),`${FRIEND}/Flight track ${String(flight(id).date)} OK-E2E`,"the file name of the source pilot is not copied");
+  assert.equal(psql(`SELECT user_id||'/'||file_name FROM flight_tracks WHERE flight_id=${id}`),`${FRIEND}/Flight track ${String(flight(id).date)} ${String(flight(id).registration)}`,"the file name of the source pilot is not copied");
 });
 
 test("every pair of roles gives a copy that names the actual PIC and can be certified",{skip:!enabled},async()=>{
