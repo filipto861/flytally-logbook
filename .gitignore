@@ -30,3 +30,8 @@ flytally-v*-scale-evidence.json
 Thumbs.db
 .vscode/
 .idea/
+
+# Claude Code agent worktrees, local settings and unpublished findings
+.claude/worktrees/
+.claude/settings.local.json
+.claude/chief/private.md
