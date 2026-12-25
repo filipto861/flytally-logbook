@@ -67,3 +67,16 @@ test("a response body reads the backup only as fast as the client takes it, and 
   await reader.cancel();
   assert.ok(closed);
 });
+
+test("a client that leaves while a piece is being read is not reported as a failure, a real failure is",async()=>{
+  const logged:unknown[]=[],log=(error:unknown)=>{logged.push(error)};
+  let deliver=()=>{};
+  const leaving=backupBody(async function*(){await new Promise<void>(resolve=>{deliver=resolve});yield "x"}(),log).getReader();
+  const pending=leaving.read(),left=leaving.cancel();
+  deliver();await Promise.all([pending,left]);
+  await new Promise(resolve=>setTimeout(resolve,5));
+  assert.deepEqual(logged,[]);
+  const failure=new Error("database gone"),failing=backupBody(async function*():AsyncGenerator<string>{throw failure}(),log).getReader();
+  await assert.rejects(failing.read(),failure);
+  assert.deepEqual(logged,[failure]);
+});

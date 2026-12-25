@@ -1,7 +1,7 @@
 "use client";
 
 import { useState,type MouseEvent,type ReactNode } from "react";
-import { readBackupDownload } from "@/lib/backup-download";
+import { BACKUP_DOWNLOAD_SIGNED_OUT,readBackupDownload } from "@/lib/backup-download";
 
 /** Saves a backup only after all of it has arrived. Without JavaScript it stays an ordinary download link. */
 export function BackupDownloadLink({href,className,children}:{href:string;className:string;children:ReactNode}){
@@ -19,5 +19,6 @@ export function BackupDownloadLink({href,className,children}:{href:string;classN
     }catch(cause){setError(cause instanceof TypeError?"FlyTally could not be reached. Check your connection and try again.":cause instanceof Error?cause.message:"The backup could not be downloaded.")}
     finally{setReceived(null)}
   };
-  return <><a className={className} href={href} onClick={download} aria-disabled={pending||undefined} aria-busy={pending||undefined} data-loading={pending?"true":undefined}>{pending?`Downloading…${received>=1024*1024?` ${(received/1024/1024).toFixed(0)} MB`:""}`:children}</a>{error?<p className="form-error" role="alert">{error}</p>:null}</>;
+  return <><a className={className} href={href} onClick={download} aria-disabled={pending||undefined} aria-busy={pending||undefined} data-loading={pending?"true":undefined}>{pending?`Downloading…${received>=1024*1024?` ${(received/1024/1024).toFixed(0)} MB`:""}`:children}</a>{error?<p className="form-error" role="alert">{error}</p>:null}
+    {error&&error!==BACKUP_DOWNLOAD_SIGNED_OUT?<div><a className="secondary-link" href={href} download>Download directly instead</a><p className="muted">Then check the file with “Check an existing FlyTally backup” before you rely on it.</p></div>:null}</>;
 }

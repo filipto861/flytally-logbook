@@ -79,14 +79,16 @@ export function createBackupTextVerifier(){
 /** A response body that asks for the next piece only when the client is ready for it. A failure breaks the response off. */
 export function backupBody(chunks:AsyncIterator<string|Uint8Array>,onError:(error:unknown)=>void):ReadableStream<Uint8Array<ArrayBuffer>>{
   const encoder=new TextEncoder();
+  let cancelled=false;
   return new ReadableStream<Uint8Array<ArrayBuffer>>({
     async pull(controller){
       try{
         const next=await chunks.next();
+        if(cancelled)return; // The client left while this piece was being read.
         if(next.done)controller.close();
         else controller.enqueue(typeof next.value==="string"?encoder.encode(next.value):new Uint8Array(next.value));
       }catch(error){onError(error);throw error}
     },
-    async cancel(){await chunks.return?.()},
+    async cancel(){cancelled=true;await chunks.return?.()},
   },{highWaterMark:0});
 }
