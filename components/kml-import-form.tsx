@@ -3,6 +3,7 @@ import { EntryReviewSummary, type EntryReviewItem } from "@/components/entry-rev
 
 import { useActionState,useEffect,useMemo,useRef,useState } from "react";
 import dynamic from "next/dynamic";
+import { FlightOverlapCheck } from "@/components/flight-overlap-check";
 import Link from "next/link";
 import type { AircraftOption } from "@/lib/data/aircraft";
 import type { AirportCandidate,AirportDetectionResult,AirportDetectionRequest,FlightActionState } from "@/app/(protected)/flights/actions";
@@ -405,6 +406,7 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
             <label>On-block <span className="field-hint">UTC</span><input name={`part_${index}_onBlock`} type="time" value={review.onBlock} onChange={event=>updateReview(index,{onBlock:event.target.value})}/></label>
             <label className="wide">Notes<textarea name={`part_${index}_note`} rows={2} maxLength={parts.length>1?FLIGHT_NOTE_MAX-SPLIT_NOTE_SUFFIX:FLIGHT_NOTE_MAX} value={review.note} onChange={event=>updateReview(index,{note:event.target.value})}/></label>
           </div>
+          <FlightOverlapCheck registration={registration} date={review.date} offBlock={review.offBlock} takeoff={review.takeoff} landing={review.landing} onBlock={review.onBlock}/>
           {!sourceReady?<small className="field-message-error">Complete the explicit logbook evidence above before saving this flight.</small>:null}
         </article>;
       })}</div>

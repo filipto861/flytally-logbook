@@ -5,6 +5,8 @@ import { getAircraftOptions } from "@/lib/data/aircraft";
 import { getFlightDetailFast as getFlight,getFlightNavigationFast as getFlightNavigation } from "@/lib/data/flights-fast";
 import Link from "next/link";
 import { deleteFlight,setFlightLock,updateFlight,attachKmlTrack,applyGpsTimes,deleteTrack,redetectFlightAirports,saveFlightExpenses } from "../actions";
+import { getFlightOverlaps } from "@/lib/data/flight-overlaps";
+import { FlightOverlapWarning } from "@/components/flight-overlap-warning";
 import { getFlightTrackSummaries } from "@/lib/data/flight-track-review";
 import { LazyFlightTrackReview } from "@/components/lazy-flight-track-review";
 import { TrackManager } from "@/components/track-manager";
@@ -42,8 +44,9 @@ export default async function FlightDetailPage({params,searchParams}:{params:Pro
   const {userId}=await requireUser();const id=Number((await params).id),context=await searchParams,query=contextQuery(context),suffix=query?`?${query}`:"";
   if(!Number.isSafeInteger(id)||id<=0)notFound();
   await ensureDatabaseOptimizations();
-  const [flight,aircraft,trackSummaries,navigation,instructors,approvalRows,crewOptions,connectedPic,safetyRows,participantOwnRows,verificationRows,expenseRows]=await Promise.all([
-    getFlight(userId,id),
+  const flightPromise=getFlight(userId,id);
+  const [flight,aircraft,trackSummaries,navigation,instructors,approvalRows,crewOptions,connectedPic,safetyRows,participantOwnRows,verificationRows,expenseRows,overlaps]=await Promise.all([
+    flightPromise,
     getAircraftOptions(userId),
     measureServerTask("flight-gps-summaries",()=>getFlightTrackSummaries(userId,id),400),
     getFlightNavigation(userId,id,context),
@@ -60,6 +63,7 @@ export default async function FlightDetailPage({params,searchParams}:{params:Pro
     ) LIMIT 1` as Promise<Array<Record<string,unknown>>>,
     sql`SELECT v.id,v.signer_user_id,v.signed_at,v.credential_snapshot,u.display_name signer_name FROM flight_verifications v JOIN flights f ON f.id=v.flight_id AND f.user_id=v.flight_user_id LEFT JOIN users u ON u.id=v.signer_user_id WHERE v.flight_id=${id} AND v.flight_user_id=${userId} AND v.record_revision=COALESCE(f.record_revision,1) AND v.flight_hash=f.certification_hash AND v.status='signed' AND v.verification_role=CASE WHEN UPPER(COALESCE(f.role,''))='DUAL' THEN 'INSTRUCTOR' ELSE 'SUPERVISING PIC' END ORDER BY v.id DESC LIMIT 1` as Promise<Array<Record<string,unknown>>>,
     sql`SELECT e.id,e.category,e.label,e.amount_minor,e.currency,to_jsonb(e)->>'amount_encoding' amount_encoding,(to_jsonb(e)->>'amount_minor_units')::smallint amount_minor_units,e.created_at::text created_at FROM flight_expenses e WHERE e.user_id=${userId} AND e.flight_id=${id} ORDER BY e.id` as unknown as Promise<FlightExpenseRecord[]>,
+    flightPromise.then(row=>row?getFlightOverlaps(userId,{id,date:row.date,registration:row.registration,offBlock:row.off_block,takeoff:row.takeoff,landing:row.landing,onBlock:row.on_block}):[]),
   ]);
   if(!flight)notFound();
   const raw:Record<string,unknown>={...flight,connected_pic_user_id:connectedPic?.connectedUserId},pilotName=String(raw.pilot_name??"");
@@ -112,6 +116,7 @@ export default async function FlightDetailPage({params,searchParams}:{params:Pro
     <header className="page-header flight-detail-header"><div className="flight-f3-identity"><p className="eyebrow">FLIGHT {navigation.position}/{navigation.total}</p><div className="flight-f3-heading"><h1>{flight.departure||"—"} → {flight.arrival||"—"}</h1>{badge}</div><p className="flight-f3-meta"><strong>{flight.registration||"—"}</strong><span>{displayDate}</span><span>{String(raw.aircraft_type??"").trim()||"Aircraft type not recorded"}</span><span>{flight.role||"Role not recorded"}</span><span>{flight.evidence||"Evidence not recorded"}</span></p></div><div className="detail-navigation flight-detail-navigation"><Link className="secondary-button flight-detail-back" href={`/flights${suffix}`}>← Back to flights</Link><nav className="flight-detail-step-group" aria-label="Flight navigation">{navigation.previousId?<Link className="secondary-button flight-detail-step" href={`/flights/${navigation.previousId}${suffix}`}>← Previous flight</Link>:<button type="button" className="secondary-button flight-detail-step" disabled>← Previous flight</button>}{navigation.nextId?<Link className="secondary-button flight-detail-step" href={`/flights/${navigation.nextId}${suffix}`}>Next flight →</Link>:<button type="button" className="secondary-button flight-detail-step" disabled>Next flight →</button>}</nav>{hasMoreActions?<details className="flight-detail-more"><summary className="secondary-button">More</summary><div className="flight-detail-more-menu">{hasCertifiedHistory?<Link className="secondary-link" href={`/flights/${id}/audit`}>Audit history</Link>:null}{certified?<VoidCertifiedFlightButton action={voidCertified}/>:canDelete?<DeleteFlightButton action={remove}/>:null}</div></details>:null}</div></header>
     {participantOwned&&!certified?<p className="muted" role="status">This draft was added from another pilot’s flight. Its linked participation and provenance evidence must be preserved; removal through ordinary Trash is unavailable.</p>:null}
     {context.trash==="blocked"?<p className="form-error" role="alert">This flight was not moved to Trash. It may be locked, certified, revised or linked to another pilot, approval, verification or shared evidence. Resolve the relevant record through its dedicated workflow; no flight data was removed.</p>:context.trash==="error"?<p className="form-error" role="alert">The flight could not be moved to Trash. No deletion was confirmed. Please try again or contact support.</p>:null}
+    <FlightOverlapWarning flights={overlaps} saved/>
     <FlightDetailWorkspace overview={overview} gps={gps} logbook={logbook} gpsCount={trackSummaries.length} initialTab={context.tab==="logbook"?"logbook":context.tab==="gps"?"gps":"overview"} workflow={workflow} completion={completion} completionMessage={completionMessage}/>
   </>;
 }
