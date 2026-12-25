@@ -161,7 +161,7 @@ test("a matching track changes the flight only when the pilot asks for it",{skip
 
 test("a flight without an entered landing count can be drafted but not certified",{skip:!enabled},async()=>{
   const total=count("flights");
-  assert.match((await run(flights.createFlight({},manualForm({intent:"certify"})))).error??"",/landing count/);
+  assert.match((await run(flights.createFlight({},manualForm({intent:"certify"})))).error??"",/Enter the landings/);
   assert.equal(count("flights"),total,"nothing is written");
 
   const id=savedId(await run(flights.createFlight({},manualForm())));
@@ -170,7 +170,7 @@ test("a flight without an entered landing count can be drafted but not certified
   psql(`UPDATE flights SET movement_evidence_recorded=true WHERE id=${id}`);
   await certifyFlight(id,confirm);
   assert.equal(row(id).certified_at,null,"a stored zero is not an entered zero");
-  assert.match((await run(flights.updateFlight(id,{},manualForm({intent:"certify"})))).error??"",/landing count/);
+  assert.match((await run(flights.updateFlight(id,{},manualForm({intent:"certify"})))).error??"",/Enter the landings/);
 
   assert.match((await run(flights.updateFlight(id,{},manualForm({intent:"certify",landingsDay:"0",landingsNight:"0"})))).redirectTo??"",/certified=1/);
   assert.equal(row(id).starts,0,"an entered zero is certified as zero");
@@ -186,15 +186,18 @@ test("a sailplane flight needs an entered launch count",{skip:!enabled},async()=
   assert.ok(row(id).certified_at,JSON.stringify(saved));
 });
 
-test("every landing count that is shown must be filled in to certify, on create and edit",{skip:!enabled},async()=>{
-  const total=count("flights"),counts=(landingsDay:string,landingsNight:string)=>manualForm({date:"2026-10-13",intent:"certify",landingsDay,landingsNight});
-  for(const [day,night] of [["","0"],["0",""],["1",""]])assert.match((await run(flights.createFlight({},counts(day,night)))).error??"",/every landing count/,`${day}/${night}`);
+test("a zero landing total needs an explicit 0 in every field, a blank beside a landing is 0",{skip:!enabled},async()=>{
+  const total=count("flights"),counts=(landingsDay:string,landingsNight:string,date="2026-10-13")=>manualForm({date,intent:"certify",landingsDay,landingsNight});
+  for(const [day,night] of [["","0"],["0",""],["",""]])assert.match((await run(flights.createFlight({},counts(day,night)))).error??"",/Enter the landings/,`${day}/${night}`);
   assert.equal(count("flights"),total);
-  const zero=savedId(await run(flights.createFlight({},counts("0","0"))));
-  assert.deepEqual([row(zero).landings_day,row(zero).certified_at!==null],[0,true]);
+  for(const [day,night,date,stored] of [["0","0","2026-10-13",[0,0]],["1","","2026-10-08",[1,0]],["","2","2026-10-07",[0,2]]] as Array<[string,string,string,number[]]>){
+    const id=savedId(await run(flights.createFlight({},counts(day,night,date))));
+    assert.deepEqual([row(id).landings_day,row(id).landings_night],stored);
+    assert.ok(row(id).certified_at,`${day}/${night}`);
+  }
 
-  const stored=draft({date:"2026-10-12",movement_evidence_recorded:"true"}),cleared=(day:string,night="0")=>manualForm({date:"2026-10-12",intent:"certify",landingsDay:day,landingsNight:night});
-  assert.match((await run(flights.updateFlight(stored,{},cleared("")))).error??"",/every landing count/);
+  const stored=draft({date:"2026-10-12",movement_evidence_recorded:"true"});
+  assert.match((await run(flights.updateFlight(stored,{},counts("","0","2026-10-12")))).error??"",/Enter the landings/);
   assert.deepEqual([row(stored).landings_day,row(stored).certified_at],[1,null],"the stored flight is unchanged");
 });
 
@@ -203,16 +206,19 @@ test("a cleared sailplane landing field is not certified as zero",{skip:!enabled
   const glider=(landingsDay:string,patch:Record<string,string>={})=>{const form=manualForm({date:"2026-10-11",registration:"OK-GLD2",aircraftType:"L-13",aircraftClass:"GLIDER",regulatoryCategory:"SAILPLANE",launchMethod:"WINCH",launches:"1",landingsDay,...patch});if(!("landingsNight" in patch))form.delete("landingsNight");return form};
   const id=savedId(await run(flights.createFlight({},glider("1"))));
   // The second form is what an open page of the previous version still sends.
-  for(const form of [glider("",{intent:"certify"}),glider("",{intent:"certify",landingsNight:"0"})])assert.match((await run(flights.updateFlight(id,{},form))).error??"",/every landing count/);
+  for(const form of [glider("",{intent:"certify"}),glider("",{intent:"certify",landingsNight:"0"})])assert.match((await run(flights.updateFlight(id,{},form))).error??"",/Enter the landings/);
   assert.deepEqual([row(id).landings_day,row(id).certified_at],[1,null]);
   assert.match((await run(flights.updateFlight(id,{},glider("0",{intent:"certify"})))).redirectTo??"",/certified=1/);
   assert.deepEqual([row(id).landings_day,row(id).starts],[0,1]);
 });
 
-test("blank PF counts are never certified as zero",{skip:!enabled},async()=>{
+test("a PF total of zero is certified only when every field says 0",{skip:!enabled},async()=>{
   const counts={takeoffsDay:"1",takeoffsNight:"0",approachesDay:"1",approachesNight:"0"},form=(patch:Record<string,string>)=>manualForm({date:"2026-10-10",landingsDay:"1",landingsNight:"0",movementEvidenceRecorded:"yes",...counts,...patch}),total=count("flights");
-  for(const name of Object.keys(counts))assert.match((await run(flights.createFlight({},form({intent:"certify",[name]:""})))).error??"",/every take-off and approach count/,name);
+  for(const pair of ["takeoffs","approaches"])for(const [day,night] of [["","0"],["0",""],["",""]])assert.match((await run(flights.createFlight({},form({intent:"certify",[`${pair}Day`]:day,[`${pair}Night`]:night})))).error??"",/Enter the take-offs and approaches/,`${pair} ${day}/${night}`);
   assert.equal(count("flights"),total);
+  const beside=savedId(await run(flights.createFlight({},form({date:"2026-10-06",intent:"certify",landingsNight:"",takeoffsNight:"",approachesDay:"",approachesNight:"1"}))));
+  assert.deepEqual([row(beside).takeoffs_day,row(beside).takeoffs_night,row(beside).approaches_day,row(beside).approaches_night],[1,0,0,1]);
+  assert.ok(row(beside).certified_at);
   // A draft may leave them blank. The stored zeros are then not certified without the form.
   const id=savedId(await run(flights.createFlight({},form({takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:""})))),confirm=new FormData();confirm.set("confirm","certify");
   await certifyFlight(id,confirm);

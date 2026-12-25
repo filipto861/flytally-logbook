@@ -139,14 +139,11 @@ test("F5.3 common Manual PIC keeps an explicit minimal control and helper allowl
   await open.first().click();
   await expect(form.locator('input[name="landingsDay"]')).toBeFocused();
   await form.locator('input[name="landingsDay"]').fill("1");
-  await open.first().click();
-  await expect(form.locator('input[name="landingsNight"]')).toBeFocused();
-  await form.locator('input[name="landingsNight"]').fill("0");
   await expect(open).toHaveText(["Pilot flying (Yes / No)"]);
   await answerPilotFlying(form,"yes");
   const essentials=form.locator(".entry-section-primary");
   const persistentHelpers=(await essentials.locator("small:visible:not([data-intelligent-review])").allTextContents()).map(value=>value.trim()).filter(Boolean);
-  expect(persistentHelpers).toEqual(["Manage aircraft","Aircraft default","UTC","Fill in both. Enter 0 for none. Required to certify.","The recorded take-offs, approaches and landings are stored as your own PF movements."]);
+  expect(persistentHelpers).toEqual(["Manage aircraft","Aircraft default","UTC","Required to certify. If there were no landings, enter 0 in both.","The recorded take-offs, approaches and landings are stored as your own PF movements."]);
   const intelligentHelpers=essentials.locator("small[data-intelligent-review]");
   await expect(intelligentHelpers).toHaveCount(1);
   await expect(intelligentHelpers).toContainText(/Continue from [A-Z0-9]{3,8}\?/);

@@ -4,35 +4,36 @@ import { commanderForRole } from "./role-crew.ts";
 
 /**
  * Landing, launch, take-off and approach counts have no default. The columns are NOT NULL, so a draft
- * stores a blank as 0 and a stored 0 can mean "none" or "not entered". Certification needs every count
- * the form shows to be filled in, also when the count is 0.
+ * stores a blank as 0 and a stored 0 can mean "none" or "not entered". Day and night of one count form a
+ * group: beside a positive number a blank is 0, but a total of 0 is certified only if every field says 0.
  */
 export type EntryCount=number|"";
-export const LANDINGS_REQUIRED="Fill in every landing count before certifying this flight. Enter 0 for none.";
+export const LANDINGS_REQUIRED="Enter the landings before certifying this flight. If there were none, enter 0 in every landing field.";
 export const LANDINGS_REQUIRED_STORED="No landings are recorded. Enter the number in Logbook data (0 if there were none), then use Save & certify.";
-export const MOVEMENTS_REQUIRED="Fill in every take-off and approach count before certifying this flight. Enter 0 for none.";
+export const MOVEMENTS_REQUIRED="Enter the take-offs and approaches before certifying this flight. If there were none, enter 0 for both day and night.";
 export const MOVEMENTS_REQUIRED_STORED="Take-offs or approaches are recorded as 0. Enter the counts in Logbook data (0 if there were none), then use Save & certify.";
 
 type AircraftContext={evidence?:unknown;regulatoryCategory?:unknown;aircraftClass?:unknown};
-const PF_COUNTS=["takeoffsDay","takeoffsNight","approachesDay","approachesNight"],TAKEOFF_COUNTS=["takeoffsDay","takeoffsNight"];
+const TAKEOFFS=["takeoffsDay","takeoffsNight"],APPROACHES=["approachesDay","approachesNight"];
 const blank=(value:unknown)=>String(value??"").trim()==="";
 
-/** The take-off and approach counts the pilot states for this aircraft. */
-function movementFields(context:AircraftContext,pilotFlying:PilotFlyingAnswer){
+/** The day / night groups of take-offs and approaches the pilot states for this aircraft. */
+function movementGroups(context:AircraftContext,pilotFlying:PilotFlyingAnswer):string[][]{
   const mode=aircraftCategoryCapabilities(context).movementEvidenceMode;
-  return mode==="FCL060_PF"?pilotFlying==="yes"?PF_COUNTS:[]:mode==="SFCL_TMG"||mode==="BFCL_TAKEOFF_LANDING"?TAKEOFF_COUNTS:[];
+  return mode==="FCL060_PF"?pilotFlying==="yes"?[TAKEOFFS,APPROACHES]:[]:mode==="SFCL_TMG"||mode==="BFCL_TAKEOFF_LANDING"?[TAKEOFFS]:[];
 }
 
 /**
- * Names of the counts that are still blank. Used by the form and again on the server. `value` returns
- * null for a field that was not submitted. A sailplane has one landing field; its night field exists
- * only for an old record that already has night landings.
+ * Names of the counts that are still missing. Used by the form and again on the server. `value` returns
+ * null for a field that was not submitted. A sailplane has one landing field, which always needs an
+ * answer; its night field exists only for an old record that already has night landings.
  */
-export function blankEntryCounts(context:AircraftContext,pilotFlying:PilotFlyingAnswer,value:(name:string)=>unknown){
-  const oneLandingField=aircraftCategoryCapabilities(context).movementEvidenceMode==="SFCL_LAUNCH"&&value("landingsNight")===null;
+export function missingEntryCounts(context:AircraftContext,pilotFlying:PilotFlyingAnswer,value:(name:string)=>unknown){
+  const missing=(group:string[])=>group.some(name=>Number(value(name))>0)?[]:group.filter(name=>blank(value(name)));
+  const sailplane=aircraftCategoryCapabilities(context).movementEvidenceMode==="SFCL_LAUNCH",dayOnly=sailplane&&(blank(value("landingsDay"))||value("landingsNight")===null);
   return{
-    landings:(oneLandingField?["landingsDay"]:["landingsDay","landingsNight"]).filter(name=>blank(value(name))),
-    movements:movementFields(context,pilotFlying).filter(name=>blank(value(name))),
+    landings:missing(dayOnly?["landingsDay"]:["landingsDay","landingsNight"]),
+    movements:movementGroups(context,pilotFlying).flatMap(missing),
   };
 }
 
@@ -41,8 +42,8 @@ export function landingsUnconfirmed(row:Record<string,unknown>,confirmed:boolean
   return!confirmed&&(Number(row.landings_day)||0)+(Number(row.landings_night)||0)===0;
 }
 export function movementsUnconfirmed(row:Record<string,unknown>,confirmed:boolean){
-  const total=(name:string)=>(Number(row[`${name}_day`])||0)+(Number(row[`${name}_night`])||0),fields=movementFields({evidence:row.evidence,regulatoryCategory:row.regulatory_category,aircraftClass:row.aircraft_class},["true","1","t","yes"].includes(String(row.movement_evidence_recorded??"").toLowerCase())?"yes":"");
-  return!confirmed&&(fields.includes("takeoffsDay")&&total("takeoffs")===0||fields.includes("approachesDay")&&total("approaches")===0);
+  const total=(name:string)=>(Number(row[`${name}_day`])||0)+(Number(row[`${name}_night`])||0),groups=movementGroups({evidence:row.evidence,regulatoryCategory:row.regulatory_category,aircraftClass:row.aircraft_class},["true","1","t","yes"].includes(String(row.movement_evidence_recorded??"").toLowerCase())?"yes":"");
+  return!confirmed&&(groups.includes(TAKEOFFS)&&total("takeoffs")===0||groups.includes(APPROACHES)&&total("approaches")===0);
 }
 
 /** A new flight, or another aircraft, starts without a launch count. */

@@ -117,8 +117,10 @@ test("Certification asks for blank PF counts of a manual flight",async({page})=>
   await loginBrowserPilot(page,"/flights/new");
   const form=page.locator("#new-flight-manual-form"),certify=form.getByRole("button",{name:"Save & certify flight"}),field=name=>form.locator(`input[name="${name}"]`);
   await form.locator('select[name="registration"]').selectOption("OK-E2E");
+  await field("landingsDay").fill("0");
+  await expect(form.getByLabel("Missing required fields").getByRole("button",{name:"Landings"})).toBeVisible();
   await field("landingsDay").fill("1");
-  await field("landingsNight").fill("0");
+  await expect(form.getByLabel("Missing required fields").getByRole("button",{name:"Landings"})).toHaveCount(0);
   await answerPilotFlying(form,"yes");
   await expect(certify).toBeEnabled();
   await ensureDetailsOpen(form.locator("details.movement-adjust"));

@@ -26,7 +26,7 @@ import { ensureV162Schema } from "@/lib/v162-schema";
 import { ensureV164Schema } from "@/lib/v164-schema";
 import { ensureV166Schema } from "@/lib/v166-schema";
 import { PILOT_FLYING_REQUIRED,pilotFlyingAnswer,pilotFlyingCountError,pilotFlyingUnconfirmed,type PilotFlyingAnswer } from "@/lib/pilot-flying";
-import { blankEntryCounts,LANDINGS_REQUIRED,MOVEMENTS_REQUIRED } from "@/lib/entry-counts";
+import { missingEntryCounts,LANDINGS_REQUIRED,MOVEMENTS_REQUIRED } from "@/lib/entry-counts";
 import { gpsImportSourceRequirements,resolveGpsImportCommonRoleCrew,resolveGpsImportOperationEngine,resolveGpsImportPartRoleCrew,validateGpsImportPartEnvelopeKeys } from "@/lib/gps-import-integrity";
 import { aircraftContextRepairable,authorizeProfileFlightContext,authorizeUnchangedSnapshotFlightContext,classifySnapshotAircraftContextChange,resolveFlightAircraftContextAuthority,type FlightAircraftAuthorityProfileInput,type FlightAircraftContextSnapshot,type FlightAircraftContextSnapshotInput } from "@/lib/flight-aircraft-context-authority";
 import { resolveSafetyPilotPic,resolveSafetyPilotPicForSave } from "@/lib/flight-connected-crew";
@@ -44,8 +44,8 @@ function pilotFlyingUnanswered(form:FormData,flight:FlightInput){
 /** Refused before anything is written, like an unanswered pilot-flying question. A draft keeps a blank count as 0. */
 function blankCountError(form:FormData,flight:FlightInput){
   if(String(form.get("intent")||"")!=="certify")return"";
-  const blank=blankEntryCounts(flight,flight.pilotFlying,name=>form.get(name));
-  return blank.landings.length?LANDINGS_REQUIRED:blank.movements.length?MOVEMENTS_REQUIRED:"";
+  const missing=missingEntryCounts(flight,flight.pilotFlying,name=>form.get(name));
+  return missing.landings.length?LANDINGS_REQUIRED:missing.movements.length?MOVEMENTS_REQUIRED:"";
 }
 
 type AircraftAuthorityRow=FlightAircraftAuthorityProfileInput&{
