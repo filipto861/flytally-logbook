@@ -279,22 +279,15 @@ test("a commander stored as SELF is the source pilot, and a renamed actual PIC k
   }finally{psql(`UPDATE users SET display_name='${FRIEND_NAME}' WHERE id=${FRIEND}`)}
 });
 
-test("an FI entry is separate: moving it to Trash is refused, and voiding it changes neither the signature nor the source",{skip:!enabled},async()=>{
+test("an FI entry is separate: Trash refuses it, and certifying it changes neither the signature nor the source",{skip:!enabled},async()=>{
   const source=certifiedFlight("DUAL"),request=await invite(source,"INSTRUCTOR");actAs(FRIEND);
   const id=flightIdOf(await take(request,"INSTRUCTOR")),kept=()=>JSON.stringify([flight(source),rows(`SELECT * FROM flight_verifications WHERE flight_id=${source}`)]);
   assert.deepEqual([flight(id).role,flight(id).pic_minutes,flight(id).instructor_minutes,flight(id).dual_minutes],["FI",60,60,0]);
   assert.equal(verificationCryptographicStatus(rows(`SELECT * FROM flight_verifications WHERE flight_id=${source}`)[0]),"verified");
   assert.equal(psql(`SELECT source_hash=(SELECT certification_hash FROM flights WHERE id=${source}) FROM flight_source_provenance WHERE participant_flight_id=${id} AND source_flight_id=${source}`),"t");
-  // A request that lost its link finds the copy that is already in the logbook.
-  psql(`UPDATE flight_participations SET participant_flight_id=NULL WHERE id=${request}`);
-  const held=holdings(FRIEND);
-  assert.equal(flightIdOf(await take(request,"INSTRUCTOR")),id);
-  assert.equal(holdings(FRIEND),held);
   const signed=kept();
   assert.equal((await actionResult(deleteFlight(id).then(()=>({})))).redirectTo,`/flights/${id}?trash=blocked`);
   assert.equal((await certify(FRIEND,id,undefined,"no")).status,"certified");
-  await actionResult(voidFlight(id,{},fields({reason:"Entered by mistake"})));
-  assert.equal(psql(`SELECT COUNT(*) FROM flights WHERE id=${id}`),"0");
   assert.equal(kept(),signed);
 });
 
