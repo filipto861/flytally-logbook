@@ -1,9 +1,11 @@
 import {spawnSync} from "node:child_process";
 import {readFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
 
 // Explicit schema-first rehearsal, exclusively for the throwaway Currency browser DB.
 // The normal Next runtime must never create production v21 schema implicitly.
 // Runs after tooling/bootstrap-browser-smoke-db.mjs, where the runtime itself applied v1..v20.
+// Then it applies v22 with the same reviewed scripts that production gets.
 const env=process.env;
 const databaseUrl=String(env.DATABASE_URL??"").trim();
 let url;
@@ -22,7 +24,7 @@ const plan=readFileSync(new URL("../lib/migration-plan.ts",import.meta.url),"utf
 const runtime=readFileSync(new URL("../lib/db-optimization.ts",import.meta.url),"utf8");
 const names=[...plan.matchAll(/\{version:(\d+),name:"([^"]+)"\}/g)]
   .map(m=>({version:Number(m[1]),name:m[2]}));
-if(names.length!==21||names.some((item,index)=>item.version!==index+1)){
+if(names.length!==22||names.some((item,index)=>item.version!==index+1)){
   throw new Error("Currency fixture migration plan changed; do not infer migration history.");
 }
 if(!runtime.includes(`21:"${names[20].name}"`)){
@@ -85,3 +87,11 @@ const evidence=psql(`SELECT
     'flights_exact_currency_tuple_v21_check','expenses_amount_encoding_v21_check'))`);
 if(evidence!=="1|12|4")throw new Error("Disposable v21 physical schema postcheck failed.");
 console.log("Disposable Currency schema-first v21: registry 21, columns 12, CHECKs 4 PASS.");
+for(const step of ["preflight","migrate","postflight"]){
+  const file=fileURLToPath(new URL(`../sql/migrations/v22-${step}.sql`,import.meta.url));
+  const result=spawnSync("psql",["-d",databaseUrl,"-X","-w","-v","ON_ERROR_STOP=1","-v","expected_database=flytally_currency_test","-f",file],
+    {encoding:"utf8",env:{...env,PGCONNECT_TIMEOUT:"5"}});
+  if(result.error)throw result.error;
+  if(result.status!==0)throw new Error(`Disposable v22 ${step} failed: ${String(result.stderr||result.stdout).trim()}`);
+}
+console.log("Disposable flight purpose schema-first v22: preflight, migrate, postflight PASS.");

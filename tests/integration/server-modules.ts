@@ -5,7 +5,7 @@
 // The full production-like schema comes from the same scripts the browser suite uses:
 // tooling/bootstrap-browser-smoke-db.mjs (the real v1..v20 migrations and feature gates on a
 // reconstructed pre-v1 base, plus fixture users) and tooling/apply-currency-v21-disposable.mjs
-// (v21, schema-first).
+// (v21 and v22, schema-first).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -39,7 +39,7 @@ export async function actionResult<T extends object>(run:Promise<T>):Promise<T&{
 /** Installs the shared module loading with the replacements above; importServerModule() does this by itself. */
 export function useServerModules(){installServerModules(REQUEST_MODULES)}
 
-/** Rebuilds the runner's disposable database as the full production-like schema (v21). */
+/** Rebuilds the runner's disposable database as the full production-like schema (v22). */
 export function bootstrapProductionSchema(){
   const env={...process.env,FLYTALLY_AUTH_BROWSER:"1",FLYTALLY_LOCAL_POSTGRES:"1",FLYTALLY_CURRENCY_V21_BROWSER:"1"};
   for(const script of ["bootstrap-browser-smoke-db.mjs","apply-currency-v21-disposable.mjs"]){
