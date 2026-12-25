@@ -21,7 +21,7 @@ Product domains: **flight records** (Add/Edit, list, detail), **credentials & co
 
 - Neon is the transactional source of truth. `lib/db.ts` creates the client lazily, so builds don't need a database.
 - **Every query is scoped by the authenticated `user_id`.** Cross-user workflows use explicit records (`flight_participations`, `flight_verifications`, connections). Ownership filters are never weakened for convenience.
-- Schema registry: table `flytally_schema_migrations`, versions and names in `lib/migration-plan.ts` (current **v21**). `lib/db-optimization.ts` contains all migration statements and applies pending ones at startup, **except v21**, which must already exist in production (schema-first, see `sql/migrations/`).
+- Schema registry: table `flytally_schema_migrations`, versions and names in `lib/migration-plan.ts` (current **v22**). `lib/db-optimization.ts` contains all migration statements and applies pending ones at startup, **except v21 and v22**, which must already exist in production (schema-first, see `sql/migrations/`). v22 has no runtime statements: `sql/migrations/v22-migrate.sql` is its only source, also for test databases.
 - `lib/runtime-schema.ts` also runs idempotent feature schema gates (`lib/v*-schema.ts`, `lib/push-schema.ts`). Gates must be idempotent, safe to retry and compatible with historical rows.
 
 ## Certified and protected evidence

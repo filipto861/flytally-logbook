@@ -7,6 +7,8 @@ declare global{
   var __flytallyV148Schema:Promise<void>|undefined;
 }
 
+// History: v22 (sql/migrations/v22-migrate.sql) replaces the function below, which knew four codes and
+// erased the others. v22 requires this gate to have run, so it can never put the old body back.
 const MIGRATION_KEY="v1.48-training-purpose-modularity";
 
 async function applyV148Schema(){

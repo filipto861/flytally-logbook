@@ -48,7 +48,7 @@ PostgreSQL and browser tests need `DATABASE_URL=postgresql://flytally@127.0.0.1:
 
 ## Deployment
 
-Vercel git auto-deploy is **disabled** (`vercel.json`). Production deploys are manual and owner-approved. Merging to `main` does not deploy. Production schema changes are applied **before** deploying code that needs them, using reviewed scripts in `sql/migrations/` (preflight, migrate, postflight). The runtime (`lib/db-optimization.ts`) refuses to create v21 anywhere except a disposable local test database. New schema versions must follow the same schema-first pattern.
+Vercel git auto-deploy is **disabled** (`vercel.json`). Production deploys are manual and owner-approved. Merging to `main` does not deploy. Production schema changes are applied **before** deploying code that needs them, using reviewed scripts in `sql/migrations/` (preflight, migrate, postflight). The runtime (`lib/db-optimization.ts`) never creates a registry schema version (v21, v22) itself: outside a disposable local test database it refuses to start until the reviewed script has been applied. New schema versions must follow the same schema-first pattern.
 
 ## Known debt (don't spread it; reduce it when you're working nearby)
 

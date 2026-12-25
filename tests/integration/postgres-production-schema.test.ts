@@ -113,14 +113,11 @@ test("the purpose trigger runs on save",{skip:!enabled},()=>{
   const purpose=(id:number)=>psql(`SELECT purpose_code FROM flights WHERE id=${id}`);
   const refresher=flight({role:"DUAL",instructor:"Browser Friend",task:"FCL.740.A refresher training",purpose_code:""});
   assert.equal(purpose(refresher),"SEP_TMG_FCL740A_REFRESHER");
-  // KNOWN PRODUCT BUG, asserted as it behaves today: the trigger from lib/v148-schema.ts does not
-  // know the SPL, BPL and LAPL(H) codes and erases them, so this training never reaches recency.
-  // Package C3 fixes the trigger and must then change these expectations to keep the code.
   for(const [code,category] of [["SPL_SFCL160_TRAINING","SAILPLANE"],["BPL_BFCL160_TRAINING","BALLOON"],["LAPL_H_FCL140H_REFRESHER","HELICOPTER"]]){
     const id=flight({role:"DUAL",instructor:"Browser Friend",regulatory_category:category,purpose_code:code});
-    assert.equal(purpose(id),"",code);
+    assert.equal(purpose(id),code);
     psql(`UPDATE flights SET purpose_code='${code}' WHERE id=${id}`);
-    assert.equal(purpose(id),"",code);
+    assert.equal(purpose(id),code);
   }
 });
 

@@ -23,7 +23,6 @@ test("v21 production migration DDL and runtime v21 DDL are the same eight blocks
 });
 
 test("v21 registration is consistent and not claimed as already applied",()=>{
-  assert.match(plan,/DATABASE_SCHEMA_VERSION=21;/);
   assert.match(plan,/\{version:21,name:"source-backed currency exact-money"\}/);
   assert.match(runtime,/21:"source-backed currency exact-money"/);
   assert.match(runtime,/if\(version===21\)return\[/);
