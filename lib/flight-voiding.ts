@@ -343,6 +343,8 @@ export async function voidCertifiedFlightRecord(userId:number,flightId:number,re
     return latest.active.certified_at?{status:"stale",flightId}:{status:"not-certified",flightId};
   }
 
-  await refreshRecencySnapshot(userId);
+  // The removal is committed. A failed recency refresh must not be reported as a failed removal;
+  // the next refresh or the daily cron corrects the snapshot.
+  try{await refreshRecencySnapshot(userId)}catch(error){console.error("recency-refresh-after-void-failed",{flightId,userId,error})}
   return{status:"voided",flightId,tombstoneId};
 }

@@ -5,7 +5,7 @@
 //
 // The database is RESET: it is rebuilt from the browser fixture
 // (tooling/bootstrap-browser-smoke-db.mjs: the real v1..v20 migrations and feature
-// gates plus fixture rows), then migration v21 is applied schema-first
+// gates plus fixture rows), then migrations v21 and v22 are applied schema-first
 // (tooling/apply-currency-v21-disposable.mjs), exactly like production. Requirements enforced by those scripts and by the
 // runtime guard in lib/currency-v21-migration-safety.ts: host 127.0.0.1, a
 // non-default port (not 5432/55432), user `flytally` without password and the

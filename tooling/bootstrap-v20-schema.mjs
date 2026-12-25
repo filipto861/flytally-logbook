@@ -46,7 +46,7 @@ const start=text.indexOf("const migrationNames:");
 const end=text.indexOf("const migrationQueries=",start);
 assert.ok(start>=0&&end>start);
 const names=new Map([...text.slice(start,end).matchAll(/([0-9]+):"([^"]+)"/g)].map(x=>[Number(x[1]),x[2]]));
-assert.equal(names.size,21);
+assert.equal(names.size,22);
 assert.equal(names.get(21),"source-backed currency exact-money");
 const tick=String.fromCharCode(96);
 const re=new RegExp("sql"+tick+"([\\s\\S]*?)"+tick,"g");

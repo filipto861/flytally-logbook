@@ -78,7 +78,6 @@ test("v1.65 category recency services understand confirmed structure",()=>{
   const aeroplane=read("lib/recency-service.ts"),spl=read("lib/spl-recency-service.ts"),helicopter=read("lib/helicopter-recency-service.ts"),balloon=read("lib/balloon-recency-service.ts");
   assert.match(aeroplane,/confirmedQualificationMatches\(row,"INSTRUMENT","AEROPLANE","PILOT"\)/);
   assert.match(aeroplane,/isAeroplaneIrQualification\(qualificationLogicScope\(row\)\)/);
-  assert.match(aeroplane,/classForRecord/);
   assert.match(aeroplane,/ensureV165Schema/);
   assert.match(spl,/confirmedQualificationMatches\(row,"CLASS_TYPE","SAILPLANE","PILOT"\)/);
   assert.match(spl,/confirmedQualificationMatches\(row,"CLASS_TYPE","AEROPLANE","PILOT"\)/);

@@ -4,7 +4,7 @@ Short and current. Update it when the state changes. Old detail is in git histor
 
 ## Current state (2026-11-22)
 
-- **Version:** 3.8.1 (`package.json`), schema **v21** (`lib/migration-plan.ts`).
+- **Version:** 3.8.1 (`package.json`), schema **v22** (`lib/migration-plan.ts`; v22 is not yet applied in production).
 - **Production:** `main@d4ed0e0` deployed on 2026-11-22 (owner-approved; Vercel `dpl_2pzwzm9GMki47oqywrMSCWbdy89G`, READY, `fly-tally.com`).
   - Contents compared to the previous deploy (`main@f8116a7`, `dpl_H3e5qcMDqzd9m5NyqmKALVd9qmub`, kept as the rollback target): Next.js 16.3.2 → 16.4.6 (security fixes, including critical RCE advisories) and the light-mode error-text contrast fix.
   - No schema, migration, environment or Vercel setting changes.

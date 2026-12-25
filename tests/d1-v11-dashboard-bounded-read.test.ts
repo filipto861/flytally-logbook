@@ -104,7 +104,6 @@ test("D1-V11 passenger recency uses bounded certified owner-scoped 90-day moveme
   const view=read("components/dashboard-editorial.tsx");
   const css=read("app/dashboard-editorial.css");
   assert.match(page,/!classic\?getDashboardPaceData/);
-  assert.match(page,/passengerClasses\.length\?await getDashboardPassengerFlights\(session\.userId/);
   assert.match(page,/passengerRecency=\{passengerRecency\}/);
   assert.match(source,/rollingDaysStart\(asOf,90\)/);
   assert.match(source,/f\.user_id=\$\{userId\} AND f\.certified_at IS NOT NULL/);

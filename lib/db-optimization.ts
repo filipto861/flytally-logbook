@@ -1,3 +1,4 @@
+import { assertFlightPurposeSchema } from "@/lib/flight-purpose-schema";
 import "server-only";
 import { sql } from "@/lib/db";
 import { DATABASE_SCHEMA_VERSION,pendingMigrationVersions } from "@/lib/migration-plan";
@@ -30,6 +31,7 @@ const migrationNames:Record<number,string>={
   19:"aircraft default engine type",
   20:"certified flight void archive and provenance",
   21:"source-backed currency exact-money",
+  22:"flight purpose codes preserved",
 };
 
 const migrationQueries=(version:number)=>{
@@ -1075,6 +1077,11 @@ async function migrateDatabase(){
         )) AS checks_count` as Array<CurrencyV21ShapeEvidence>;
     assertCurrencyV21SchemaEvidence(registeredV21.name,shapeRows[0]);
   }
+  const registeredV22=rows.find(row=>Number(row.version)===22);
+  if(registeredV22){
+    const functions=await sql`SELECT prosrc FROM pg_proc WHERE oid=to_regprocedure('public.flytally_sync_flight_purpose()')` as Array<{prosrc:string}>;
+    assertFlightPurposeSchema(registeredV22.name,functions[0]?.prosrc);
+  }
   for(const version of pendingMigrationVersions(rows.map(row=>Number(row.version)))){
     // Schema-first production migration must have already committed version 21.
     // Only an explicit, verified disposable browser fixture may create v21.
@@ -1090,6 +1097,8 @@ async function migrateDatabase(){
     })){
       throw new Error("Currency schema v21 requires approved explicit migration before runtime.");
     }
+    // v22 has no runtime statements at all: sql/migrations/v22-migrate.sql is its only source.
+    if(version===22)throw new Error("Flight purpose schema v22 requires sql/migrations/v22-migrate.sql before runtime.");
     await sql.transaction([
       sql`SELECT pg_advisory_xact_lock(704190104)`,
       ...migrationQueries(version),
