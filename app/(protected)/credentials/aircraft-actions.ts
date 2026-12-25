@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth/require-user";
 import { sql } from "@/lib/db";
+import { addOnce,alreadySaved } from "@/lib/data/add-once";
 import { formVersion,staleRecord,type FormResult } from "@/lib/form-result";
 import { notifyUser } from "@/lib/notifications";
 import { ensureRuntimeSchema } from "@/lib/runtime-schema";
@@ -48,13 +49,18 @@ const trainingError=(input:ReturnType<typeof payload>,linked:{requested:boolean;
 export async function addAircraftQualification(f:FormData):Promise<FormResult>{
   const{userId}=await requireUser();await ensureRuntimeSchema();const input=payload(f),linked=await ownedLinkedLicence(userId,s(f,"linked_licence_id"));
   const invalid=trainingError(input,linked);if(invalid)return{error:invalid};
-  await sql`INSERT INTO pilot_qualifications(
+  const added=await addOnce(userId,sql`WITH added AS(INSERT INTO pilot_qualifications(
     licence_id,user_id,qualification_type,certificate_reference,validity_mode,valid_until,recency_until,active,
     record_kind,record_active,linked_licence_id,training_kind,aircraft_make,aircraft_model,aircraft_variant,differences,completed_on,instructor_name,training_organisation,notes,signature_status,verification_version
-  ) VALUES(
-    NULL,${userId},${input.classOrType||input.model},${input.reference},'unlimited',NULL,NULL,FALSE,
-    'aircraft_training',TRUE,${linked.id},${input.kind},${input.make},${input.model},${input.variant},${input.differences},${input.completedOn},${input.instructor},${input.organisation},${input.notes},'unsigned',1
-  )`;
+  ) SELECT
+    NULL::bigint,${userId}::bigint,${input.classOrType||input.model}::text,${input.reference}::text,'unlimited',NULL::date,NULL::date,FALSE,
+    'aircraft_training',TRUE,${linked.id}::bigint,${input.kind}::text,${input.make}::text,${input.model}::text,${input.variant}::text,${input.differences}::text,${input.completedOn}::date,${input.instructor}::text,${input.organisation}::text,${input.notes}::text,'unsigned',1
+  WHERE NOT EXISTS(SELECT 1 FROM pilot_qualifications q WHERE q.user_id=${userId} AND q.record_kind='aircraft_training' AND q.record_active IS TRUE
+    AND q.qualification_type=${input.classOrType||input.model} AND q.certificate_reference=${input.reference} AND q.linked_licence_id IS NOT DISTINCT FROM ${linked.id}::bigint AND q.training_kind=${input.kind}
+    AND COALESCE(q.aircraft_make,'')=${input.make} AND COALESCE(q.aircraft_model,'')=${input.model} AND COALESCE(q.aircraft_variant,'')=${input.variant} AND COALESCE(q.differences,'')=${input.differences}
+    AND q.completed_on=${input.completedOn}::date AND COALESCE(q.instructor_name,'')=${input.instructor} AND COALESCE(q.training_organisation,'')=${input.organisation} AND COALESCE(q.notes,'')=${input.notes})
+  RETURNING id) SELECT COUNT(*)::int added FROM added`);
+  if(!added)return alreadySaved("/credentials?view=training","training records");
   refresh();return{success:"Aircraft training added."};
 }
 

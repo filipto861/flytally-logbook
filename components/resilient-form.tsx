@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment,useEffect,useRef,useState,type ReactNode,type SyntheticEvent } from "react";
+import Link from "next/link";
 import { StaleReload,useFormDraft } from "@/components/form-draft";
 import type { FormResult } from "@/lib/form-result";
 
@@ -33,5 +34,6 @@ export function ResilientForm({action,draft,version="",versionName="rowVersion",
     {result.error?<p ref={errorRef} className="form-error wide" role="alert" tabIndex={-1}>{result.error}</p>:null}
     <StaleReload stale={result.stale} reload={reload}/>
     {result.success?<p className="form-success wide" role="status">{result.success}</p>:null}
+    {result.link?<Link className="secondary-link" href={result.link.href}>{result.link.label}</Link>:null}
   </form>;
 }

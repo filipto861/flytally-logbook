@@ -7,8 +7,9 @@ import { newPasswordError } from "@/lib/auth/password-rules";
 import { revokeOtherSessions,revokeSession } from "@/lib/auth/session";
 import { clearLoginAttempts,passwordChangeHash,recordAuthEvent,reserveLoginAttempt } from "@/lib/auth/security";
 import { sql } from "@/lib/db";
-import { licenceProfileMap } from "@/lib/logbook-print";
+import { licenceProfileMap,parsePilotPreferences } from "@/lib/logbook-print";
 import { saveAccountSettingsIfCurrent,updatePreferences } from "@/lib/data/user-preferences";
+import { addOnce,alreadyListed,alreadySaved } from "@/lib/data/add-once";
 import { formVersion,staleRecord,type FormResult } from "@/lib/form-result";
 import { refreshRecencySnapshot } from "@/lib/recency-service";
 import { normalizeSaveableTimeZone } from "@/lib/calendar-date";
@@ -53,8 +54,17 @@ export async function deleteExpiry(f:FormData){const {userId}=await requireUser(
 export async function addPilotLicence(f:FormData):Promise<FormResult>{
   const{userId}=await requireUser(),type=s(f,"licence_type").toUpperCase().slice(0,60),number=s(f,"licence_number").slice(0,100),mode=validityMode(f),invalid=licenceError(f,type,number,mode);if(invalid)return{error:invalid};
   const validUntil=mode==="date"?s(f,"valid_until")||"": "",recencyUntil=mode==="recency"?s(f,"recency_until")||"":"";
-  const rows=await sql`INSERT INTO pilot_licences(user_id,licence_type,licence_number,authority,country,validity_mode,valid_until,recency_until) VALUES(${userId},${type},${number},${s(f,"authority").slice(0,100)},${s(f,"country").toUpperCase().slice(0,3)},${mode},${validUntil||null},${recencyUntil||null}) ON CONFLICT(user_id,licence_type,licence_number) DO UPDATE SET authority=EXCLUDED.authority,country=EXCLUDED.country,validity_mode=EXCLUDED.validity_mode,valid_until=EXCLUDED.valid_until,recency_until=EXCLUDED.recency_until,active=TRUE,updated_at=NOW() RETURNING id` as Array<{id:number|string}>;
-  const licenceId=Number(rows[0]?.id)||0;if(licenceId)await syncPilotLicenceIdentity(userId,licenceId,{type,number,scope:s(f,"logbook_scope")||(/ULL/.test(type)?"ULL":"EASA"),address:s(f,"holder_address").slice(0,500),mode,validUntil,recencyUntil});refresh();return{success:"Licence saved."};
+  const authority=s(f,"authority").slice(0,100),country=s(f,"country").toUpperCase().slice(0,3),scope=s(f,"logbook_scope")||(/ULL/.test(type)?"ULL":"EASA"),address=s(f,"holder_address").slice(0,500),identity={type,number,scope,address,mode,validUntil,recencyUntil};
+  // Adding never changes a licence that is in the list. Only an archived one with this number comes back with the new values.
+  const rows=await sql`INSERT INTO pilot_licences(user_id,licence_type,licence_number,authority,country,validity_mode,valid_until,recency_until) VALUES(${userId},${type},${number},${authority},${country},${mode},${validUntil||null},${recencyUntil||null}) ON CONFLICT(user_id,licence_type,licence_number) DO UPDATE SET authority=EXCLUDED.authority,country=EXCLUDED.country,validity_mode=EXCLUDED.validity_mode,valid_until=EXCLUDED.valid_until,recency_until=EXCLUDED.recency_until,active=TRUE,updated_at=NOW() WHERE pilot_licences.active IS NOT TRUE RETURNING id` as Array<{id:number|string}>;
+  if(!rows[0]){
+    const known=(await sql`SELECT l.id,(l.authority=${authority} AND l.country=${country} AND l.validity_mode=${mode} AND l.valid_until IS NOT DISTINCT FROM ${validUntil||null}::date AND l.recency_until IS NOT DISTINCT FROM ${recencyUntil||null}::date) same,s.preferences_json FROM pilot_licences l LEFT JOIN user_settings s ON s.user_id=l.user_id WHERE l.user_id=${userId} AND l.licence_type=${type} AND l.licence_number=${number}` as Array<{id:number|string;same:boolean;preferences_json:unknown}>)[0],profile=known?licenceProfileMap(parsePilotPreferences(known.preferences_json))[`pilot-${known.id}`]:undefined;
+    if(!known?.same||profile&&(String(profile.scope??"")!==licenceScope(scope)||String(profile.address??"")!==address))return alreadyListed(`${type} ${number}`,"/credentials?view=licences","licences");
+    // The first save may have stopped before it stored the holder details.
+    if(!profile)await syncPilotLicenceIdentity(userId,Number(known.id),identity);
+    refresh();return alreadySaved("/credentials?view=licences","licences");
+  }
+  await syncPilotLicenceIdentity(userId,Number(rows[0].id),identity);refresh();return{success:"Licence saved."};
 }
 
 export async function savePilotLicence(f:FormData):Promise<FormResult>{
@@ -65,14 +75,32 @@ export async function savePilotLicence(f:FormData):Promise<FormResult>{
   await syncPilotLicenceIdentity(userId,licenceId,{type,number,scope:s(f,"logbook_scope")||(/ULL/.test(type)?"ULL":"EASA"),address:s(f,"holder_address").slice(0,500),mode,validUntil,recencyUntil});refresh();return{success:"Licence saved.",version:rows[0].row_xmin};
 }
 
-export async function addQualification(f:FormData):Promise<FormResult>{const{userId}=await requireUser(),licenceId=Number(s(f,"licence_id")),type=s(f,"qualification_type").toUpperCase().slice(0,60),mode=validityMode(f),invalid=!licenceId?"Choose the licence this rating belongs to.":ratingError(f,type,mode);if(invalid)return{error:invalid};const rows=await sql`INSERT INTO pilot_qualifications(licence_id,user_id,qualification_type,certificate_reference,validity_mode,valid_until,recency_until) SELECT id,${userId},${type},${s(f,"certificate_reference").slice(0,100)},${mode},${mode==="date"?s(f,"valid_until")||null:null},${mode==="recency"?s(f,"recency_until")||null:null} FROM pilot_licences WHERE id=${licenceId} AND user_id=${userId} ON CONFLICT(licence_id,qualification_type,certificate_reference) DO UPDATE SET validity_mode=EXCLUDED.validity_mode,valid_until=EXCLUDED.valid_until,recency_until=EXCLUDED.recency_until,active=TRUE,updated_at=NOW() RETURNING id` as Array<{id:number|string}>;if(!rows[0])return{error:"The licence for this rating was not found. Nothing was saved."};await refreshRecencySnapshot(userId);refresh();return{success:"Rating saved."}}
+export async function addQualification(f:FormData):Promise<FormResult>{
+  const{userId}=await requireUser(),licenceId=Number(s(f,"licence_id")),type=s(f,"qualification_type").toUpperCase().slice(0,60),mode=validityMode(f),invalid=!licenceId?"Choose the licence this rating belongs to.":ratingError(f,type,mode);if(invalid)return{error:invalid};
+  const reference=s(f,"certificate_reference").slice(0,100),validUntil=mode==="date"?s(f,"valid_until")||null:null,recencyUntil=mode==="recency"?s(f,"recency_until")||null:null;
+  // Adding never changes a rating that is in the list. Only an archived one comes back with the new values.
+  const rows=await sql`INSERT INTO pilot_qualifications(licence_id,user_id,qualification_type,certificate_reference,validity_mode,valid_until,recency_until) SELECT id,${userId}::bigint,${type}::text,${reference}::text,${mode}::text,${validUntil}::date,${recencyUntil}::date FROM pilot_licences WHERE id=${licenceId} AND user_id=${userId} ON CONFLICT(licence_id,qualification_type,certificate_reference) DO UPDATE SET validity_mode=EXCLUDED.validity_mode,valid_until=EXCLUDED.valid_until,recency_until=EXCLUDED.recency_until,active=TRUE,updated_at=NOW() WHERE pilot_qualifications.active IS NOT TRUE RETURNING id` as Array<{id:number|string}>;
+  if(!rows[0]){
+    const known=(await sql`SELECT (validity_mode=${mode} AND valid_until IS NOT DISTINCT FROM ${validUntil}::date AND recency_until IS NOT DISTINCT FROM ${recencyUntil}::date) same FROM pilot_qualifications WHERE licence_id=${licenceId} AND user_id=${userId} AND qualification_type=${type} AND certificate_reference=${reference}` as Array<{same:boolean}>)[0];
+    if(!known)return{error:"The licence for this rating was not found. Nothing was saved."};
+    if(!known.same)return alreadyListed(`${type}${reference?` ${reference}`:""}`,"/credentials?view=licences","ratings");
+  }
+  await refreshRecencySnapshot(userId);refresh();return rows[0]?{success:"Rating saved."}:alreadySaved("/credentials?view=licences","ratings");
+}
 export async function saveQualification(f:FormData):Promise<FormResult>{const{userId}=await requireUser(),qualificationId=Number(s(f,"id")),type=s(f,"qualification_type").toUpperCase().slice(0,60),mode=validityMode(f),invalid=!qualificationId?"Invalid rating.":ratingError(f,type,mode),version=formVersion(f);if(invalid)return{error:invalid};const rows=await sql`UPDATE pilot_qualifications SET qualification_type=${type},certificate_reference=${s(f,"certificate_reference").slice(0,100)},validity_mode=${mode},valid_until=${mode==="date"?s(f,"valid_until")||null:null},recency_until=${mode==="recency"?s(f,"recency_until")||null:null},active=TRUE,updated_at=NOW() WHERE id=${qualificationId} AND user_id=${userId} AND COALESCE(record_kind,'')<>'aircraft_training' AND xmin::text=${version} RETURNING xmin::text row_xmin` as Array<{row_xmin:string}>;if(!rows[0])return staleRecord("rating");await refreshRecencySnapshot(userId);refresh();return{success:"Rating saved.",version:rows[0].row_xmin}}
 export async function archivePilotCredential(f:FormData){const{userId}=await requireUser(),id=Number(s(f,"id")),kind=s(f,"kind");if(!id)return;if(kind==="licence"){await sql`UPDATE pilot_licences SET active=FALSE,updated_at=NOW() WHERE id=${id} AND user_id=${userId}`;await sql`UPDATE user_expiries SET active=0,updated_at=NOW() WHERE user_id=${userId} AND category='Licence' AND note=${pilotMarker(id)}`}else await sql`UPDATE pilot_qualifications SET active=FALSE,updated_at=NOW() WHERE id=${id} AND user_id=${userId}`;await refreshRecencySnapshot(userId);refresh()}
 
 function documentPayload(f:FormData,mode:string){return JSON.stringify({kind:"flytally_document",number:s(f,"document_number").slice(0,100),authority:s(f,"authority").slice(0,120),issuedDate:s(f,"issued_date").slice(0,10),detail:s(f,"detail").slice(0,120),validityMode:mode,note:s(f,"document_note").slice(0,1000)})}
 export async function addDocumentCredential(f:FormData):Promise<FormResult>{
   const{userId}=await requireUser(),preset=s(f,"document_type").slice(0,100),custom=s(f,"custom_label").slice(0,100),label=(custom||preset||"Document"),mode=validityMode(f),expiry=mode==="unlimited"?"9999-12-31":s(f,"valid_until");if(!expiry)return{error:"Enter the date this document is valid until, or mark it as unlimited."};
-  await sql`INSERT INTO user_expiries(user_id,category,label,expiry_date,warning_days,note,active,created_at,updated_at) VALUES(${userId},'Document',${label},${expiry||"9999-12-31"},${Math.max(1,Number(s(f,"warning_days"))||30)},${documentPayload(f,mode)},1,NOW(),NOW())`;refresh();return{success:"Document saved."};
+  const warningDays=Math.max(1,Number(s(f,"warning_days"))||30),note=documentPayload(f,mode);
+  const added=await addOnce(userId,sql`WITH added AS(
+      INSERT INTO user_expiries(user_id,category,label,expiry_date,warning_days,note,active,created_at,updated_at)
+      SELECT ${userId}::bigint,'Document',${label}::text,${expiry}::date,${warningDays}::integer,${note}::text,1,NOW(),NOW()
+      WHERE NOT EXISTS(SELECT 1 FROM user_expiries e WHERE e.user_id=${userId} AND e.category='Document' AND e.active=1 AND e.label=${label} AND e.expiry_date=${expiry}::date AND e.warning_days=${warningDays} AND e.note=${note})
+      RETURNING id
+    ) SELECT COUNT(*)::int added FROM added`);
+  refresh();return added?{success:"Document saved."}:alreadySaved("/credentials?view=documents","documents");
 }
 export async function saveDocumentCredential(f:FormData):Promise<FormResult>{
   const{userId}=await requireUser(),id=Number(s(f,"id")),label=s(f,"label").slice(0,100),mode=validityMode(f),expiry=mode==="unlimited"?"9999-12-31":s(f,"valid_until"),version=formVersion(f);if(!id)return{error:"Invalid document."};if(!label)return{error:"Enter the document name."};if(!expiry)return{error:"Enter the date this document is valid until, or mark it as unlimited."};
