@@ -6,7 +6,8 @@ import { ensureV132Schema } from "@/lib/v132-schema";
 import { ensureV162Schema } from "@/lib/v162-schema";
 import { ensureV164Schema } from "@/lib/v164-schema";
 import { ensureV166Schema } from "@/lib/v166-schema";
-import { blockingComplianceIssues,flightCertificationCompliance,type ComplianceIssue } from "@/lib/fcl050-compliance";
+import { blockingComplianceIssues,flightCertificationCompliance,pilotFlyingCompliance,type ComplianceIssue } from "@/lib/fcl050-compliance";
+import type { PilotFlyingConfirmation } from "@/lib/pilot-flying";
 import { flightCertificationHash } from "@/lib/certification-integrity";
 import { refreshRecencySnapshot } from "@/lib/recency-service";
 
@@ -36,7 +37,8 @@ async function certificationRow(userId:number,flightId:number){
     f.commander,f.instructor,f.role,f.task,f.note,f.purpose_code,
     f.verification_name,f.verification_reference,
     f.certified_at,f.certification_version,f.record_revision,f.correction_reason,
-    f.locked_at,u.display_name pilot_name
+    f.locked_at,u.display_name pilot_name,
+    (SELECT c.connected_user_id FROM flight_connected_crew c WHERE c.source_flight_id=f.id AND c.source_user_id=f.user_id AND c.intended_role='PIC' AND c.connected_user_id<>f.user_id LIMIT 1) connected_pic_user_id
   FROM flights f
   JOIN users u ON u.id=f.user_id
   WHERE f.id=${flightId} AND f.user_id=${userId}
@@ -44,7 +46,8 @@ async function certificationRow(userId:number,flightId:number){
   return rows[0]??null;
 }
 
-export async function certifyStoredFlight(userId:number,flightId:number,expectedRowXmin?:string):Promise<StoredFlightCertificationResult>{
+/** `pilotFlying` is the pilot's answer in the submission being certified. Without it, a flight stored as not PF is blocked. */
+export async function certifyStoredFlight(userId:number,flightId:number,expectedRowXmin?:string,pilotFlying:PilotFlyingConfirmation=""):Promise<StoredFlightCertificationResult>{
   if(!Number.isSafeInteger(userId)||userId<=0||!Number.isSafeInteger(flightId)||flightId<=0)return{status:"not-found",flightId};
   await ensureDatabaseOptimizations();
   await Promise.all([ensureV132Schema(),ensureV162Schema(),ensureV164Schema(),ensureV166Schema()]);
@@ -54,7 +57,7 @@ export async function certifyStoredFlight(userId:number,flightId:number,expected
   if(expectedRowXmin!==undefined&&String(row.row_xmin??"")!==expectedRowXmin)return{status:"stale",flightId};
   if(row.certified_at)return{status:"already-certified",flightId};
 
-  const issues=blockingComplianceIssues(flightCertificationCompliance(row,text(row.pilot_name)));
+  const issues=blockingComplianceIssues([...flightCertificationCompliance(row,text(row.pilot_name)),...pilotFlyingCompliance(row,pilotFlying)]);
   if(issues.length)return{status:"blocked",flightId,issues};
   if(row.locked_at)return{status:"locked",flightId};
 

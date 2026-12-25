@@ -1,5 +1,5 @@
 import { test,expect } from "@playwright/test";
-import { expectNoHorizontalOverflow,holdPost,loginBrowserPilot } from "./browser-actions.mjs";
+import { answerPilotFlying,expectNoHorizontalOverflow,expectPilotFlyingUnanswered,holdPost,loginBrowserPilot } from "./browser-actions.mjs";
 import { browserSqlScalar,runBrowserSql,runBrowserFlightFixtureCleanup,resetIntelligentReviewFormScopeFixture,resetF35SnapshotFixture,resetF35QuickAddFixture,resetF35AuthorityFixtures,mutateF35ProfileAfterRender } from "./browser-db.mjs";
 
 const authenticatedBrowser=process.env.FLYTALLY_AUTH_BROWSER==="1";
@@ -162,7 +162,7 @@ test("F3.5 PROFILE authority re-resolves on submit and persists only allowed TMG
   expect(browserSqlScalar("SELECT evidence||'|'||aircraft_class||'|'||regulatory_category FROM flights WHERE user_id=9001 AND registration='OK-TMG1' AND date='2026-10-02' ORDER BY id DESC LIMIT 1")).toBe("EASA|TMG|SAILPLANE");
 });
 
-test("F3.5 OTHER and Balloon keep profile-owned context separate from flight-specific choices",async({page})=>{
+test("F3.5 class OTHER is refused and Balloon keeps profile-owned context separate from flight-specific choices",async({page})=>{
   test.skip(!authenticatedBrowser,"Authenticated F3.5 multi-context coverage requires the isolated browser database.");
   resetF35AuthorityFixtures();
   await loginBrowserPilot(page,"/flights/new");
@@ -171,19 +171,13 @@ test("F3.5 OTHER and Balloon keep profile-owned context separate from flight-spe
   await form.locator('input[name="date"]').fill("2026-10-02");
   await form.locator('select[name="registration"]').selectOption("OK-F35O");
   let context=form.locator("details.aircraft-context-section");
-  await context.locator("summary").click();
-  await context.locator('select[name="regulatoryCategory"]').selectOption("AEROPLANE");
-  await form.locator('select[name="operationType"]').selectOption("SP");
-  await form.locator('select[name="engineType"]').selectOption("SE");
-  await form.evaluate(form=>{form.querySelectorAll('[name="aircraftType"]').forEach(node=>node.remove());const crafted=document.createElement("input");crafted.type="hidden";crafted.name="aircraftType";crafted.value="B23";form.appendChild(crafted)});
+  await expect(context.locator("[data-aircraft-context-card]")).toContainText("Needs configuration");
+  await expect(context.locator("[data-aircraft-context-card]")).toContainText("needs a category that FlyTally supports");
+  await expect(context.locator('select[name="regulatoryCategory"]')).toHaveCount(0);
+  await expect(form.getByRole("button",{name:"Save & certify flight"})).toBeDisabled();
   await form.getByRole("button",{name:"Save draft"}).click();
-  await expect(form.getByRole("alert")).toContainText("Aircraft profile changed or this flight context is no longer available.");
+  await expect(form.getByRole("alert")).toBeVisible();
   expect(Number(browserSqlScalar("SELECT COUNT(*) FROM flights WHERE user_id=9001 AND registration='OK-F35O' AND date='2026-10-02'"))).toBe(0);
-
-  await form.evaluate(form=>{form.querySelectorAll('[name="aircraftType"]').forEach(node=>node.remove());const canonical=document.createElement("input");canonical.type="hidden";canonical.name="aircraftType";canonical.value="OTHER";form.appendChild(canonical)});
-  await form.getByRole("button",{name:"Save draft"}).click();
-  await expect(page).toHaveURL(/\/flights\/\d+\?tab=logbook(?:&saved=1)?$/);
-  expect(browserSqlScalar("SELECT evidence||'|'||aircraft_class||'|'||regulatory_category FROM flights WHERE user_id=9001 AND registration='OK-F35O' AND date='2026-10-02' ORDER BY id DESC LIMIT 1")).toBe("EASA|OTHER|AEROPLANE");
 
   await page.goto("/flights/new");
   form=page.locator("#new-flight-manual-form");
@@ -213,23 +207,90 @@ test("F3.5 Quick Add refreshes aircraft authority before immediate flight Save",
   const quick=page.locator("form.quick-aircraft-form");
   await quick.locator('input[name="registration"]').fill("OK-F35Q");
   await quick.locator('input[name="aircraft_model"]').fill("F35 Quick");
+  await expect(quick.locator('select[name="evidence"]')).toHaveValue("");
+  await quick.locator('select[name="evidence"]').selectOption("EASA");
+  await expect(quick.locator('select[name="aircraft_class"]')).toHaveValue("");
+  await quick.locator('select[name="evidence"]').selectOption("ULL");
+
+  // A refused submit keeps every value and moves the focus to the reason.
+  await quick.locator('input[name="registration"]').fill("ok e2e");
+  await quick.getByRole("button",{name:"Add aircraft"}).click();
+  await expect(quick.getByRole("alert")).toContainText("OK-E2E is already in your aircraft list. Edit it there.");
+  await expect(quick.getByRole("alert")).toBeFocused();
+  await expect(quick.locator('input[name="aircraft_model"]')).toHaveValue("F35 Quick");
+  await expect(quick.locator('select[name="evidence"]')).toHaveValue("ULL");
+  await quick.locator('input[name="registration"]').fill("OK-F35Q");
   await quick.getByRole("button",{name:"Add aircraft"}).click();
   await expect(page.locator("#quick-aircraft-dialog")).toBeHidden({timeout:15000});
   await expect(page.getByRole("status")).toContainText(
-    "Aircraft added. Select it below to continue with the flight.",
+    "OK-F35Q added. It is selected in the flight form.",
     {timeout:15000},
   );
 
   const form=page.locator("#new-flight-manual-form");
   const registration=form.locator('select[name="registration"]');
   await expect(registration.locator('option[value="OK-F35Q"]')).toHaveCount(1);
-  await registration.selectOption("OK-F35Q");
+  await expect(registration).toHaveValue("OK-F35Q");
   await form.locator('input[name="date"]').fill("2026-10-02");
   await expect(form.locator('input[name="evidence"]')).toHaveValue("ULL");
   await expect(form.locator('input[name="aircraftClass"]')).toHaveValue("ULL");
   await form.getByRole("button",{name:"Save draft"}).click();
   await expect(page).toHaveURL(/\/flights\/\d+\?tab=logbook(?:&saved=1)?$/);
   expect(browserSqlScalar("SELECT evidence||'|'||aircraft_class||'|'||regulatory_category||'|'||aircraft_type FROM flights WHERE user_id=9001 AND registration='OK-F35Q' AND date='2026-10-02' ORDER BY id DESC LIMIT 1")).toBe("ULL|ULL|ULL|F35 Quick");
+});
+
+test("The notice for an aircraft added on the GPS tab says whether it is selected yet",async({page})=>{
+  test.skip(!authenticatedBrowser,"Adding an aircraft requires the isolated browser database.");
+  const cleanup="DELETE FROM aircraft WHERE user_id=9001 AND registration IN ('OK-GPSA','OK-GPSB');";
+  runBrowserSql(cleanup);
+  try{
+    await loginBrowserPilot(page,"/flights/new");
+    await page.getByRole("button",{name:"Import GPS track"}).click();
+    const add=async registration=>{
+      await page.getByRole("button",{name:"Add aircraft"}).click();
+      const quick=page.locator("form.quick-aircraft-form");
+      await quick.locator('input[name="registration"]').fill(registration);
+      await quick.locator('input[name="aircraft_model"]').fill("GPS notice");
+      await quick.locator('select[name="evidence"]').selectOption("ULL");
+      await quick.getByRole("button",{name:"Add aircraft"}).click();
+      await expect(page.locator("#quick-aircraft-dialog")).toBeHidden({timeout:15000});
+    };
+    const notice=page.locator(".aircraft-added-notice"),gpsForm=page.locator("form.kml-wizard");
+    await add("OK-GPSA");
+    await expect(notice).toHaveText("OK-GPSA added. It will be selected in the flight form once a track is loaded.");
+    const kml='<kml xmlns:gx="http://www.google.com/kml/ext/2.2"><gx:Track><when>2026-09-23T15:10:00Z</when><when>2026-09-23T15:11:00Z</when><gx:coord>14.1 50.1 300</gx:coord><gx:coord>14.2 50.2 500</gx:coord></gx:Track></kml>';
+    await gpsForm.locator('input[name="kml"]').setInputFiles({name:"notice.kml",mimeType:"application/vnd.google-earth.kml+xml",buffer:Buffer.from(kml)});
+    await expect(gpsForm.locator('select[name="registration"]')).toHaveValue("OK-GPSA");
+    await expect(notice).toHaveText("OK-GPSA added. It is selected in the flight form.");
+    await add("OK-GPSB");
+    await expect(notice).toHaveText("OK-GPSB added. It is selected in the flight form.");
+    await expect(gpsForm.locator('select[name="registration"]')).toHaveValue("OK-GPSB");
+  }finally{runBrowserSql(cleanup)}
+});
+
+test("A draft with class OTHER is repaired by correcting the aircraft and saving the flight",async({page})=>{
+  test.skip(!authenticatedBrowser,"Repairing a stored draft requires the isolated browser database.");
+  const cleanup="DELETE FROM flights WHERE user_id=9001 AND registration='OK-FIXE'; DELETE FROM aircraft WHERE user_id=9001 AND registration='OK-FIXE';";
+  runBrowserFlightFixtureCleanup(cleanup);
+  try{
+    runBrowserSql(`INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,evidence,default_role,billing_basis,default_price_per_hour,active) VALUES(9001,'OK-FIXE','P2008','Tecnam','P2008','OTHER','OTHER','EASA','PIC','',0,1);
+      INSERT INTO flights(user_id,date,evidence,registration,aircraft_type,aircraft_class,regulatory_category,operation_type,engine_type,departure,arrival,off_block,on_block,role,pic_minutes,starts,landings_day,commander,task,billing_basis,movement_evidence_recorded,takeoffs_day,approaches_day)
+      VALUES(9001,'2026-10-06','EASA','OK-FIXE','P2008','OTHER','OTHER','SP','SE','LKLT','LKPR','10:00','11:00','PIC',60,1,1,'Browser Smoke Pilot','Local','',true,1,1);`);
+    const id=browserSqlScalar("SELECT id FROM flights WHERE user_id=9001 AND registration='OK-FIXE'"),form=page.locator(".logbook-edit-panel form").first();
+    await loginBrowserPilot(page,`/flights/${id}`);
+    await page.goto(`/flights/${id}?tab=overview`);
+    await expect(page.getByText("Correct the class of this aircraft in the aircraft list, then open Logbook data and save this flight again.")).toBeVisible();
+    await page.goto(`/flights/${id}?tab=logbook`);
+    await expect(form.locator('input[name="aircraftClass"]')).toHaveValue("OTHER");
+    runBrowserSql("UPDATE aircraft SET aircraft_class='SEP',regulatory_category='AEROPLANE' WHERE user_id=9001 AND registration='OK-FIXE'");
+    await page.reload();
+    await expect(form.locator('input[name="aircraftClass"]')).toHaveValue("SEP");
+    await expect(form.locator('input[name="regulatoryCategory"]')).toHaveValue("AEROPLANE");
+    await expect(form.locator('input[name="landingsDay"]')).toHaveValue("1");
+    await form.getByRole("button",{name:"Save & certify"}).click();
+    await expect(page.locator(".flight-lock-badge")).toContainText("CERTIFIED R1",{timeout:15000});
+    expect(browserSqlScalar(`SELECT aircraft_class||'|'||regulatory_category||'|'||(certified_at IS NOT NULL) FROM flights WHERE id=${id}`)).toBe("SEP|AEROPLANE|true");
+  }finally{runBrowserFlightFixtureCleanup(`DELETE FROM flight_certified_revisions WHERE user_id=9001 AND flight_id IN (SELECT id FROM flights WHERE user_id=9001 AND registration='OK-FIXE'); ${cleanup}`)}
 });
 
 test("3.4.0 Manual explicit Save & certify seals the persisted row while Enter remains draft-only",async({page})=>{
@@ -247,8 +308,6 @@ test("3.4.0 Manual explicit Save & certify seals the persisted row while Enter r
     await form.locator('input[name="takeoff"]').fill(takeoff);
     await form.locator('input[name="landing"]').fill(landing);
     await form.locator('input[name="onBlock"]').fill(onBlock);
-    const experience=form.locator("details.entry-section-experience");
-    if(!(await experience.getAttribute("open")))await experience.locator("summary").click();
     await form.locator('input[name="landingsDay"]').fill("1");
     await form.locator('input[name="landingsNight"]').fill("0");
     const context=form.locator("details.aircraft-context-section");
@@ -261,6 +320,12 @@ test("3.4.0 Manual explicit Save & certify seals the persisted row while Enter r
 
   let form=await completeManual("12:00","12:05","12:55","13:00");
   await expect(form.getByRole("button",{name:"Save draft"})).toBeEnabled();
+  // Pilot flying has no preset, and only certification waits for the answer.
+  await expectPilotFlyingUnanswered(form);
+  await expect(form.getByRole("button",{name:"Save & certify flight"})).toBeDisabled();
+  await form.getByLabel("Missing required fields").getByRole("button",{name:"Pilot flying (Yes / No)"}).click();
+  await expect(form.locator('input[name="movementEvidenceRecorded"][value="yes"]')).toBeFocused();
+  await answerPilotFlying(form,"yes");
   await expect(form.getByRole("button",{name:"Save & certify flight"})).toBeEnabled();
   await form.getByRole("button",{name:"Save & certify flight"}).click();
   await expect(page.getByText("Flight saved and certified.")).toBeVisible();
@@ -332,14 +397,13 @@ test("3.5.0 certified flight can be voided from active logbook while permanent a
   await form.locator('input[name="takeoff"]').fill(takeoff);
   await form.locator('input[name="landing"]').fill(landing);
   await form.locator('input[name="onBlock"]').fill(onBlock);
-  const experience=form.locator("details.entry-section-experience");
-  if(!(await experience.getAttribute("open")))await experience.locator("summary").click();
   await form.locator('input[name="landingsDay"]').fill("1");
   await form.locator('input[name="landingsNight"]').fill("0");
   const aircraftContext=form.locator("details.aircraft-context-section");
   if(!(await aircraftContext.getAttribute("open")))await aircraftContext.locator("summary").click();
   await form.locator('select[name="operationType"]').selectOption("SP");
   await form.locator('select[name="engineType"]').selectOption("SE");
+  await answerPilotFlying(form,"yes");
 
   await form.getByRole("button",{name:"Save & certify flight"}).click();
   await expect(page).toHaveURL(/\/flights\/\d+(?:\?.*)?$/,{timeout:15000});

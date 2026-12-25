@@ -1,5 +1,5 @@
 import { test,expect } from "@playwright/test";
-import { expectNoHorizontalOverflow,loginBrowserPilot } from "./browser-actions.mjs";
+import { answerPilotFlying,expectPilotFlyingUnanswered,expectNoHorizontalOverflow,loginBrowserPilot } from "./browser-actions.mjs";
 import { openGpsFlightContext,selectGpsCommonRole,splitGpsIntoTwo,completeF43GpsPart } from "./gps-actions.mjs";
 import { browserSqlScalar,runBrowserFlightFixtureCleanup,resetGpsNormalizedImportFixture,resetF41CommonRoleCrewFixture,resetF42WholePartRoleCrewFixture,resetF43GpsSafetyPilotFixture,renameSafetyPilotPicFixture,revokeSafetyPilotPicConnectionFixture } from "./browser-db.mjs";
 
@@ -66,6 +66,8 @@ test("3.4.0 single GPS Save & certify seals the imported persisted row",async({p
   await gpsForm.locator('input[name="part_0_landingsNight"]').fill("0");
   await expect(gpsForm.locator('input[name="part_0_reviewed"]')).toHaveCount(0);
   await expect(gpsForm.locator(".gps-certification-summary")).toContainText("EASA");
+  await expect(gpsForm.getByRole("button",{name:"Save & certify flight"})).toBeDisabled();
+  await answerPilotFlying(gpsForm,"yes","part_0_movementEvidenceRecorded");
   await expect(gpsForm.getByRole("button",{name:"Save & certify flight"})).toBeEnabled();
   // Force a malformed upload into the DOM WITHOUT firing change, preserving
   // intentionally stale client review. The server must independently reparse
@@ -148,6 +150,8 @@ test("3.4.0 GPS quality warning requires one targeted acknowledgement before com
 
   await acknowledgement.check();
   await expect(gpsForm.getByRole("button",{name:"Save draft"})).toBeEnabled();
+  await expect(gpsForm.getByRole("button",{name:"Save & certify flight"})).toBeDisabled();
+  await answerPilotFlying(gpsForm,"no","part_0_movementEvidenceRecorded");
   await expect(gpsForm.getByRole("button",{name:"Save & certify flight"})).toBeEnabled();
   await expect(gpsForm.locator('input[name$="_reviewed"]')).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
@@ -182,7 +186,7 @@ test("GPS import fails closed for invalid profile context and exposes only imple
   await expect(gpsForm.locator('input[name="part_0_reviewed"]')).toHaveCount(0);
   await gpsForm.locator('input[name="part_0_landingsDay"]').fill("1");
   await gpsForm.locator('input[name="part_0_landingsNight"]').fill("0");
-  await expect(gpsForm.locator('input[name="part_0_movementEvidenceRecorded"]')).not.toBeChecked();
+  await expectPilotFlyingUnanswered(gpsForm,"part_0_movementEvidenceRecorded");
 
   await openGpsFlightContext(gpsForm);
   await registration.selectOption("OK-TMG1");
@@ -240,12 +244,12 @@ test("GPS reviewed PIC save persists normalized shared semantics",async({page})=
   await starts.fill(total);
   await gpsForm.locator('input[name="part_0_landingsDay"]').fill(total);
   await gpsForm.locator('input[name="part_0_landingsNight"]').fill("0");
-  await expect(gpsForm.locator('input[name="part_0_movementEvidenceRecorded"]')).not.toBeChecked();
+  await expectPilotFlyingUnanswered(gpsForm,"part_0_movementEvidenceRecorded");
   await gpsForm.locator('textarea[name="part_0_note"]').fill("F1.4 normalized GPS save");
 
   await expect(gpsForm.locator('input[name="part_0_reviewed"]')).toHaveCount(0);
   await expect(gpsForm.getByRole("button",{name:"Save draft"})).toBeEnabled();
-  await expect(gpsForm.getByRole("button",{name:"Save & certify flight"})).toBeEnabled();
+  await expect(gpsForm.getByRole("button",{name:"Save & certify flight"})).toBeDisabled();
   await Promise.all([
     page.waitForURL(/\/flights\/\d+\?tab=logbook(?:&saved=1)?$/,{timeout:15000}),
     gpsForm.getByRole("button",{name:"Save draft"}).click(),
@@ -262,7 +266,7 @@ test("GPS reviewed PIC save persists normalized shared semantics",async({page})=
   await expect(page.locator('select[name="engineType"]')).toHaveValue("SE");
   await expect(page.locator('input[name="landingsDay"]')).toHaveValue(total);
   await expect(page.locator('input[name="landingsNight"]')).toHaveValue("0");
-  await expect(page.locator('input[name="movementEvidenceRecorded"]')).not.toBeChecked();
+  await expectPilotFlyingUnanswered(page);
   await expect(page.locator('textarea[name="note"]')).toContainText("F1.4 normalized GPS save");
   await expectNoHorizontalOverflow(page);
   resetGpsNormalizedImportFixture();
@@ -292,7 +296,7 @@ test("F4.1 common DUAL invalidates inherited review and persists normalized Role
   await starts.fill(total);
   await gpsForm.locator('input[name="part_0_landingsDay"]').fill(total);
   await gpsForm.locator('input[name="part_0_landingsNight"]').fill("0");
-  await expect(gpsForm.locator('input[name="part_0_movementEvidenceRecorded"]')).not.toBeChecked();
+  await expectPilotFlyingUnanswered(gpsForm,"part_0_movementEvidenceRecorded");
   await gpsForm.locator('textarea[name="part_0_note"]').fill("F4.1 common DUAL browser proof");
 
   await expect(gpsForm.locator('input[name="part_0_reviewed"]')).toHaveCount(0);
@@ -349,7 +353,7 @@ test("F4.2 mixed INHERIT and DUAL OVERRIDE persist independently",async({page})=
     await starts.fill(total);
     await gpsForm.locator('input[name="part_'+index+'_landingsDay"]').fill(total);
     await gpsForm.locator('input[name="part_'+index+'_landingsNight"]').fill("0");
-    await expect(gpsForm.locator('input[name="part_'+index+'_movementEvidenceRecorded"]')).not.toBeChecked();
+    await expectPilotFlyingUnanswered(gpsForm,"part_"+index+"_movementEvidenceRecorded");
     await gpsForm.locator('textarea[name="part_'+index+'_note"]').fill(values.note);
   };
   await completePart(0,{offBlock:"20:00",takeoff:"20:01",landing:"20:04",onBlock:"20:05",note:"F4.2 inherited PIC"});

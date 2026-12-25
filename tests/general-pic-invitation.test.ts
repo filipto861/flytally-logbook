@@ -71,9 +71,6 @@ test("generic PIC materialization copies the complete certified event but recalc
   const materialize=actions.slice(start,end);
   assert.match(materialize,/f\.note/);
   assert.match(materialize,/Number\(row\.landings_day\)\|\|0/);
-  assert.match(materialize,/Boolean\(row\.movement_evidence_recorded\)/);
-  assert.match(materialize,/Number\(row\.takeoffs_day\)\|\|0/);
-  assert.match(materialize,/Number\(row\.approaches_day\)\|\|0/);
   assert.match(materialize,/Number\(row\.night_minutes\)\|\|0/);
   assert.match(materialize,/Number\(row\.ifr_minutes\)\|\|0/);
   assert.match(materialize,/credit=crewRoleCredits\(participantRole,creditMinutes\)/);

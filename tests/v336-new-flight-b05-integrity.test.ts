@@ -74,6 +74,7 @@ test("B0.5 golden PIC payload freezes the canonical parser contract shared by cr
     operationContext:"",
     landingsDay:1,
     landingsNight:0,
+    pilotFlying:"yes",
     movementEvidenceRecorded:true,
     takeoffsDay:1,
     takeoffsNight:0,
@@ -122,23 +123,10 @@ test("B0.5 selected-aircraft defaults no longer contain a fail-open ULL repair",
   ])assert.ok(!form.includes(forbidden),forbidden);
   assert.match(form,/resolveFlightEntryAircraftProfileDefaults\(selected\)/);
   assert.match(form,/resolveFlightEntryAircraftProfileDefaults\(a\)/);
-  assert.match(form,/profileDefaultsApply=shouldApplyAircraftProfileDefaults\(editing,initialRegistration,registration\),snapshotAuthority=editing&&!profileDefaultsApply/);
   assert.match(form,/profileNeedsConfiguration=Boolean\(selected&&profileDefaultsApply&&\(!profileAuthority\?\.profile\|\|!profileContexts\.length\)\)/);
   assert.match(form,/restoreInitialAircraftSnapshot/);
   assert.match(form,/if\(editing&&normalized===initialRegistration\)\{restoreInitialAircraftSnapshot\(\);return\}/);
   assert.match(form,/Needs configuration/);
-});
-
-test("B0.5 keeps the approved Role, landing and PF preset policy explicit for the redesign",()=>{
-  const defaults=read("lib/data/flights.ts"),form=read("components/flight-form.tsx");
-  const start=defaults.indexOf("export async function getManualEntryDefaults");
-  const end=defaults.indexOf("export async function getFlightNavigation",start);
-  const defaultBlock=defaults.slice(start,end);
-  assert.match(defaultBlock,/role:String\(cfg\.default_role\|\|"PIC"\)\.toUpperCase\(\)/);
-  assert.match(defaultBlock,/starts:1/);
-  assert.match(form,/initialLandingsDay=Number\(field\("landings_day",field\("starts","1"\)\)\)\|\|0/);
-  assert.match(form,/\["PIC","SOLO"\]\.includes\(rl\)/);
-  assert.match(form,/movementRecorded.*autoMovement/);
 });
 
 test("B0.5 duplicate landing field submission stays deterministic when values are identical",()=>{

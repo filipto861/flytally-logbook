@@ -17,7 +17,6 @@ test("3.5.2 GPS SERA suggestions are automatic but remain gated by canonical fli
 test("3.5.2 landing split state stays sticky for direct edits and clears only stale automatic suggestions",()=>{
   assert.match(gps,/type LandingSplitSource="UNSET"\|"SUGGESTED"\|"MANUAL"/);
   assert.match(gps,/if\(review\.landingSplitSource==="MANUAL"\)return review/);
-  assert.match(gps,/review\.landingSplitSource==="SUGGESTED"\?\{\.\.\.review,starts:value,landingsDay:"",landingsNight:"",landingSplitSource:"UNSET",pfMovement:"",takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:""\}/);
   assert.match(gps,/\[field\]:value,landingSplitSource:"MANUAL"/);
 });
 

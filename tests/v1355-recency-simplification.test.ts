@@ -10,7 +10,7 @@ const flight=(date:string,landingsDay=1,landingsNight=0):RecencyFlight=>({date,e
 
 test("v1.35.5 historical landing helper remains isolated while current service is strict",()=>{
   const form=read("components/flight-form.tsx"),service=read("lib/recency-service.ts");
-  assert.match(form,/pilot flying \(PF\)/i);assert.match(form,/Day take-offs/);assert.match(form,/Day approaches/);
+  assert.match(form,/Day take-offs/);assert.match(form,/Day approaches/);
   assert.doesNotMatch(service,/evaluatePassengerLandingIndicator/);assert.match(service,/evaluatePassengerCurrencyMode/);
 });
 
