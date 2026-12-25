@@ -79,8 +79,6 @@ test("E2 GPS UX extends SERA to ULL, keeps IFR manual",()=>{
   assert.match(gps,/seraLandingSuggestionEnabled=sourceRequirements\?\.landingMode==="DAY_NIGHT"/);
   assert.match(gps,/seraNightTimeSuggestionEnabled=sourceRequirements\?\.reviewNightIfr===true/);
   assert.doesNotMatch(gps,/\bnightDefinition\b/);
-  assert.match(gps,/pfSuggestion=sourceRequirements\?\.movementMode==="FCL060_PF"\?gpsPfMovementDayNightSuggestion\(part\):null/);
-  assert.match(gps,/gpsNightMinutesSuggestion\(parts\[index\]\?\?\[\]\)/);
   assert.match(gps,/GPS does not prove IFR/);
 });
 

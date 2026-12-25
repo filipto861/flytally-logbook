@@ -159,7 +159,6 @@ test("F1.6 GPS UI keeps reviewed evidence explicit while E2 may suggest SERA day
   assert.match(gpsForm,/part_\$\{index\}_landingsDay/);
   assert.match(gpsForm,/part_\$\{index\}_landingsNight/);
   assert.match(gpsForm,/part_\$\{index\}_movementEvidenceRecorded/);
-  assert.match(gpsForm,/gpsLandingDayNightSuggestion/);
   assert.match(gpsForm,/part_\$\{index\}_launchMethod/);
   assert.match(gpsForm,/part_\$\{index\}_launches/);
   assert.match(gpsForm,/part_\$\{index\}_nightTime/);

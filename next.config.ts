@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { assertCommercialProductionBuildSafe } from "./lib/commercial-build-guard.ts";
+import { SERVER_ACTION_BODY_BYTES } from "./lib/track-upload.ts";
 
 assertCommercialProductionBuildSafe(process.env);
 
@@ -36,7 +37,7 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   compress: true,
   outputFileTracingIncludes: { "/*": ["./data/airports.csv"] },
-  experimental: { serverActions: { bodySizeLimit: "4mb" } },
+  experimental: { serverActions: { bodySizeLimit: SERVER_ACTION_BODY_BYTES } },
   async headers(){
     return[
       {source:"/:path*",headers:securityHeaders},

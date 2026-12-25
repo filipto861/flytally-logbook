@@ -1,4 +1,5 @@
 import { aircraftCategoryCapabilities } from "./aircraft-category.ts";
+import type { CivilTwilightMovementSuggestion } from "./civil-twilight.ts";
 
 /**
  * "Were you the pilot flying?" has no default. The database column is NOT NULL, so a stored `false`
@@ -36,6 +37,19 @@ type LandingReview={starts:string;landingsDay:string;landingsNight:string;landin
 export function reviewWithLandingTotal<T extends LandingReview>(review:T,starts:string):T{
   const split=review.landingSplitSource==="SUGGESTED"?{landingsDay:"",landingsNight:"",landingSplitSource:"UNSET"}:{};
   return{...review,...split,starts,pfMovement:review.pfMovement==="no"?"no":"",takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:""};
+}
+
+/** PF take-offs cannot exceed the flight's total. Approaches have no such limit, because one that ends in a go-around has no landing. */
+export function pilotFlyingCountError(counts:{takeoffsDay:unknown;takeoffsNight:unknown},landingTotal:number){
+  const takeoffs=Number(counts.takeoffsDay)+Number(counts.takeoffsNight);
+  if(takeoffs>landingTotal)return`PF take-offs (${takeoffs}) cannot exceed the reviewed total of ${landingTotal} landing${landingTotal===1?"":"s"}.`;
+  return"";
+}
+
+/** PF counts to offer after a Yes: the GPS suggestion while it fits the reviewed landing total, otherwise blank for the pilot to fill in. */
+export function suggestedPilotFlyingCounts(suggestion:CivilTwilightMovementSuggestion|null,landingTotal:string){
+  if(suggestion?.status!=="AVAILABLE"||suggestion.approachesDay+suggestion.approachesNight!==Number(landingTotal)||landingTotal.trim()==="")return{takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:""};
+  return{takeoffsDay:String(suggestion.takeoffsDay),takeoffsNight:String(suggestion.takeoffsNight),approachesDay:String(suggestion.approachesDay),approachesNight:String(suggestion.approachesNight)};
 }
 
 /**

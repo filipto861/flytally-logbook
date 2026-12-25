@@ -204,7 +204,7 @@ function trackFile(day:string){
 test("GPS import follows the same pilot-flying rule",{skip:!enabled},async()=>{
   const importForm=(day:string,values:Record<string,string>)=>{
     const form=fields({registration:"OK-E2E",aircraftType:"Bristell B23",evidence:"EASA",aircraftClass:"SEP",regulatoryCategory:"AEROPLANE",role:"PIC",operationType:"SP",engineType:"SE",billingBasis:"",billingShare:"1",
-      partCount:"1",part_0_roleCrew_mode:"INHERIT",splitIndices:"",gpsWarningReviewed:"yes",part_0_date:day,part_0_offBlock:"12:00",part_0_takeoff:"12:05",part_0_landing:"12:45",part_0_onBlock:"12:50",part_0_departure:"LKLT",part_0_arrival:"LKPR",
+      partCount:"1",part_0_roleCrew_mode:"INHERIT",splitIndices:"",gpsWarningReviewed:"yes",part_0_date:day,part_0_offBlock:"12:00",part_0_takeoff:"12:05",part_0_landing:"12:45",part_0_onBlock:"12:50",part_0_blockTimesConfirmed:"yes",part_0_departure:"LKLT",part_0_arrival:"LKPR",
       part_0_starts:"1",part_0_landingsDay:"1",part_0_landingsNight:"0",part_0_takeoffsDay:"1",part_0_takeoffsNight:"0",part_0_approachesDay:"1",part_0_approachesNight:"0",part_0_nightTime:"",part_0_ifrTime:"",...values});
     form.set("kml",trackFile(day));return form;
   };
