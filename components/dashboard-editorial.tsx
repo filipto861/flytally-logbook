@@ -16,7 +16,7 @@ export function DashboardEditorial({data,recencySnapshot,actionCount,attentionCo
   // "not-evaluated" stays neutral: no rule was checked, so it is neither OK nor a problem.
   // "attention" covers incomplete evidence too: it must NOT be relabelled "Not current".
   const recencyTone=recencySnapshot?.status==="ok"?"ok":recencySnapshot?.status==="warning"?"warning":recencySnapshot?.status==="attention"?"review":"unknown";
-  const recencyHeadline=recencyTone==="ok"?"Last check: OK":recencyTone==="warning"?"Last check: Due soon":recencyTone==="review"?"Last check: Needs review":recencySnapshot?"Nothing evaluated":"Not assessed";
+  const recencyHeadline=recencyTone==="ok"?"Last check: OK":recencyTone==="warning"?"Last check: Due soon":recencyTone==="review"?"Last check: Needs review":recencySnapshot?"Aeroplane: not evaluated":"Not assessed";
   const credentialOverview=buildCredentialOverview({licences,qualifications,documents,asOf,laplRecency});
   const laplRatingStatus=["CURRENT","NOT CURRENT","UNVERIFIED"].includes(credentialOverview.ratings.status);
   const credentialCategories=[

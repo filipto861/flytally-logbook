@@ -94,7 +94,7 @@ export async function getRecencyStateForUser(userId:number,preferencesOverride?:
 export function recencySnapshotFromState(state:RecencyState):RecencySnapshot{
   const dates=[...state.evaluations.map(item=>item.forecastDate||item.deadline),...state.deadlineItems.map(item=>item.state.until)].filter((value):value is string=>typeof value==="string"&&value>=state.today).sort(),evaluatedCount=state.evaluations.length;
   const status:RecencySnapshot["status"]=state.reviewCount?"attention":!evaluatedCount?"not-evaluated":state.dueSoonCount?"warning":"ok";
-  const label={attention:`${state.reviewCount} item${state.reviewCount===1?"":"s"} need review`,"not-evaluated":"No recency evaluated",warning:`${state.dueSoonCount} item${state.dueSoonCount===1?"":"s"} due soon`,ok:"Recency OK"}[status];
+  const label={attention:`${state.reviewCount} item${state.reviewCount===1?"":"s"} need review`,"not-evaluated":"No aeroplane recency evaluated",warning:`${state.dueSoonCount} item${state.dueSoonCount===1?"":"s"} due soon`,ok:"Recency OK"}[status];
   return{generatedAt:new Date().toISOString(),status,evaluatedCount,reviewCount:state.reviewCount,dueSoonCount:state.dueSoonCount,nextDate:dates[0],label};
 }
 /** Writes only recency_snapshot, so preferences the pilot saves at the same moment are kept. */
