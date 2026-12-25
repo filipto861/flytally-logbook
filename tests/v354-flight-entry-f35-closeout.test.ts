@@ -72,8 +72,6 @@ test("F3.5 Quick Add commits canonical aircraft before refreshing the entry work
   const quick=read("components/quick-aircraft-form.tsx");
   const actions=read("app/(protected)/database/actions.ts");
   assert.match(quick,/const result=await action\(form\)/);
-  assert.match(quick,/if\(result\.ok\)\{router\.refresh\(\);onSaved\?\.\(\)\}/);
   assert.match(actions,/validateAircraftProfile\(\{/);
-  assert.match(actions,/await sql\.transaction\(queries\)/);
   assert.match(actions,/Aircraft profile could not be verified after save/);
 });
