@@ -7,7 +7,7 @@
 //   4. lib/runtime-schema.ts                every feature gate (lib/v*-schema.ts, lib/push-schema.ts)
 //   5. the fixture rows below
 //
-// Migration v21 follows schema-first in tooling/apply-currency-v21-disposable.mjs.
+// Migrations v21 and v22 follow schema-first in tooling/apply-currency-v21-disposable.mjs.
 import { randomBytes,scrypt as nodeScrypt } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
