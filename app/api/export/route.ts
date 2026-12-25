@@ -1,6 +1,7 @@
 import { getSession } from "@/lib/auth/session";
 import { sql } from "@/lib/db";
-import { buildAccountBackup } from "@/lib/account-backup";
+import { openAccountBackup } from "@/lib/account-backup";
+import { backupBody } from "@/lib/portable-backup-stream";
 import { csvCell } from "@/lib/csv-cell";
 import { recordedHourlyRate } from "@/lib/currency-rate-snapshot";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
@@ -8,6 +9,7 @@ import { logbookScopeIncludesFstd,normalizeLogbookOutputCategory,normalizeLogboo
 import { normalizeOutputDateRange,outputRangeFileToken } from "@/lib/output-range";
 
 export const dynamic="force-dynamic";
+export const maxDuration=300;
 
 const clean=(value:unknown)=>{const text=String(value??"").trim();return ["nan","null","undefined"].includes(text.toLowerCase())?"":text};
 const xml=(value:unknown)=>clean(value).replace(/[<>&'\"]/g,char=>({"<":"&lt;",">":"&gt;","&":"&amp;","'":"&apos;",'"':"&quot;"}[char]!));
@@ -41,8 +43,8 @@ export async function GET(request:Request){
   const stamp=new Date().toISOString().slice(0,10);
 
   if(format==="json"){
-    const {json}=await buildAccountBackup(session.userId);
-    return new Response(json,{headers:{"content-type":"application/json; charset=utf-8","content-disposition":`attachment; filename=flytally-backup-${stamp}.json`,"cache-control":"private, no-store"}});
+    const {text}=await openAccountBackup(session.userId);
+    return new Response(backupBody(text,error=>console.error("backup-download-failed",{userId:session.userId,error})),{headers:{"content-type":"application/json; charset=utf-8","content-disposition":`attachment; filename=flytally-backup-${stamp}.json`,"cache-control":"private, no-store"}});
   }
 
   const range=normalizeOutputDateRange(url.searchParams.get("from"),url.searchParams.get("to"));
