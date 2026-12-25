@@ -1,6 +1,6 @@
 import { resolveRegulatoryAircraftCategory } from "./aircraft-category.ts";
 import { allocatedFunctionTimes,formatEasaDuration,ULL_BLOCK_REQUIRED,ullBlockTimesMissing } from "./easa-logbook.ts";
-import { LANDINGS_REQUIRED_STORED,landingsUnconfirmed } from "./landing-evidence.ts";
+import { landingsUnconfirmed,LANDINGS_REQUIRED_STORED,movementsUnconfirmed,MOVEMENTS_REQUIRED_STORED } from "./entry-counts.ts";
 import { PILOT_FLYING_REQUIRED_STORED,pilotFlyingUnconfirmed,type PilotFlyingConfirmation } from "./pilot-flying.ts";
 import { isAuxiliaryLogbookRole,pilotInCommandName } from "./logbook-print.ts";
 import { roleRequiresMultiPilotOperation } from "./professional-context.ts";
@@ -163,8 +163,9 @@ export function pilotFlyingCompliance(row:Record<string,unknown>,confirmation:Pi
 }
 
 /** Kept apart for the same reason: a stored zero does not say whether the pilot entered it. */
-export function landingEntryCompliance(row:Record<string,unknown>,confirmed=false):ComplianceIssue[]{
-  return!row.certified_at&&landingsUnconfirmed(row,confirmed)?[issue("landings","landings_day",LANDINGS_REQUIRED_STORED)]:[];
+export function entryCountCompliance(row:Record<string,unknown>,confirmed=false):ComplianceIssue[]{
+  if(row.certified_at)return[];
+  return[...(landingsUnconfirmed(row,confirmed)?[issue("landings","landings_day",LANDINGS_REQUIRED_STORED)]:[]),...(movementsUnconfirmed(row,confirmed)?[issue("movements","takeoffs_day",MOVEMENTS_REQUIRED_STORED)]:[])];
 }
 
 export function fstdCompliance(row:Record<string,unknown>):ComplianceIssue[]{

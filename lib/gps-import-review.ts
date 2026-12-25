@@ -1,5 +1,5 @@
 import { LAUNCH_METHODS } from "./flight-input.ts";
-import { gpsLandingDayNightSuggestion,gpsPfMovementDayNightSuggestion,type CivilTwilightLandingSuggestion,type CivilTwilightNightTimeSuggestion } from "./civil-twilight.ts";
+import { gpsFlightNightMinutesSuggestion,gpsLandingDayNightSuggestion,gpsPfMovementDayNightSuggestion,type CivilTwilightLandingSuggestion,type CivilTwilightNightTimeSuggestion } from "./civil-twilight.ts";
 import { formatEasaDuration } from "./easa-logbook.ts";
 import type { GpsImportSourceRequirements } from "./gps-import-integrity.ts";
 import { initialPilotFlyingAnswer,pilotFlyingCountError } from "./pilot-flying.ts";
@@ -62,6 +62,11 @@ export function withLandingSuggestion(review:GpsFlightReview,suggestion:CivilTwi
   if(review.landingSplitSource!=="UNSET"||review.landingsDay||review.landingsNight)return review;
   if(suggestion.status!=="AVAILABLE"||Number(review.starts)!==suggestion.total)return review;
   return{...review,landingsDay:String(suggestion.day),landingsNight:String(suggestion.night),landingSplitSource:"SUGGESTED"};
+}
+
+/** Night time to offer for each reviewed flight. It depends on the date and times in the form, not only on the log. */
+export function nightSuggestions(parts:KmlPoint[][],times:Array<Pick<GpsFlightReview,"date"|"offBlock"|"takeoff"|"landing"|"onBlock">>){
+  return times.map((flight,index)=>gpsFlightNightMinutesSuggestion(parts[index]??[],flight));
 }
 
 /** Offers the GPS night time and takes it back when it is no longer available. What the pilot typed stays. */

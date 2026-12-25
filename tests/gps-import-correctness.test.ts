@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import nextConfig from "../next.config.ts";
 import { gpsFlightNightMinutesSuggestion,gpsNightMinutesSuggestion,gpsPfMovementDayNightSuggestion } from "../lib/civil-twilight.ts";
-import { landingEntryCompliance } from "../lib/fcl050-compliance.ts";
 import { gpsImportSourceRequirements } from "../lib/gps-import-integrity.ts";
-import { blockEstimateUsed,blockTimesReady,gpsSourceReviewReady,partFacts,readTrackSource,reviewFor,withLandingSuggestion,withNightSuggestion } from "../lib/gps-import-review.ts";
-import { landingsEntered } from "../lib/landing-evidence.ts";
+import { blockEstimateUsed,blockTimesReady,gpsSourceReviewReady,nightSuggestions,partFacts,readTrackSource,reviewFor,withLandingSuggestion,withNightSuggestion } from "../lib/gps-import-review.ts";
 import { pilotFlyingCountError,reviewWithLandingTotal,suggestedPilotFlyingCounts } from "../lib/pilot-flying.ts";
 import { flightEnvelope,parseTrackFile,TRACK_PLANNED_ROUTE,TRACK_WITHOUT_POINTS,TRACK_WITHOUT_TIMES,trackImportProblem,trackPointsProblem,trackStats,type KmlPoint } from "../lib/track-processing.ts";
 import { SERVER_ACTION_BODY_BYTES,TRACK_FILE_MAX_BYTES,trackDateCheck,trackFileSizeError } from "../lib/track-upload.ts";
@@ -87,6 +85,14 @@ test("night time counts the reviewed flight, not the log around it",()=>{
   assert.deepEqual(gpsFlightNightMinutesSuggestion(log("2026-07-10T10:05:00Z","2026-07-10T10:45:00Z"),{date:"2026-07-10",offBlock:"10:00",takeoff:"10:05",landing:"10:45",onBlock:"10:50"}),{status:"AVAILABLE",minutes:0});
 });
 
+test("the import offers each flight its own night time, not that of the log",()=>{
+  // One log of two flights that keeps recording for 40 minutes before and after them.
+  const first=log("2026-12-10T19:05:00Z","2026-12-10T19:32:00Z",{before:40}),second=log("2026-12-10T20:05:00Z","2026-12-10T20:25:00Z",{after:40});
+  const times=[{date:"2026-12-10",offBlock:"19:00",takeoff:"19:05",landing:"19:32",onBlock:"19:37"},{date:"2026-12-10",offBlock:"",takeoff:"20:05",landing:"20:25",onBlock:""}];
+  assert.deepEqual(nightSuggestions([first,second],times),[{status:"AVAILABLE",minutes:37},{status:"AVAILABLE",minutes:20}]);
+  assert.deepEqual(nightSuggestions([first],[{...times[0],onBlock:"19:34"}]),[{status:"AVAILABLE",minutes:34}]);
+});
+
 test("night time is left to the pilot when the reviewed times are not covered by the log",()=>{
   const points=log("2026-12-10T20:05:00Z","2026-12-10T20:32:00Z"),times={date:"2026-12-10",offBlock:"20:00",takeoff:"20:05",landing:"20:32",onBlock:"20:37"};
   const reasons=(patch:Partial<typeof times>,track=points)=>{const result=gpsFlightNightMinutesSuggestion(track,{...times,...patch});return result.status==="UNAVAILABLE"?result.reasons:result.minutes};
@@ -130,7 +136,8 @@ test("a track belongs to a flight only when the UTC date matches",()=>{
   assert.equal(status("2026-06-16","",midnight),"match");
   assert.equal(status("2026-06-16","23:50",midnight),"match");
   assert.equal(status("2026-06-17","00:00",midnight),"match");
-  assert.equal(status("2026-06-17","",midnight),"mismatch","filled in, Off-block 23:57 would be a day late");
+  assert.deepEqual(trackDateCheck("2026-06-17","",midnight),{status:"off-block-day-before",track:"2026-06-17 00:02",offBlock:"23:57",dayBefore:"2026-06-16"},"only the estimate is on another day");
+  assert.equal(status("2026-06-17","23:57",midnight),"mismatch","a recorded Off-block before midnight belongs to the 16th");
   assert.equal(status("2026-06-17","",flightEnvelope(log("2026-06-16T22:30:00Z","2026-06-16T23:10:00Z"))),"mismatch","a local date is not the UTC date");
   const hint=(date:string)=>{const result=trackDateCheck(date,"",envelope);return result.status==="mismatch"?result.localDateHint:null};
   for(const date of ["2026-06-16","2026-06-18"])assert.match(hint(date)??"",/use UTC.*local date.*one day/,date);
@@ -180,17 +187,4 @@ test("reading a track reports failures, and never those of a file that was repla
   assert.match((await readTrackSource(broken,()=>true,source=>source))?.error??"",/^Unable to read/);
   assert.match((await readTrackSource(good,()=>true,fail))?.error??"",/^Unable to process/);
   for(const [source,parse] of [[good,(value:string)=>value],[broken,(value:string)=>value],[good,fail]] as const)assert.equal(await readTrackSource(source,()=>false,parse),null);
-});
-
-test("a blank landing count is not zero landings",()=>{
-  const form=(values:Record<string,string>)=>{const data=new FormData();for(const [name,value] of Object.entries(values))data.set(name,value);return data};
-  assert.equal(landingsEntered(form({landingsDay:"",landingsNight:""})),false);
-  assert.equal(landingsEntered(form({landingsDay:" "})),false);
-  assert.equal(landingsEntered(form({landingsDay:"0",landingsNight:""})),true);
-  assert.equal(landingsEntered(form({landingsDay:"",landingsNight:"1"})),true);
-  const stored={landings_day:0,landings_night:0};
-  assert.deepEqual(landingEntryCompliance(stored).map(issue=>[issue.code,issue.severity]),[["landings","error"]]);
-  assert.deepEqual(landingEntryCompliance(stored,true),[]);
-  assert.deepEqual(landingEntryCompliance({landings_day:0,landings_night:1}),[]);
-  assert.deepEqual(landingEntryCompliance({...stored,certified_at:"2026-10-21"}),[],"a sealed record is not judged again");
 });

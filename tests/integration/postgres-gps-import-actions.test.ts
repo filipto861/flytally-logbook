@@ -12,7 +12,7 @@ const PILOT=9001;
 type State={error?:string;success?:string;redirectTo?:string;trackDateMismatch?:boolean};
 type Action=(state:State,form:FormData)=>Promise<State>;
 type FlightAction=(id:number,state:State,form:FormData)=>Promise<State>;
-let flights:{createFlight:Action;updateFlight:FlightAction;importKmlFlight:Action;attachKmlTrack:FlightAction;applyGpsTimes:FlightAction};
+let flights:{createFlight:Action;updateFlight:FlightAction;importKmlFlight:Action;attachKmlTrack:FlightAction;applyGpsTimes:FlightAction;redetectFlightAirports:FlightAction};
 let certifyFlight:(id:number,form:FormData)=>Promise<void>;
 
 function psql(statement:string){
@@ -161,7 +161,7 @@ test("a matching track changes the flight only when the pilot asks for it",{skip
 
 test("a flight without an entered landing count can be drafted but not certified",{skip:!enabled},async()=>{
   const total=count("flights");
-  assert.match((await run(flights.createFlight({},manualForm({intent:"certify"})))).error??"",/number of landings/);
+  assert.match((await run(flights.createFlight({},manualForm({intent:"certify"})))).error??"",/landing count/);
   assert.equal(count("flights"),total,"nothing is written");
 
   const id=savedId(await run(flights.createFlight({},manualForm())));
@@ -170,18 +170,91 @@ test("a flight without an entered landing count can be drafted but not certified
   psql(`UPDATE flights SET movement_evidence_recorded=true WHERE id=${id}`);
   await certifyFlight(id,confirm);
   assert.equal(row(id).certified_at,null,"a stored zero is not an entered zero");
-  assert.match((await run(flights.updateFlight(id,{},manualForm({intent:"certify"})))).error??"",/number of landings/);
+  assert.match((await run(flights.updateFlight(id,{},manualForm({intent:"certify"})))).error??"",/landing count/);
 
-  assert.match((await run(flights.updateFlight(id,{},manualForm({intent:"certify",landingsDay:"0"})))).redirectTo??"",/certified=1/);
+  assert.match((await run(flights.updateFlight(id,{},manualForm({intent:"certify",landingsDay:"0",landingsNight:"0"})))).redirectTo??"",/certified=1/);
   assert.equal(row(id).starts,0,"an entered zero is certified as zero");
 });
 
 test("a sailplane flight needs an entered launch count",{skip:!enabled},async()=>{
   psql(`INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,evidence,default_role,billing_basis,default_price_per_hour,active) VALUES(${PILOT},'OK-GLD1','L-13','LET','L-13','GLIDER','SAILPLANE','EASA','PIC','',0,1)`);
-  const glider=(launches:string)=>manualForm({date:"2026-10-14",registration:"OK-GLD1",aircraftType:"L-13",aircraftClass:"GLIDER",regulatoryCategory:"SAILPLANE",launchMethod:"WINCH",launches,landingsDay:"1",intent:"certify"}),total=count("flights");
+  const glider=(launches:string)=>manualForm({date:"2026-10-14",registration:"OK-GLD1",aircraftType:"L-13",aircraftClass:"GLIDER",regulatoryCategory:"SAILPLANE",launchMethod:"WINCH",launches,landingsDay:"1",landingsNight:"0",intent:"certify"}),total=count("flights");
   for(const launches of ["","0"])assert.match((await run(flights.createFlight({},glider(launches)))).error??"",/at least one sailplane launch/);
   assert.equal(count("flights"),total);
   const saved=await run(flights.createFlight({},glider("2"))),id=savedId(saved);
   assert.equal(row(id).launches,2);
   assert.ok(row(id).certified_at,JSON.stringify(saved));
+});
+
+test("every landing count that is shown must be filled in to certify, on create and edit",{skip:!enabled},async()=>{
+  const total=count("flights"),counts=(landingsDay:string,landingsNight:string)=>manualForm({date:"2026-10-13",intent:"certify",landingsDay,landingsNight});
+  for(const [day,night] of [["","0"],["0",""],["1",""]])assert.match((await run(flights.createFlight({},counts(day,night)))).error??"",/every landing count/,`${day}/${night}`);
+  assert.equal(count("flights"),total);
+  const zero=savedId(await run(flights.createFlight({},counts("0","0"))));
+  assert.deepEqual([row(zero).landings_day,row(zero).certified_at!==null],[0,true]);
+
+  const stored=draft({date:"2026-10-12",movement_evidence_recorded:"true"}),cleared=(day:string,night="0")=>manualForm({date:"2026-10-12",intent:"certify",landingsDay:day,landingsNight:night});
+  assert.match((await run(flights.updateFlight(stored,{},cleared("")))).error??"",/every landing count/);
+  assert.deepEqual([row(stored).landings_day,row(stored).certified_at],[1,null],"the stored flight is unchanged");
+});
+
+test("a cleared sailplane landing field is not certified as zero",{skip:!enabled},async()=>{
+  psql(`INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,evidence,default_role,billing_basis,default_price_per_hour,active) VALUES(${PILOT},'OK-GLD2','L-13','LET','L-13','GLIDER','SAILPLANE','EASA','PIC','',0,1)`);
+  const glider=(landingsDay:string,patch:Record<string,string>={})=>{const form=manualForm({date:"2026-10-11",registration:"OK-GLD2",aircraftType:"L-13",aircraftClass:"GLIDER",regulatoryCategory:"SAILPLANE",launchMethod:"WINCH",launches:"1",landingsDay,...patch});if(!("landingsNight" in patch))form.delete("landingsNight");return form};
+  const id=savedId(await run(flights.createFlight({},glider("1"))));
+  // The second form is what an open page of the previous version still sends.
+  for(const form of [glider("",{intent:"certify"}),glider("",{intent:"certify",landingsNight:"0"})])assert.match((await run(flights.updateFlight(id,{},form))).error??"",/every landing count/);
+  assert.deepEqual([row(id).landings_day,row(id).certified_at],[1,null]);
+  assert.match((await run(flights.updateFlight(id,{},glider("0",{intent:"certify"})))).redirectTo??"",/certified=1/);
+  assert.deepEqual([row(id).landings_day,row(id).starts],[0,1]);
+});
+
+test("blank PF counts are never certified as zero",{skip:!enabled},async()=>{
+  const counts={takeoffsDay:"1",takeoffsNight:"0",approachesDay:"1",approachesNight:"0"},form=(patch:Record<string,string>)=>manualForm({date:"2026-10-10",landingsDay:"1",landingsNight:"0",movementEvidenceRecorded:"yes",...counts,...patch}),total=count("flights");
+  for(const name of Object.keys(counts))assert.match((await run(flights.createFlight({},form({intent:"certify",[name]:""})))).error??"",/every take-off and approach count/,name);
+  assert.equal(count("flights"),total);
+  // A draft may leave them blank. The stored zeros are then not certified without the form.
+  const id=savedId(await run(flights.createFlight({},form({takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:""})))),confirm=new FormData();confirm.set("confirm","certify");
+  await certifyFlight(id,confirm);
+  assert.equal(row(id).certified_at,null);
+  assert.match((await run(flights.updateFlight(id,{},form({intent:"certify",takeoffsDay:"0",approachesDay:"0"})))).redirectTo??"",/certified=1/);
+  assert.deepEqual([row(id).takeoffs_day,row(id).approaches_day],[0,0],"entered zeros are certified");
+});
+
+test("a take-off just after midnight is not refused as another date",{skip:!enabled},async()=>{
+  const file=()=>gpx({date:"2026-10-20",takeoff:"00:02",landing:"00:45"}),apply=(id:number)=>run(flights.applyGpsTimes(id,{},new FormData()));
+  const unknown=draft(),before=row(unknown);
+  assert.match((await run(flights.attachKmlTrack(unknown,{},attachForm(file(),"fillBlank")))).error??"",/estimated Off-block 23:57 falls on the previous UTC day\. Enter Off-block yourself.*2026-10-19/);
+  assert.equal(count(`flight_tracks WHERE flight_id=${unknown}`),0);
+  assert.match((await run(flights.attachKmlTrack(unknown,{},attachForm(file())))).success??"",/not changed/);
+  assert.match((await apply(unknown)).error??"",/not applied.*estimated Off-block 23:57 falls on the previous UTC day/);
+  assert.deepEqual(row(unknown),before);
+
+  const recorded=draft({off_block:"00:00",takeoff:"00:01",landing:"00:44",on_block:"00:52",pic_minutes:52});
+  assert.equal((await run(flights.attachKmlTrack(recorded,{},attachForm(file())))).error,undefined);
+  assert.match((await apply(recorded)).success??"",/Off-block 00:00 and On-block 00:52 UTC were kept/);
+  assert.deepEqual([row(recorded).off_block,row(recorded).takeoff,row(recorded).landing,row(recorded).on_block,row(recorded).pic_minutes],["00:00","00:02","00:45","00:52",52]);
+
+  // The other way round: the pilot left before midnight, the estimate is after it.
+  const long=draft({date:"2026-10-19",off_block:"23:50",on_block:"00:55",pic_minutes:65});
+  assert.equal((await run(flights.attachKmlTrack(long,{},attachForm(gpx({date:"2026-10-20",takeoff:"00:08",landing:"00:45"}))))).error,undefined);
+  assert.match((await apply(long)).success??"",/Off-block 23:50 and On-block 00:55 UTC were kept/);
+  assert.deepEqual([row(long).off_block,row(long).takeoff,row(long).pic_minutes],["23:50","00:08",65]);
+});
+
+test("airports are detected only from a track of the flight's date",{skip:!enabled},async()=>{
+  psql(`INSERT INTO airports(user_id,ident,name,latitude_deg,longitude_deg,source,active) VALUES(${PILOT},'ZZDEP','Test departure',50,14,'custom',1)`);
+  const detect=(id:number)=>run(flights.redetectFlightAirports(id,{},new FormData()));
+  const right=draft();
+  await run(flights.attachKmlTrack(right,{},attachForm(gpx())));
+  assert.match((await detect(right)).success??"",/ZZDEP/);
+  assert.equal(row(right).departure,"ZZDEP");
+
+  const other=draft({date:"2026-05-01",departure:"LKLT"}),before=row(other);
+  await run(flights.attachKmlTrack(other,{},attachForm(gpx(),"attachOtherDate")));
+  assert.match((await detect(other)).error??"",/Airports were not detected\. The track takes off on 2026-10-20 12:05 UTC, but this flight is recorded on 2026-05-01/);
+  const route=draft(),routeBefore=row(route);
+  await run(flights.attachKmlTrack(route,{},attachForm(gpx({timed:false}))));
+  assert.match((await detect(route)).error??"",/no usable UTC times/);
+  assert.deepEqual([row(other),row(route)],[before,routeBefore]);
 });

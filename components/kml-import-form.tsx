@@ -18,13 +18,13 @@ import { FLIGHT_NOTE_MAX,LAUNCH_METHODS } from "@/lib/flight-input";
 import { useSelectAddedAircraft } from "@/components/added-aircraft";
 import { pilotFlyingCountError,reviewWithLandingTotal,suggestedPilotFlyingCounts } from "@/lib/pilot-flying";
 import { trackFileSizeError } from "@/lib/track-upload";
-import { blockEstimateUsed,blockTimesReady,gpsSourceReviewReady,partFacts,readTrackSource,reviewFor,withLandingSuggestion,withNightSuggestion,type GpsFlightReview as Review } from "@/lib/gps-import-review";
+import { blockEstimateUsed,blockTimesReady,gpsSourceReviewReady,partFacts,readTrackSource,reviewFor,nightSuggestions,withLandingSuggestion,withNightSuggestion,type GpsFlightReview as Review } from "@/lib/gps-import-review";
 import { PilotFlyingQuestion } from "@/components/pilot-flying-question";
 import { DurationField } from "@/components/duration-field";
 import { ENGINE_TYPES,formatEasaDuration,OPERATION_TYPES } from "@/lib/easa-logbook";
 import { roleCrewSpec } from "@/lib/role-crew";
 import type { ConnectedPicOption } from "@/lib/flight-connected-crew";
-import { gpsFlightNightMinutesSuggestion,type CivilTwilightNightTimeSuggestion } from "@/lib/civil-twilight";
+import { type CivilTwilightNightTimeSuggestion } from "@/lib/civil-twilight";
 
 const GpsImportReviewPlayer=dynamic(()=>import("@/components/gps-import-review-player").then(module=>module.GpsImportReviewPlayer),{ssr:false,loading:()=> <div className="track-map-loading">Loading visual GPS review…</div>});
 
@@ -217,10 +217,10 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
   },[analysis,cuts,registration,selectedProfile?.evidence,sourceRequirements?.landingMode,seraLandingSuggestionEnabled,facts]);
   // Night time belongs to the reviewed flight, so the suggestion follows the date and times in the form.
   const nightKey=seraNightTimeSuggestionEnabled?JSON.stringify(reviews.map(({date,offBlock,takeoff,landing,onBlock})=>({date,offBlock,takeoff,landing,onBlock}))):"";
-  const nightSuggestions=useMemo(()=>nightKey?(JSON.parse(nightKey) as Review[]).map((times,index)=>gpsFlightNightMinutesSuggestion(parts[index]??[],times)):[],[nightKey,parts]);
+  const offeredNight=useMemo(()=>nightKey?nightSuggestions(parts,JSON.parse(nightKey) as Review[]):[],[nightKey,parts]);
   useEffect(()=>{
-    setReviews(current=>current.map((review,index)=>withNightSuggestion(review,nightSuggestions[index])));
-  },[analysis,cuts,registration,sourceRequirements?.reviewNightIfr,seraNightTimeSuggestionEnabled,nightSuggestions]);
+    setReviews(current=>current.map((review,index)=>withNightSuggestion(review,offeredNight[index])));
+  },[analysis,cuts,registration,sourceRequirements?.reviewNightIfr,seraNightTimeSuggestionEnabled,offeredNight]);
   const gpsQualityNeedsAcknowledgement=Boolean(analysis&&(analysis.quality.status!=="good"||facts.some(fact=>fact.quality.status!=="good"))),reviewReadyCount=sourceRequirements?reviews.filter(review=>review.date&&gpsSourceReviewReady(review,sourceRequirements)&&blockTimesReady(review)).length:0;
   const ready=Boolean(selectedProfile&&sourceRequirements)&&parts.length>0&&billing!=="INVALID"&&commonRoleCrewReady&&overridesReady&&(!requiresOperationEngine||(operationType!==""&&engineType!==""))&&facts.every(fact=>fact.credible)&&reviews.length===parts.length&&reviews.every(review=>review.date&&gpsSourceReviewReady(review,sourceRequirements!)&&blockTimesReady(review))&&(!selectedBalloon||["FREE","TETHERED"].includes(balloonOperation))&&(!gpsQualityNeedsAcknowledgement||gpsWarningAcknowledged);
   const pilotFlyingUnanswered=sourceRequirements?.movementMode==="FCL060_PF"&&reviews.some(review=>!review.pfMovement);
@@ -371,7 +371,7 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
       </details>
       <div className="section-heading"><div><p className="eyebrow">FLIGHT DETAILS</p><h2>{parts.length===1?"Review flight":`Review ${parts.length} flights`}</h2><p className="muted">{detecting?"Detecting airports…":airportCount===0?"Airport catalogue is empty.":airportCount===-1?"Airport detection unavailable.":"Check the final logbook values below."}</p></div></div>
       <div className="flight-review-list">{parts.map((part,index)=>{
-        const review=reviews[index]||reviewFor(part),roleCrewOverride=roleCrewOverrides[index]??({mode:"INHERIT"} as PartRoleCrewOverride),resolvedBuffer:RoleCrewBuffer=roleCrewOverride.mode==="OVERRIDE"?roleCrewOverride:commonRoleCrewBuffer,resolvedRole=resolvedBuffer.role,overrideSpec=selectedProfile?roleCrewSpec(resolvedRole,selectedProfile.evidence):null,overrideInstructorRequired=overrideSpec?.instructor==="required_save",{stats,touches,credible,quality}=facts[index],detectedLandings=1+touches.length,options=airportOptions[index]||{departureCandidates:[],arrivalCandidates:[]},sourceReady=sourceRequirements?gpsSourceReviewReady(review,sourceRequirements):false,landingSuggestion=seraLandingSuggestionEnabled?facts[index].landing:null,pfOffered=suggestedPilotFlyingCounts(facts[index].pf,review.starts),pfCountError=review.pfMovement==="yes"?pilotFlyingCountError(review,Number(review.starts)):"",pfHelpId=`part-${index}-pf-suggestion`,estimatedBlock=blockEstimateUsed(review),nightTimeSuggestion=nightSuggestions[index]??null,landingHelpId=`part-${index}-landing-suggestion`,landingTotalMatchesSuggestion=landingSuggestion?.status==="AVAILABLE"&&Number(review.starts)===landingSuggestion.total;
+        const review=reviews[index]||reviewFor(part),roleCrewOverride=roleCrewOverrides[index]??({mode:"INHERIT"} as PartRoleCrewOverride),resolvedBuffer:RoleCrewBuffer=roleCrewOverride.mode==="OVERRIDE"?roleCrewOverride:commonRoleCrewBuffer,resolvedRole=resolvedBuffer.role,overrideSpec=selectedProfile?roleCrewSpec(resolvedRole,selectedProfile.evidence):null,overrideInstructorRequired=overrideSpec?.instructor==="required_save",{stats,touches,credible,quality}=facts[index],detectedLandings=1+touches.length,options=airportOptions[index]||{departureCandidates:[],arrivalCandidates:[]},sourceReady=sourceRequirements?gpsSourceReviewReady(review,sourceRequirements):false,landingSuggestion=seraLandingSuggestionEnabled?facts[index].landing:null,pfOffered=suggestedPilotFlyingCounts(facts[index].pf,review.starts),pfCountError=review.pfMovement==="yes"?pilotFlyingCountError(review,Number(review.starts)):"",pfHelpId=`part-${index}-pf-suggestion`,estimatedBlock=blockEstimateUsed(review),nightTimeSuggestion=offeredNight[index]??null,landingHelpId=`part-${index}-landing-suggestion`,landingTotalMatchesSuggestion=landingSuggestion?.status==="AVAILABLE"&&Number(review.starts)===landingSuggestion.total;
         return <article className={`flight-review-card${credible?"":" invalid-flight"}`} data-ready={sourceReady&&credible?"true":"false"} key={`${cuts.join("-")}-${index}`} tabIndex={-1}>
           <header><div><span>{parts.length>1?`FLIGHT ${index+1} OF ${parts.length}`:"FLIGHT"}</span><h2>{review.departure||"?"} → {review.arrival||"?"}</h2><p>{detectedLandings} {detectedLandings===1?"landing":"landings"} · GPS {quality.status.toUpperCase()} · {stats.distanceKm.toFixed(1)} km</p></div></header>
           {!credible?<p className="ground-flight-warning">This section contains no credible flight movement. Adjust or remove the split.</p>:quality.status!=="good"?<p className="track-time-warning"><b>Check this GPS section.</b> {quality.warnings.join(" ")}</p>:null}
