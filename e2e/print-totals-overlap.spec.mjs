@@ -45,6 +45,18 @@ test("an overlapping flight is named while editing and after saving, and saving 
   await expect(saved.first()).toContainText("These times overlap another flight");
 });
 
+test("a flight of the day without any time is named while entering",async({page})=>{
+  runBrowserSql(`INSERT INTO flights(id,user_id,date,evidence,registration,aircraft_type,aircraft_model,aircraft_class,regulatory_category,operation_type,engine_type,departure,arrival,role,starts,landings_day,commander) VALUES
+    (9974,9001,'2027-03-05','EASA','OK-E2E','B23','Bristell B23','SEP','AEROPLANE','SP','SE','LKLT','LKPR','PIC',1,1,'Browser Smoke Pilot');`);
+  await loginBrowserPilot(page,"/flights");
+  await page.goto("/flights/9971?tab=logbook");
+  await page.locator('.flight-form [name="date"]').fill("2027-03-05");
+  const check=page.locator(".flight-form [data-flight-overlap]");
+  await expect(check).toContainText("A flight in this aircraft on this date has no times recorded");
+  await expect(check.getByRole("link")).toHaveAttribute("href","/flights/9974");
+  await expectNoHorizontalOverflow(page);
+});
+
 test("printed rows show DRAFT outside any clipping and a date range is an extract",async({page})=>{
   await loginBrowserPilot(page,"/flights");
   await page.goto("/print?from=2027-03-01&to=2027-03-02");
