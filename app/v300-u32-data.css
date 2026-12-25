@@ -24,6 +24,9 @@
 .u32-recovery-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.5fr);gap:14px;align-items:start}
 .u32-recovery-primary>.backup-center{margin:0}
 .u32-portable-backup{display:grid;gap:16px;margin:0;position:sticky;top:18px}
+.backup-download-fallback{display:grid;gap:6px;justify-items:start;text-align:left}
+.stored-backup-actions:has(.backup-download-fallback){grid-column:1/-1;flex-wrap:wrap}
+.stored-backup-actions>:is(.form-error,.backup-download-fallback){flex:1 1 100%;order:1}
 .u32-portable-backup h2{margin:2px 0 5px}.u32-portable-backup p{margin:0}
 .u32-portable-backup .primary-button{text-align:center}
 .u32-portable-backup details{padding-top:12px;border-top:1px solid var(--line)}.u32-portable-backup summary{cursor:pointer;color:var(--muted);font-size:.75rem;font-weight:800}.u32-portable-backup details p{margin-top:9px;font-size:.72rem;line-height:1.5}
