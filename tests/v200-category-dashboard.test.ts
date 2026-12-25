@@ -32,5 +32,5 @@ test("v2.0-F preserves Dashboard-only Safety Pilot activity and canonical landin
   assert.match(source,/SUM\(block_minutes\) FILTER\(WHERE role='SAFETY PILOT'\).*safety_minutes/);
   assert.match(source,/stored_day_landings\+stored_night_landings>0 THEN stored_day_landings ELSE legacy_starts/);
   assert.match(source,/stored_day_landings\+stored_night_landings>0 THEN stored_day_landings\+stored_night_landings ELSE legacy_starts/);
-  assert.match(page,/safety pilot time · dashboard only/);
+  assert.match(page,/safety pilot \{.* · dashboard only/);
 });

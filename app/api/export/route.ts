@@ -5,6 +5,7 @@ import { backupBody } from "@/lib/portable-backup-stream";
 import { csvCell } from "@/lib/csv-cell";
 import { recordedHourlyRate } from "@/lib/currency-rate-snapshot";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
+import { landingCount,recordedLandings } from "@/lib/category-print";
 import { isAuxiliaryLogbookRole,logbookScopeIncludesFstd,normalizeLogbookOutputCategory,normalizeLogbookPrintScope } from "@/lib/logbook-print";
 import { normalizeOutputDateRange,outputRangeFileToken } from "@/lib/output-range";
 
@@ -71,7 +72,7 @@ export async function GET(request:Request){
           THEN MOD((split_part(f.on_block,':',1)::int*60+split_part(f.on_block,':',2)::int)-(split_part(f.off_block,':',1)::int*60+split_part(f.off_block,':',2)::int)+1440,1440) ELSE 0 END::int block_minutes,
         CASE WHEN f.takeoff~'^([01][0-9]|2[0-3]):[0-5][0-9]$' AND f.landing~'^([01][0-9]|2[0-3]):[0-5][0-9]$'
           THEN MOD((split_part(f.landing,':',1)::int*60+split_part(f.landing,':',2)::int)-(split_part(f.takeoff,':',1)::int*60+split_part(f.takeoff,':',2)::int)+1440,1440) ELSE 0 END::int air_minutes,
-        f.launch_method,f.launches,f.takeoffs_day,f.takeoffs_night,f.landings_day,f.landings_night,f.balloon_class,f.balloon_group,f.balloon_operation,
+        f.launch_method,f.launches,f.takeoffs_day,f.takeoffs_night,f.starts,f.landings_day,f.landings_night,f.balloon_class,f.balloon_group,f.balloon_operation,
         f.night_minutes,f.ifr_minutes,f.role,f.pic_minutes,f.copilot_minutes,f.dual_minutes,f.instructor_minutes,f.commander,f.instructor,f.verification_name,f.verification_reference,f.task,f.note,
         f.certified_at,f.record_revision,f.correction_reason,f.price_per_hour,f.price_currency_code,f.price_currency_minor_units,f.price_per_hour_decimal::text price_per_hour_decimal,f.billing_basis,COALESCE(t.track_count,0) track_count,COALESCE(t.gps_km,0) gps_km
       FROM flights f LEFT JOIN t ON t.flight_id=f.id
@@ -90,7 +91,7 @@ export async function GET(request:Request){
       AND (${auxiliary}='include' OR UPPER(TRIM(COALESCE(role,''))) NOT IN ('SAFETY PILOT','PAX','OBSERVER'))
     ORDER BY date,off_block,registration
   ` as Array<Record<string,unknown>>;
-  const rows:Array<Record<string,unknown>>=rawRows.map(row=>{const {block_minutes,air_minutes,logged_minutes,...rest}=row,rate=recordedHourlyRate(row);return{...rest,price_per_hour:rate.amount,price_currency_code:rate.currency,block_time:hm(block_minutes),air_time:hm(air_minutes),logged_time:hm(logged_minutes)}});
+  const rows:Array<Record<string,unknown>>=rawRows.map(row=>{const {block_minutes,air_minutes,logged_minutes,starts:_starts,...rest}=row,rate=recordedHourlyRate(row),landings=recordedLandings(row);return{...rest,landings_day:landings.day,landings_night:landings.night,price_per_hour:rate.amount,price_currency_code:rate.currency,block_time:hm(block_minutes),air_time:hm(air_minutes),logged_time:hm(logged_minutes)}});
 
   const fileBase=`flytally-logbook-${scope}-${outputRangeFileToken(range)}`;
   if(format==="xls"){
@@ -106,7 +107,7 @@ export async function GET(request:Request){
     const fstdRows=fstdRaw.map(row=>{const minutes=Math.max(0,Math.round(Number(row.total_minutes)||0));accumulatedFstd+=minutes;return{...row,total_time:hm(minutes),accumulated_time:hm(accumulatedFstd)}});
 
     // Auxiliary records are exported as rows, but no total counts them.
-    const counted=rows.filter(row=>!isAuxiliaryLogbookRole(row.role)),summarize=(key:(row:Record<string,unknown>)=>string)=>{const map=new Map<string,{flights:number;landings:number}>();for(const row of counted){const itemKey=key(row)||"—",value=map.get(itemKey)??{flights:0,landings:0};value.flights++;value.landings+=Number(row.landings_day||0)+Number(row.landings_night||0);map.set(itemKey,value)}return[...map].map(([name,value])=>({name,...value})).sort((a,b)=>b.flights-a.flights)};
+    const counted=rows.filter(row=>!isAuxiliaryLogbookRole(row.role)),summarize=(key:(row:Record<string,unknown>)=>string)=>{const map=new Map<string,{flights:number;landings:number}>();for(const row of counted){const itemKey=key(row)||"—",value=map.get(itemKey)??{flights:0,landings:0};value.flights++;value.landings+=landingCount(row);map.set(itemKey,value)}return[...map].map(([name,value])=>({name,...value})).sort((a,b)=>b.flights-a.flights)};
     const aircraftSummary=summarize(row=>clean(row.registration)||"—").map(row=>({registration:row.name,flights:row.flights,landings:row.landings}));
     const routeSummary=summarize(row=>`${clean(row.departure)||"—"}→${clean(row.arrival)||"—"}`).map(row=>{const [departure,arrival]=row.name.split("→");return{departure,arrival,flights:row.flights,landings:row.landings}});
     const airportCounts=new Map<string,number>();for(const row of counted)for(const airport of [row.departure,row.arrival]){const key=clean(airport);if(key)airportCounts.set(key,(airportCounts.get(key)||0)+1)}
@@ -119,7 +120,7 @@ export async function GET(request:Request){
       {metric:"Logged time",value:hm(totalLoggedMinutes)},
       {metric:"BLOCK",value:hm(totalBlockMinutes)},
       {metric:"AIR",value:hm(totalAirMinutes)},
-      {metric:"Landings",value:counted.reduce((total,row)=>total+Number(row.landings_day||0)+Number(row.landings_night||0),0)},
+      {metric:"Landings",value:counted.reduce((total,row)=>total+landingCount(row),0)},
       {metric:"FSTD",value:hm(accumulatedFstd)},
       {metric:"GPS km",value:counted.reduce((total,row)=>total+Number(row.gps_km||0),0).toFixed(1)}
     ];

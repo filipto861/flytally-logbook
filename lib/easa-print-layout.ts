@@ -1,4 +1,4 @@
-import { categoryPrintLoggedMinutes } from "./category-print.ts";
+import { categoryPrintLoggedMinutes,recordedLandings } from "./category-print.ts";
 import { isAuxiliaryLogbookRole } from "./logbook-print.ts";
 
 export type EasaPrintRecord=Record<string,unknown>&{kind:"flight"|"fstd";sortKey:string};
@@ -18,9 +18,9 @@ export function totalsForEasaRecord(row:EasaPrintRecord):EasaPageTotals{
   // flight-time totals. If the holder actually acts as PIC/co-pilot, that flight
   // should be recorded under the corresponding loggable pilot function instead.
   if(isAuxiliaryLogbookRole(row.role))return out;
-  const flight=categoryPrintLoggedMinutes(row),operation=String(row.operation_type??"SP").trim().toUpperCase(),engine=String(row.engine_type??"SE").trim().toUpperCase();
+  const flight=categoryPrintLoggedMinutes(row),landings=recordedLandings(row),operation=String(row.operation_type??"SP").trim().toUpperCase(),engine=String(row.engine_type??"SE").trim().toUpperCase();
   if(operation==="MP")out.mp=flight;else if(engine==="ME")out.spMe=flight;else out.spSe=flight;
-  out.flight=flight;out.landingsDay=n(row.landings_day);out.landingsNight=n(row.landings_night);out.night=n(row.night_minutes);out.ifr=n(row.ifr_minutes);out.pic=n(row.pic_minutes);out.copilot=n(row.copilot_minutes);out.dual=n(row.dual_minutes);out.instructor=n(row.instructor_minutes);
+  out.flight=flight;out.landingsDay=landings.day;out.landingsNight=landings.night;out.night=n(row.night_minutes);out.ifr=n(row.ifr_minutes);out.pic=n(row.pic_minutes);out.copilot=n(row.copilot_minutes);out.dual=n(row.dual_minutes);out.instructor=n(row.instructor_minutes);
   return out;
 }
 
