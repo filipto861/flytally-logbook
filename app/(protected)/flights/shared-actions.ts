@@ -1,5 +1,5 @@
 "use server";
-import { redirect } from "next/navigation";import { revalidatePath } from "next/cache";import { isParticipantOwnedFlight } from "@/lib/flight-participant-ownership";import { requireUser } from "@/lib/auth/require-user";import { sql } from "@/lib/db";import { ensureRuntimeSchema } from "@/lib/runtime-schema";import { flightFingerprint } from "@/lib/flight-dedup";import { canInviteAsPic,coPilotPossible,normalizeCrewRole,validCrewCombination,type PicCommanderBasis } from "@/lib/crew";import { notifyUser } from "@/lib/notifications";import { signVerificationPayload } from "@/lib/verification-signature";import { refreshRecencySnapshot } from "@/lib/recency-service";import { openSharedFlight } from "@/lib/shared-flight-access";import { sharedFlightCopy } from "@/lib/shared-flight-copy";import { holdConnection } from "@/lib/pilot-connection";import { findListedAircraft,lockAircraftAdds } from "@/lib/aircraft-list";import { REGISTRATION_SEPARATORS,registrationKey,storedRegistration } from "@/lib/aircraft-registration";import { resolvedPrice } from "@/lib/aircraft-rate";import { parseOptionalBilling } from "@/lib/billing";
+import { redirect } from "next/navigation";import { revalidatePath } from "next/cache";import { isParticipantOwnedFlight } from "@/lib/flight-participant-ownership";import { requireUser } from "@/lib/auth/require-user";import { sql } from "@/lib/db";import { ensureRuntimeSchema } from "@/lib/runtime-schema";import { flightFingerprint } from "@/lib/flight-dedup";import { canInviteAsPic,coPilotPossible,normalizeCrewRole,validCrewCombination,type PicCommanderBasis } from "@/lib/crew";import { notifyUser } from "@/lib/notifications";import { signVerificationPayload } from "@/lib/verification-signature";import { refreshRecencyAfter } from "@/lib/recency-service";import { openSharedFlight } from "@/lib/shared-flight-access";import { sharedFlightCopy } from "@/lib/shared-flight-copy";import { entryInTheWay } from "@/lib/shared-flight-entry";import { holdConnection } from "@/lib/pilot-connection";import { findListedAircraft,lockAircraftAdds } from "@/lib/aircraft-list";import { REGISTRATION_SEPARATORS,registrationKey,storedRegistration } from "@/lib/aircraft-registration";import { resolvedPrice } from "@/lib/aircraft-rate";import { parseOptionalBilling } from "@/lib/billing";
 const id=(value:unknown)=>{const parsed=Number(value);return Number.isSafeInteger(parsed)&&parsed>0?parsed:0};const text=(value:unknown)=>String(value??"").trim();const refresh=(sourceFlightId:number)=>{revalidatePath(`/flights/${sourceFlightId}`);revalidatePath(`/flights/${sourceFlightId}/audit`);revalidatePath("/connections");revalidatePath("/notifications");revalidatePath("/flights");revalidatePath("/dashboard");revalidatePath("/print")};const markRequestRead=(userId:number,participationId:number)=>sql`UPDATE user_notifications SET read_at=COALESCE(read_at,NOW()) WHERE user_id=${userId} AND href=${`/connections/shared/${participationId}`}`;
 /** Locks the source flight before the request, in the order in which a correction and a removal take them. */
 const holdRequest=(participationId:number,userId:number)=>[
@@ -8,11 +8,14 @@ const holdRequest=(participationId:number,userId:number)=>[
 ];
 async function materializeParticipation(participationId:number,userId:number){
  const source=await openSharedFlight(participationId,userId);if(!source)return 0;
- if(source.participant_flight_id)return Number(source.participant_flight_id);
- const copy=sharedFlightCopy(source);if(!copy)return 0;
+ const copy=sharedFlightCopy(source);
+ if(!copy)return Number(source.participant_flight_id)||0;
  const{participantRole,role,picCommanderBasis,commander}=copy,sourceUserId=Number(source.source_user_id);
  // An aircraft this pilot already lists keeps its own spelling, billing setting and rate. The source pilot's costs are never copied.
  const own=await findListedAircraft(userId,source.registration),row:Record<string,unknown>={...source,registration:own?storedRegistration(own.registration):text(source.registration)};
+ // An entry in another role or from another revision is never changed or doubled; the review page explains it.
+ if(await entryInTheWay(source,userId,text(row.registration)))return 0;
+ if(source.participant_flight_id)return Number(source.participant_flight_id);
  const billingBasis=parseOptionalBilling(own?.billing_basis).value,ownRate=billingBasis?await resolvedPrice(userId,text(row.registration),text(row.date)):null,rate=ownRate&&Number(ownRate.price_per_hour)>0?ownRate:{price_per_hour:null,currency_code:null,currency_minor_units:null,rate_decimal:null};
  const fingerprint=flightFingerprint(userId,{date:text(row.date),registration:text(row.registration),offBlock:text(row.off_block),takeoff:text(row.takeoff),departure:text(row.departure),arrival:text(row.arrival)});
  // The locks come first, so the last statement sees everything that finished before it: the connection, the source, the request.
@@ -29,6 +32,7 @@ async function materializeParticipation(participationId:number,userId:number){
      AND sf.certified_at IS NOT NULL
      AND COALESCE(sf.record_revision,1)=${Number(row.source_revision)}
      AND sf.certification_hash=${text(row.source_hash)}
+     AND NOT EXISTS(SELECT 1 FROM flight_source_provenance other WHERE other.participant_user_id=${userId} AND other.source_flight_id=sf.id AND other.source_revision<>request.source_revision)
      AND EXISTS(
        SELECT 1 FROM pilot_connections pc WHERE pc.status='accepted'
        AND ((pc.requester_user_id=${sourceUserId} AND pc.recipient_user_id=${userId})
@@ -110,7 +114,10 @@ async function materializeParticipation(participationId:number,userId:number){
 /** Where a pilot goes when no copy was created: back to the review while the request is open, otherwise to Connections. */
 async function backToRequest(participationId:number,userId:number):Promise<never>{
  const source=await openSharedFlight(participationId,userId);
- if(source)redirect(`/connections/shared/${participationId}?error=${sharedFlightCopy(source)?"duplicate":"role"}`);
+ if(source){
+  const own=await findListedAircraft(userId,source.registration),explained=await entryInTheWay(source,userId,own?storedRegistration(own.registration):text(source.registration));
+  redirect(`/connections/shared/${participationId}${explained?"":`?error=${sharedFlightCopy(source)?"duplicate":"role"}`}`);
+ }
  return requestUnavailable(userId,participationId);
 }
 /** The request is no longer open. A signature this pilot already gave for it stands, and the message says so. */
@@ -229,24 +236,31 @@ async function signInstructorParticipation(participationId:number,addToLogbook:b
  const results=await sql.transaction([
   holdConnection(session.userId,payload.flightUserId),
   ...holdRequest(participationId,session.userId),
-  sql`INSERT INTO flight_verifications(flight_id,flight_user_id,signer_user_id,verification_role,record_revision,flight_hash,credential_snapshot,payload_hash,server_signature,status,signed_at,decision_note)
-   SELECT ${payload.flightId},${payload.flightUserId},${session.userId},${verificationRole},${payload.recordRevision},${payload.flightHash},${JSON.stringify(credentialSnapshot)}::jsonb,${payload.flightHash},${signature},'signed',NOW(),${note}
-   FROM flight_participations p JOIN flights f ON f.id=p.source_flight_id AND f.user_id=p.source_user_id
+  // A signature that is in force is not replaced, so adding the FI entry later does not sign again. The present state is
+  // kept here, and the database adds every signature and revocation to flight_verification_history.
+  sql`WITH open_request AS MATERIALIZED(
+   SELECT p.id,p.source_flight_id,p.source_user_id,p.source_revision,p.source_hash FROM flight_participations p JOIN flights f ON f.id=p.source_flight_id AND f.user_id=p.source_user_id
    WHERE p.id=${participationId} AND p.participant_user_id=${session.userId} AND p.participant_role='INSTRUCTOR' AND p.status IN ('pending','accepted')
     AND p.source_flight_id=${payload.flightId} AND p.source_user_id=${payload.flightUserId} AND p.source_revision=${payload.recordRevision} AND p.source_hash=${payload.flightHash}
     AND f.certified_at IS NOT NULL AND COALESCE(f.record_revision,1)=p.source_revision AND f.certification_hash=p.source_hash
     AND EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=p.source_user_id AND c.recipient_user_id=p.participant_user_id) OR (c.recipient_user_id=p.source_user_id AND c.requester_user_id=p.participant_user_id)))
-   ON CONFLICT(flight_id,record_revision,signer_user_id,verification_role) DO UPDATE SET credential_snapshot=EXCLUDED.credential_snapshot,payload_hash=EXCLUDED.payload_hash,server_signature=EXCLUDED.server_signature,status='signed',signed_at=NOW(),revoked_at=NULL,revocation_reason='',decision_note=EXCLUDED.decision_note
-   RETURNING id`,
-  sql`UPDATE flight_participations p SET status='accepted',responded_at=NOW(),decision_note=${note} WHERE p.id=${participationId} AND p.participant_user_id=${session.userId} AND p.participant_role='INSTRUCTOR' AND p.status IN ('pending','accepted')
-   AND EXISTS(SELECT 1 FROM flight_verifications v WHERE v.flight_id=p.source_flight_id AND v.flight_user_id=p.source_user_id AND v.signer_user_id=p.participant_user_id AND v.record_revision=p.source_revision AND v.flight_hash=p.source_hash AND v.server_signature=${signature} AND v.status='signed')`,
-  sql`UPDATE instructor_flight_approvals a SET status='approved',decided_at=NOW(),decision_note=${note} WHERE a.id=${Number(row.approval_id)||0} AND a.flight_id=${payload.flightId} AND a.student_user_id=${payload.flightUserId} AND a.instructor_user_id=${session.userId} AND a.record_revision=${payload.recordRevision} AND a.flight_hash=${payload.flightHash}
-   AND EXISTS(SELECT 1 FROM flight_verifications v WHERE v.flight_id=a.flight_id AND v.flight_user_id=a.student_user_id AND v.signer_user_id=a.instructor_user_id AND v.record_revision=a.record_revision AND v.flight_hash=a.flight_hash AND v.server_signature=${signature} AND v.status='signed')`,
+  ),signature AS(
+   INSERT INTO flight_verifications(flight_id,flight_user_id,signer_user_id,verification_role,record_revision,flight_hash,credential_snapshot,payload_hash,server_signature,status,signed_at,decision_note)
+   SELECT source_flight_id,source_user_id,${session.userId},${verificationRole},source_revision,source_hash,${JSON.stringify(credentialSnapshot)}::jsonb,source_hash,${signature},'signed',NOW(),${note} FROM open_request
+   ON CONFLICT(flight_id,record_revision,signer_user_id,verification_role) DO UPDATE SET flight_hash=EXCLUDED.flight_hash,credential_snapshot=EXCLUDED.credential_snapshot,payload_hash=EXCLUDED.payload_hash,server_signature=EXCLUDED.server_signature,status='signed',signed_at=NOW(),revoked_at=NULL,revocation_reason='',decision_note=EXCLUDED.decision_note
+    WHERE flight_verifications.status<>'signed' OR flight_verifications.flight_hash<>EXCLUDED.flight_hash
+   RETURNING id
+  ),accepted AS(
+   UPDATE flight_participations p SET status='accepted',responded_at=NOW(),decision_note=${note} FROM open_request WHERE p.id=open_request.id
+  ),approved AS(
+   UPDATE instructor_flight_approvals a SET status='approved',decided_at=NOW(),decision_note=${note} FROM open_request WHERE a.id=${Number(row.approval_id)||0} AND a.flight_id=open_request.source_flight_id AND a.student_user_id=open_request.source_user_id AND a.instructor_user_id=${session.userId} AND a.record_revision=open_request.source_revision AND a.flight_hash=open_request.source_hash
+  ) SELECT (SELECT COUNT(*)::int FROM signature) signed_now FROM open_request`,
   markRequestRead(session.userId,participationId),
  ]);
- if(!(results[3] as unknown[]).length)return requestUnavailable(session.userId,participationId);
- await notifyUser(payload.flightUserId,{kind:"signature_completed",title:"Flight approved and signed",body:`${signer} signed revision ${payload.recordRevision}.`,href:`/flights/${payload.flightId}`,dedupeKey:`participation-signed:${participationId}`});
- await refreshRecencySnapshot(payload.flightUserId);refresh(payload.flightId);
+ const completed=(results[3] as Array<{signed_now:number|string}>)[0];
+ if(!completed)return requestUnavailable(session.userId,participationId);
+ if(Number(completed.signed_now))await notifyUser(payload.flightUserId,{kind:"signature_completed",title:"Flight approved and signed",body:`${signer} signed revision ${payload.recordRevision}.`,href:`/flights/${payload.flightId}`,dedupeKey:`participation-signed:${participationId}`});
+ await refreshRecencyAfter("signature",payload.flightUserId);refresh(payload.flightId);
  if(!addToLogbook)redirect("/connections");
  const flightId=await materializeParticipation(participationId,session.userId);
  if(!flightId)return backToRequest(participationId,session.userId);
