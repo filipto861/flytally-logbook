@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { hashPassword,passwordNeedsRehash,verifyAccountPassword } from "@/lib/auth/password";
 import { createSession, destroySession } from "@/lib/auth/session";
-import { clearLoginAttempts,loginContext,recordAuthEvent,reserveLoginAttempt } from "@/lib/auth/security";
+import { clearLoginAttempts,loginContext,pruneLoginAttempts,recordAuthEvent,reserveLoginAttempt } from "@/lib/auth/security";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 import { safeLocalReturnTo } from "@/lib/auth/return-to";
 
@@ -38,6 +38,7 @@ export async function login(_: LoginState, formData: FormData): Promise<LoginSta
   if(upgraded)await sql`UPDATE user_credentials SET password_hash=${upgraded},last_login_at=NOW(),updated_at=NOW() WHERE user_id=${userId}`;
   else await sql`UPDATE user_credentials SET last_login_at=NOW() WHERE user_id=${userId}`;
   await clearLoginAttempts(context.emailHash);
+  await pruneLoginAttempts();
   await createSession(userId, user.role === "admin" ? "admin" : "user");
   await recordAuthEvent(userId,"password_login");
   redirect(returnTo);

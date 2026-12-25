@@ -14,9 +14,15 @@ export async function verifyPassword(password:string,encoded:string){
     return actual.length===expected.length&&timingSafeEqual(actual,expected);
   }catch{return false;}
 }
-// Matches no password. Used so that a sign-in for an account without a password costs the same.
+// Matches no password. Used so that every rejected sign-in costs at least one current hash.
 const PLACEHOLDER_HASH=`scrypt$n=${CURRENT_N},r=${CURRENT_R},p=${CURRENT_P}$${Buffer.alloc(16).toString("base64url")}$${Buffer.alloc(32).toString("base64url")}`;
-export async function verifyAccountPassword(password:string,encoded:string|undefined){const matches=await verifyPassword(password,encoded??PLACEHOLDER_HASH);return encoded!==undefined&&matches;}
+function hashCost(encoded:string){const params=/^scrypt\$n=(\d+),r=(\d+),p=(\d+)\$/.exec(encoded);return params?Number(params[1])*Number(params[2])*Number(params[3]):0;}
+/** Checks a sign-in password. An unknown account or a cheaper, older hash is topped up with the placeholder. */
+export async function verifyAccountPassword(password:string,encoded:string|undefined){
+  if(encoded!==undefined&&await verifyPassword(password,encoded))return true;
+  if(encoded===undefined||hashCost(encoded)<CURRENT_N*CURRENT_R*CURRENT_P)await verifyPassword(password,PLACEHOLDER_HASH);
+  return false;
+}
 export async function hashPassword(password:string){const salt=randomBytes(16),digest=await scrypt(password,salt,32,{N:CURRENT_N,r:CURRENT_R,p:CURRENT_P,maxmem:256*1024*1024});return`scrypt$n=${CURRENT_N},r=${CURRENT_R},p=${CURRENT_P}$${salt.toString("base64url")}$${digest.toString("base64url")}`;}
 export function passwordNeedsRehash(encoded:string){return!encoded.startsWith(`scrypt$n=${CURRENT_N},r=${CURRENT_R},p=${CURRENT_P}$`);}
 
