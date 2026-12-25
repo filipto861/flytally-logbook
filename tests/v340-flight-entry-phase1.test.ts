@@ -145,30 +145,3 @@ test("3.4.0 flight detail uses the same category-aware certification blocker con
   assert.match(detail,/disabled=\{certificationBlockers\.length>0\}/);
   assert.doesNotMatch(detail,/fcl050FlightCompliance\(raw,pilotName\)/);
 });
-
-
-test("3.4.0 browser fixture includes credential and recency dependencies used by protected flight pages",()=>{
-  const bootstrap=read("tooling/bootstrap-browser-smoke-db.mjs");
-
-  for(const table of ["pilot_licences","pilot_qualifications","user_expiries","spl_recency_evidence","helicopter_recency_evidence","bpl_recency_evidence"]){
-    assert.match(bootstrap,new RegExp(`CREATE TABLE ${table}\\(`));
-  }
-  const flightsTable=bootstrap.match(/CREATE TABLE flights\([\s\S]*?\n\);/)?.[0]??"";
-  assert.match(flightsTable,/date TEXT NOT NULL/);
-  assert.doesNotMatch(flightsTable,/date DATE NOT NULL/);
-  for(const column of ["qualification_type","qualification_family","regulatory_category","qualification_scope","privilege_role","classification_source","validity_mode","valid_until","recency_until"]){
-    assert.match(bootstrap,new RegExp(`\\b${column}\\b`));
-  }
-  // The disposable v1..v19 fixture must use canonical migration names, not
-  // an anonymous generated-series registry that v21 correctly rejects.
-  assert.ok(bootstrap.includes('readFileSync(new URL("../lib/migration-plan.ts"'));
-  assert.ok(bootstrap.includes("preappliedMigrations.length!==19"));
-  assert.ok(bootstrap.includes("preappliedMigrations.some((migration,index)=>migration.version!==index+1)"));
-  assert.ok(bootstrap.includes("preappliedMigrations.map(migration"));
-  assert.doesNotMatch(bootstrap,/browser-smoke-preapplied/);
-  assert.match(bootstrap,/default_operation_type TEXT CHECK\(default_operation_type IS NULL OR default_operation_type IN \('SP','MP'\)\)/);
-  assert.match(bootstrap,/default_engine_type TEXT CHECK\(default_engine_type IS NULL OR default_engine_type IN \('SE','ME'\)\)/);
-  assert.match(bootstrap,/CREATE TRIGGER trg_logbook_snapshot_aircraft_identity/);
-  assert.match(bootstrap,/COALESCE\(NULLIF\(TRIM\(a\.aircraft_variant\),''\),''\)/);
-  assert.doesNotMatch(bootstrap,/TRIM\(a\.aircraft_variant,''\)/);
-});

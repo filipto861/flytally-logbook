@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { spawn,spawnSync } from "node:child_process";
 import crypto from "node:crypto";
-import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -11,7 +10,7 @@ import { before,beforeEach,describe,test } from "node:test";
 import { bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
 import { form,requestFrom,runAction,useRequestStubs } from "./request-context.ts";
 
-const enabled=process.env.FLYTALLY_POSTGRES_INTEGRATION==="1",databaseUrl=process.env.DATABASE_URL??"",root=path.resolve(import.meta.dirname,"../..");
+const enabled=process.env.FLYTALLY_POSTGRES_INTEGRATION==="1",databaseUrl=process.env.DATABASE_URL??"";
 process.env.SESSION_SECRET??="test-session-secret-not-for-production-0123456789";
 process.env.SIGNING_SECRET??="test-signing-secret-not-for-production-0123456789";
 
@@ -60,16 +59,6 @@ const successOf=(outcome:Awaited<ReturnType<typeof signIn>>)=>"state" in outcome
 describe("sign-in and password handling",{skip:!enabled},()=>{
   before(async()=>{
     bootstrapProductionSchema();
-    // The browser fixture may lack these tables and the user_credentials/users defaults that invitation sign-up relies on.
-    for(const[table,file]of [["auth_invites","db-optimization"],["auth_password_resets","db-optimization"],["account_entitlements","v290-schema"]]){
-      const source=fs.readFileSync(path.join(root,`lib/${file}.ts`),"utf8");
-      const statement=source.match(new RegExp("sql`(CREATE TABLE IF NOT EXISTS "+table+" [\\s\\S]*?)`"))?.[1];
-      assert.ok(statement,table);
-      sql(statement);
-    }
-    sql(fs.readFileSync(path.join(root,"lib/db-optimization.ts"),"utf8").match(/sql`(CREATE UNIQUE INDEX IF NOT EXISTS idx_flytally_users_email_normalized [^`]*)`/)![1]);
-    sql("ALTER TABLE user_credentials ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()");
-    sql("CREATE SEQUENCE IF NOT EXISTS sign_in_test_user_ids START 9100;ALTER TABLE users ALTER COLUMN id SET DEFAULT nextval('sign_in_test_user_ids')");
     useRequestStubs();
     ({login}=await importServerModule<{login:Action}>("app/login/actions.ts"));
     ({resetPassword}=await importServerModule<{resetPassword:Action}>("app/reset-password/actions.ts"));
