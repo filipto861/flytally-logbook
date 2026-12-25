@@ -12,7 +12,7 @@
 .u31-workspace-heading p,.u31-panel-heading p{margin:0;max-width:760px}
 .u31-counts{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
 .u31-counts span{display:flex;align-items:baseline;gap:5px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--muted);font-size:.72rem;white-space:nowrap}
-.u31-counts b{color:var(--text);font-size:.88rem}
+.u31-counts b{color:var(--text);font-size:.88rem;flex:0 0 auto}
 
 .u31-airport-panel{display:grid;gap:16px;margin:0}
 .u31-panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
