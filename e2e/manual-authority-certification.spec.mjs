@@ -416,7 +416,7 @@ test("3.5.0 certified flight can be voided from active logbook while permanent a
   expect(browserSqlScalar(`SELECT href FROM user_notifications WHERE user_id=9001 AND dedupe_key='m5-void:${flightId}'`)).toBe(`/audit/voided-flights/${tombstoneId}`);
   expect(browserSqlScalar(`SELECT CASE WHEN read_at IS NOT NULL THEN 'READ' ELSE 'UNREAD' END FROM user_notifications WHERE user_id=9001 AND dedupe_key='m5-void:${flightId}'`)).toBe("READ");
 
-  const removedFlightLink=page.locator(`a.flight-route-link[href^="/flights/${flightId}"]`);
+  const removedFlightLink=page.locator(`a.flight-route-link[href="/flights/${flightId}"],a.flight-route-link[href^="/flights/${flightId}?"]`);
   await expect(removedFlightLink).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
 

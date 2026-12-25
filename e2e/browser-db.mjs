@@ -84,19 +84,6 @@ export function resetConnectionManagerFixture(){
 
 export function resetIntelligentReviewFormScopeFixture(){
   runBrowserSql(`
-    CREATE TABLE IF NOT EXISTS airports(
-      id BIGSERIAL PRIMARY KEY,
-      user_id BIGINT NOT NULL DEFAULT 0,
-      ident TEXT NOT NULL,
-      name TEXT NOT NULL DEFAULT '',
-      latitude_deg DOUBLE PRECISION,
-      longitude_deg DOUBLE PRECISION,
-      elevation_ft DOUBLE PRECISION,
-      active INTEGER NOT NULL DEFAULT 1,
-      closed INTEGER NOT NULL DEFAULT 0,
-      source TEXT NOT NULL DEFAULT ''
-    );
-    ALTER TABLE airports ADD COLUMN IF NOT EXISTS elevation_ft DOUBLE PRECISION;
     DELETE FROM flights WHERE user_id=9001 AND id IN (9911,9912,9913);
     DELETE FROM aircraft WHERE user_id=9001 AND registration='OK-HST1';
     INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,evidence,default_role,billing_basis,default_price_per_hour,active)
@@ -225,7 +212,6 @@ export function mutateF35ProfileAfterRender(){
 
 export function resetF24VerificationFixture(){
   runBrowserSql(`
-    ALTER TABLE flight_participations ADD COLUMN IF NOT EXISTS approval_id BIGINT;
     UPDATE users SET display_name='Browser Instructor' WHERE id=9002;
     UPDATE pilot_connections
     SET relationship='pilot',status='accepted',requester_label='friend',recipient_label='instructor',
@@ -383,7 +369,7 @@ export function resetE14LegacyTaskFixture(){
       id,source_flight_id,source_user_id,participant_user_id,participant_role,
       source_revision,source_hash,status
     ) VALUES(
-      9915,9915,9002,9001,'COPILOT',1,'browser-e14-shared-hash','pending'
+      9915,9915,9002,9001,'CO-PILOT',1,'browser-e14-shared-hash','pending'
     );
   `);
 }
