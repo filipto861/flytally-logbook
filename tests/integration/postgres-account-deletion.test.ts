@@ -38,8 +38,8 @@ async function act(userId:number,file:string,action:string,...values:unknown[]){
 const deleteAccount=(confirm="DELETE MY ACCOUNT")=>act(PILOT,"profile/actions","deleteAccount",form({confirm}));
 /** A complete dual flight of the other pilot, certified through the real action. */
 async function certifiedDualFlight(id:number){
-  sql(`INSERT INTO flights(id,user_id,date,evidence,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,operation_type,engine_type,departure,arrival,off_block,takeoff,landing,on_block,role,dual_minutes,starts,landings_day,commander,instructor,task)
-    VALUES(${id},${OTHER},'2026-10-${id-9930+10}','EASA','OK-DUAL','B23','BRM Aero','Bristell B23','SEP','AEROPLANE','SP','SE','LKLT','LKPR','11:00','11:05','11:50','12:00','DUAL',60,1,1,'${NAME}','${NAME}','Training')`);
+  sql(`INSERT INTO flights(id,user_id,date,evidence,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,operation_type,engine_type,departure,arrival,off_block,takeoff,landing,on_block,role,dual_minutes,starts,landings_day,movement_evidence_recorded,commander,instructor,task)
+    VALUES(${id},${OTHER},'2026-10-${id-9930+10}','EASA','OK-DUAL','B23','BRM Aero','Bristell B23','SEP','AEROPLANE','SP','SE','LKLT','LKPR','11:00','11:05','11:50','12:00','DUAL',60,1,1,TRUE,'${NAME}','${NAME}','Training')`);
   await act(OTHER,"flights/certification-actions","certifyFlight",id,form({confirm:"certify"}));
   assert.equal(count(`flights WHERE id=${id} AND certified_at IS NOT NULL`),1,"the dual flight is certified");
 }
