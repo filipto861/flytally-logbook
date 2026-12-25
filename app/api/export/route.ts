@@ -1,6 +1,8 @@
 import { getSession } from "@/lib/auth/session";
 import { sql } from "@/lib/db";
 import { buildAccountBackup } from "@/lib/account-backup";
+import { csvCell } from "@/lib/csv-cell";
+import { recordedHourlyRate } from "@/lib/currency-rate-snapshot";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 import { logbookScopeIncludesFstd,normalizeLogbookOutputCategory,normalizeLogbookPrintScope } from "@/lib/logbook-print";
 import { normalizeOutputDateRange,outputRangeFileToken } from "@/lib/output-range";
@@ -8,7 +10,6 @@ import { normalizeOutputDateRange,outputRangeFileToken } from "@/lib/output-rang
 export const dynamic="force-dynamic";
 
 const clean=(value:unknown)=>{const text=String(value??"").trim();return ["nan","null","undefined"].includes(text.toLowerCase())?"":text};
-const esc=(value:unknown)=>`"${clean(value).replaceAll('"','""')}"`;
 const xml=(value:unknown)=>clean(value).replace(/[<>&'\"]/g,char=>({"<":"&lt;",">":"&gt;","&":"&amp;","'":"&apos;",'"':"&quot;"}[char]!));
 const hm=(value:unknown)=>{const total=Math.max(0,Math.round(Number(value)||0));return`${Math.floor(total/60)}:${String(total%60).padStart(2,"0")}`};
 const durationMinutes=(value:unknown)=>{const parts=clean(value).split(":").map(Number);return parts.length===2&&parts.every(Number.isFinite)?Math.max(0,(parts[0]||0)*60+(parts[1]||0)):0};
@@ -18,8 +19,12 @@ const flightColumns=[
   "departure","arrival","off_block","takeoff","landing","on_block","block_time","air_time","logged_time",
   "launch_method","launches","takeoffs_day","takeoffs_night","landings_day","landings_night","balloon_class","balloon_group","balloon_operation","night_minutes","ifr_minutes",
   "role","pic_minutes","copilot_minutes","dual_minutes","instructor_minutes","commander","instructor","verification_name","verification_reference","task","note",
-  "certified_at","record_revision","correction_reason","price_per_hour","billing_basis","track_count","gps_km"
+  "certified_at","record_revision","correction_reason","price_per_hour","price_currency_code","billing_basis","track_count","gps_km"
 ];
+const numericFlightColumns=new Set([
+  "launches","takeoffs_day","takeoffs_night","landings_day","landings_night","night_minutes","ifr_minutes",
+  "pic_minutes","copilot_minutes","dual_minutes","instructor_minutes","record_revision","price_per_hour","track_count","gps_km"
+]);
 const fstdColumns=["session_date","device_type","qualification_number","instruction","total_time","accumulated_time","remarks","certified_at","record_revision","correction_reason"];
 
 function worksheet(name:string,columns:string[],rows:Array<Record<string,unknown>>){
@@ -66,7 +71,7 @@ export async function GET(request:Request){
           THEN MOD((split_part(f.landing,':',1)::int*60+split_part(f.landing,':',2)::int)-(split_part(f.takeoff,':',1)::int*60+split_part(f.takeoff,':',2)::int)+1440,1440) ELSE 0 END::int air_minutes,
         f.launch_method,f.launches,f.takeoffs_day,f.takeoffs_night,f.landings_day,f.landings_night,f.balloon_class,f.balloon_group,f.balloon_operation,
         f.night_minutes,f.ifr_minutes,f.role,f.pic_minutes,f.copilot_minutes,f.dual_minutes,f.instructor_minutes,f.commander,f.instructor,f.verification_name,f.verification_reference,f.task,f.note,
-        f.certified_at,f.record_revision,f.correction_reason,f.price_per_hour,f.billing_basis,COALESCE(t.track_count,0) track_count,COALESCE(t.gps_km,0) gps_km
+        f.certified_at,f.record_revision,f.correction_reason,f.price_per_hour,f.price_currency_code,f.price_currency_minor_units,f.price_per_hour_decimal::text price_per_hour_decimal,f.billing_basis,COALESCE(t.track_count,0) track_count,COALESCE(t.gps_km,0) gps_km
       FROM flights f LEFT JOIN t ON t.flight_id=f.id
       WHERE f.user_id=${session.userId}
     ),base AS MATERIALIZED(
@@ -82,7 +87,7 @@ export async function GET(request:Request){
       AND (${auxiliary}='include' OR UPPER(TRIM(COALESCE(role,''))) NOT IN ('SAFETY PILOT','PAX','OBSERVER'))
     ORDER BY date,off_block,registration
   ` as Array<Record<string,unknown>>;
-  const rows:Array<Record<string,unknown>>=rawRows.map(row=>{const {block_minutes,air_minutes,logged_minutes,...rest}=row;return{...rest,block_time:hm(block_minutes),air_time:hm(air_minutes),logged_time:hm(logged_minutes)}});
+  const rows:Array<Record<string,unknown>>=rawRows.map(row=>{const {block_minutes,air_minutes,logged_minutes,...rest}=row,rate=recordedHourlyRate(row);return{...rest,price_per_hour:rate.amount,price_currency_code:rate.currency,block_time:hm(block_minutes),air_time:hm(air_minutes),logged_time:hm(logged_minutes)}});
 
   const fileBase=`flytally-logbook-${scope}-${outputRangeFileToken(range)}`;
   if(format==="xls"){
@@ -117,6 +122,6 @@ export async function GET(request:Request){
     return new Response(data,{headers:{"content-type":"application/vnd.ms-excel; charset=utf-8","content-disposition":`attachment; filename=${fileBase}.xls`,"cache-control":"private, no-store"}});
   }
 
-  const csv='\ufeff'+flightColumns.join(';')+'\n'+rows.map(row=>flightColumns.map(column=>esc(row[column])).join(';')).join('\n');
+  const csv='\ufeff'+flightColumns.join(';')+'\n'+rows.map(row=>flightColumns.map(column=>csvCell(clean(row[column]),numericFlightColumns.has(column)?"number":"text")).join(';')).join('\n');
   return new Response(csv,{headers:{"content-type":"text/csv; charset=utf-8","content-disposition":`attachment; filename=${fileBase}.csv`,"cache-control":"private, no-store"}});
 }

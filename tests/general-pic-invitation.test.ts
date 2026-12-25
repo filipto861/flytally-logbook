@@ -55,7 +55,7 @@ test("generic and dedicated PIC invites persist different immutable commander pr
 test("generic PIC invitation fails closed for re-shared source flights and unknown source roles",()=>{
   const actions=read("app/(protected)/flights/shared-actions.ts");
   const start=actions.indexOf("export async function inviteCrewMember");
-  const end=actions.indexOf("export async function inviteSafetyPilot",start);
+  const end=actions.indexOf("export async function cancelSafetyInvitation",start);
   assert.ok(start>=0&&end>start);
   const generic=actions.slice(start,end);
   assert.match(generic,/participant_owned/);
