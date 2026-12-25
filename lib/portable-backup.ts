@@ -1,4 +1,5 @@
 import { canonicalEvidenceJson } from "./canonical-evidence.ts";
+import { flightStartKey } from "./flight-dedup.ts";
 import { supportedIsoCurrency } from "./iso4217-currency-registry.ts";
 
 export type BackupRow=Record<string,unknown>;
@@ -147,7 +148,7 @@ const clean=(value:unknown)=>String(value??"").trim().toUpperCase();
 const timeKey=(value:unknown)=>{const raw=String(value??"").trim();if(!raw)return"";const date=new Date(raw);return Number.isNaN(date.getTime())?raw:date.toISOString()};
 const sourceId=(row:BackupRow)=>String(row.id??"");
 
-export function flightRestoreKey(row:BackupRow){return [String(row.date??"").slice(0,10),clean(row.registration),String(row.off_block??"").trim(),clean(row.departure),clean(row.arrival)].join("|")}
+export function flightRestoreKey(row:BackupRow){return [String(row.date??"").slice(0,10),clean(row.registration),flightStartKey(row.off_block,row.takeoff),clean(row.departure),clean(row.arrival)].join("|")}
 export function trackRestoreKey(flightKey:string,row:BackupRow){return [flightKey,String(row.file_name??"").trim(),timeKey(row.start_utc),timeKey(row.end_utc),Number(row.point_count||0)].join("|")}
 
 export function validateBackupRelationships(backup:Pick<PortableBackup,"flights"|"flight_tracks"|"track_points">&{flight_expenses?:BackupRow[]}){

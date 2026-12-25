@@ -43,7 +43,7 @@ test("v1.69 keeps safety-pilot time dashboard-only and all auxiliary roles out o
   const dashboard=read("lib/data/dashboard.ts"),insights=read("lib/data/pilot-insights.ts"),page=read("app/(protected)/dashboard/page.tsx");
   assert.match(dashboard,/role IN \('SAFETY PILOT','PAX','OBSERVER'\) auxiliary,role NOT IN \('PAX','OBSERVER'\) dashboard_total/);
   assert.match(insights,/role IN \('SAFETY PILOT','PAX','OBSERVER'\) auxiliary/);
-  assert.match(page,/safety pilot time · dashboard only/);
+  assert.match(page,/safety pilot \{.* · dashboard only/);
 });
 
 test("v1.69 production responses carry baseline transport and browser hardening headers",()=>{

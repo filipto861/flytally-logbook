@@ -124,7 +124,7 @@ export async function prepareExactAccountRestore(userId:number,backup:PortableBa
   const certification=validateBackupCertificationHistory(backup,userId);validateVoidHistoryRelationships(backup);
   const externalVoidIds=[...new Set((backup.flight_source_provenance??[]).filter(row=>Number(row.source_user_id||0)!==userId&&Number(row.source_voided_flight_id||0)>0).map(row=>String(row.source_voided_flight_id)))];
   const [flights,aircraft,rates,airports,expiries,tracks,fstd,flightRevisions,fstdRevisions,audit,deleted,expenses,splEvidence,helicopterEvidence,bplEvidence,licences,qualifications,connections,approvals,participations,notifications,verifications,connectionAudit,voidedFlights,voidedRevisions,voidedVerifications,voidedItems,sourceProvenance,externalVoids]=await Promise.all([
-    sql`SELECT id,date::text date,registration,off_block,departure,arrival,record_revision,certified_at,certification_hash FROM flights WHERE user_id=${userId}`,
+    sql`SELECT id,date::text date,registration,off_block,takeoff,departure,arrival,record_revision,certified_at,certification_hash FROM flights WHERE user_id=${userId}`,
     sql`SELECT id,registration FROM aircraft WHERE user_id=${userId}`,
     sql`SELECT id,registration,COALESCE(valid_from,'') valid_from FROM rates WHERE user_id=${userId}`,
     sql`SELECT id,ident FROM airports WHERE user_id=${userId}`,

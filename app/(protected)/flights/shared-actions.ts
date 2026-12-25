@@ -1,5 +1,5 @@
 "use server";
-import { redirect } from "next/navigation";import { revalidatePath } from "next/cache";import { requireUser } from "@/lib/auth/require-user";import { sql } from "@/lib/db";import { ensureRuntimeSchema } from "@/lib/runtime-schema";import { flightFingerprint } from "@/lib/flight-dedup";import { canInviteAsPic,coPilotPossible,normalizeCrewRole,validCrewCombination,type PicCommanderBasis } from "@/lib/crew";import { notifyUser } from "@/lib/notifications";import { signVerificationPayload } from "@/lib/verification-signature";import { refreshRecencySnapshot } from "@/lib/recency-service";import { openSharedFlight } from "@/lib/shared-flight-access";import { sharedFlightCopy } from "@/lib/shared-flight-copy";import { holdConnection } from "@/lib/pilot-connection";import { findListedAircraft,lockAircraftAdds } from "@/lib/aircraft-list";import { REGISTRATION_SEPARATORS,registrationKey,storedRegistration } from "@/lib/aircraft-registration";import { resolvedPrice } from "@/lib/aircraft-rate";import { parseOptionalBilling } from "@/lib/billing";
+import { redirect } from "next/navigation";import { revalidatePath } from "next/cache";import { isParticipantOwnedFlight } from "@/lib/flight-participant-ownership";import { requireUser } from "@/lib/auth/require-user";import { sql } from "@/lib/db";import { ensureRuntimeSchema } from "@/lib/runtime-schema";import { flightFingerprint } from "@/lib/flight-dedup";import { canInviteAsPic,coPilotPossible,normalizeCrewRole,validCrewCombination,type PicCommanderBasis } from "@/lib/crew";import { notifyUser } from "@/lib/notifications";import { signVerificationPayload } from "@/lib/verification-signature";import { refreshRecencySnapshot } from "@/lib/recency-service";import { openSharedFlight } from "@/lib/shared-flight-access";import { sharedFlightCopy } from "@/lib/shared-flight-copy";import { holdConnection } from "@/lib/pilot-connection";import { findListedAircraft,lockAircraftAdds } from "@/lib/aircraft-list";import { REGISTRATION_SEPARATORS,registrationKey,storedRegistration } from "@/lib/aircraft-registration";import { resolvedPrice } from "@/lib/aircraft-rate";import { parseOptionalBilling } from "@/lib/billing";
 const id=(value:unknown)=>{const parsed=Number(value);return Number.isSafeInteger(parsed)&&parsed>0?parsed:0};const text=(value:unknown)=>String(value??"").trim();const refresh=(sourceFlightId:number)=>{revalidatePath(`/flights/${sourceFlightId}`);revalidatePath(`/flights/${sourceFlightId}/audit`);revalidatePath("/connections");revalidatePath("/notifications");revalidatePath("/flights");revalidatePath("/dashboard");revalidatePath("/print")};const markRequestRead=(userId:number,participationId:number)=>sql`UPDATE user_notifications SET read_at=COALESCE(read_at,NOW()) WHERE user_id=${userId} AND href=${`/connections/shared/${participationId}`}`;
 /** Locks the source flight before the request, in the order in which a correction and a removal take them. */
 const holdRequest=(participationId:number,userId:number)=>[
@@ -14,7 +14,7 @@ async function materializeParticipation(participationId:number,userId:number){
  // An aircraft this pilot already lists keeps its own spelling, billing setting and rate. The source pilot's costs are never copied.
  const own=await findListedAircraft(userId,source.registration),row:Record<string,unknown>={...source,registration:own?storedRegistration(own.registration):text(source.registration)};
  const billingBasis=parseOptionalBilling(own?.billing_basis).value,ownRate=billingBasis?await resolvedPrice(userId,text(row.registration),text(row.date)):null,rate=ownRate&&Number(ownRate.price_per_hour)>0?ownRate:{price_per_hour:null,currency_code:null,currency_minor_units:null,rate_decimal:null};
- const fingerprint=flightFingerprint(userId,{date:text(row.date),registration:text(row.registration),offBlock:text(row.off_block),departure:text(row.departure),arrival:text(row.arrival)});
+ const fingerprint=flightFingerprint(userId,{date:text(row.date),registration:text(row.registration),offBlock:text(row.off_block),takeoff:text(row.takeoff),departure:text(row.departure),arrival:text(row.arrival)});
  // The locks come first, so the last statement sees everything that finished before it: the connection, the source, the request.
  const results=await sql.transaction([
  holdConnection(userId,sourceUserId),
@@ -59,6 +59,7 @@ async function materializeParticipation(participationId:number,userId:number){
    WHERE user_id=${userId} AND date::text=${text(row.date)}
      AND UPPER(TRIM(registration))=${text(row.registration).toUpperCase()}
      AND COALESCE(off_block,'')=${text(row.off_block)}
+     AND (COALESCE(off_block,'')<>'' OR COALESCE(takeoff,'')=${text(row.takeoff)})
      AND UPPER(TRIM(COALESCE(departure,'')))=${text(row.departure).toUpperCase()}
      AND UPPER(TRIM(COALESCE(arrival,'')))=${text(row.arrival).toUpperCase()}
    ORDER BY id LIMIT 1
@@ -177,41 +178,16 @@ export async function inviteCrewMember(sourceFlightId:number,form:FormData){
  const participantId=id(form.get("participant_id")),role=normalizeCrewRole(form.get("participant_role"));
  if(!Number.isSafeInteger(sourceFlightId)||sourceFlightId<=0||!participantId||participantId===userId)return;
  const enabled=await sql`SELECT enabled FROM feature_switches WHERE key='crew_sharing' LIMIT 1` as Array<{enabled:boolean}>;if(enabled[0]&&!enabled[0].enabled)return;
- const source=await sql`SELECT f.role,f.evidence,f.aircraft_class,f.regulatory_category,f.operation_type,
-   EXISTS(
-     SELECT 1 FROM flight_participations lineage
-     LEFT JOIN flights original ON original.id=lineage.source_flight_id AND original.user_id=lineage.source_user_id
-     WHERE lineage.participant_user_id=f.user_id
-       AND (
-         lineage.participant_flight_id=f.id
-         OR (
-           lineage.participant_flight_id IS NULL AND original.id IS NOT NULL
-           AND original.date::text=f.date::text
-           AND UPPER(TRIM(original.registration))=UPPER(TRIM(f.registration))
-           AND COALESCE(original.off_block,'')=COALESCE(f.off_block,'')
-           AND UPPER(TRIM(COALESCE(original.departure,'')))=UPPER(TRIM(COALESCE(f.departure,'')))
-           AND UPPER(TRIM(COALESCE(original.arrival,'')))=UPPER(TRIM(COALESCE(f.arrival,'')))
-         )
-       )
-   ) OR EXISTS(
-     SELECT 1 FROM instructor_flight_approvals a
-     JOIN flights original ON original.id=a.flight_id AND original.user_id=a.student_user_id
-     WHERE a.instructor_user_id=f.user_id AND a.status='approved'
-       AND original.date::text=f.date::text
-       AND UPPER(TRIM(original.registration))=UPPER(TRIM(f.registration))
-       AND COALESCE(original.off_block,'')=COALESCE(f.off_block,'')
-       AND UPPER(TRIM(COALESCE(original.departure,'')))=UPPER(TRIM(COALESCE(f.departure,'')))
-       AND UPPER(TRIM(COALESCE(original.arrival,'')))=UPPER(TRIM(COALESCE(f.arrival,'')))
-   ) participant_owned
-   FROM flights f WHERE f.id=${sourceFlightId} AND f.user_id=${userId} LIMIT 1` as Array<{role:string;evidence:string;aircraft_class:string;regulatory_category:string;operation_type:string;participant_owned:boolean}>;
+  const source=await sql`SELECT f.role,f.evidence,f.aircraft_class,f.regulatory_category,f.operation_type FROM flights f WHERE f.id=${sourceFlightId} AND f.user_id=${userId} LIMIT 1` as Array<{role:string;evidence:string;aircraft_class:string;regulatory_category:string;operation_type:string}>,refused=()=>redirect(`/flights/${sourceFlightId}?invite=blocked`);
  if(!role||!source[0])return;
  if(role==="PIC"){
-   if(!canInviteAsPic(source[0].role)||Boolean(source[0].participant_owned))return;
+   if(!canInviteAsPic(source[0].role)||await isParticipantOwnedFlight(userId,sourceFlightId))refused();
    const row=await insertPicParticipation(sourceFlightId,userId,participantId,"RECIPIENT_ACCOUNT");
    if(row)await notifyUser(participantId,{kind:"flight_request",title:"PIC logbook invitation",body:"Review this certified flight before adding the complete PIC copy to your logbook.",href:`/connections/shared/${row.id}`,dedupeKey:`flight-request:${row.id}`});
+   else refused();
    refresh(sourceFlightId);return;
  }
- if(!validCrewCombination(source[0].role,role)||role==="CO-PILOT"&&!coPilotPossible(source[0]))return;
+ if(!validCrewCombination(source[0].role,role)||role==="CO-PILOT"&&!coPilotPossible(source[0]))refused();
  const rows=await sql`INSERT INTO flight_participations(source_flight_id,source_user_id,participant_user_id,participant_role,source_revision,source_hash,status,decision_note)
    SELECT f.id,f.user_id,${participantId},${role},COALESCE(f.record_revision,1),f.certification_hash,'pending',''
    FROM flights f
@@ -223,6 +199,7 @@ export async function inviteCrewMember(sourceFlightId:number,form:FormData){
    WHERE flight_participations.status IN ('pending','declined','cancelled')
    RETURNING id` as Array<{id:number|string}>;
  if(rows[0])await notifyUser(participantId,{kind:"flight_request",title:role==="INSTRUCTOR"?"Instructor verification requested":`Flight invitation · ${role}`,body:role==="INSTRUCTOR"?"Review and sign this certified revision. Adding an FI entry is optional.":"Review the flight before adding a separate record to your logbook.",href:`/connections/shared/${rows[0].id}`,dedupeKey:`flight-request:${rows[0].id}`});
+ else refused();
  refresh(sourceFlightId);
 }
 export async function cancelSafetyInvitation(sourceFlightId:number,form:FormData){const{userId}=await requireUser();await ensureRuntimeSchema();const participationId=id(form.get("participation_id"));if(!participationId)return;const rows=await sql`UPDATE flight_participations SET status='cancelled',cancelled_at=NOW(),responded_at=NOW(),decision_note='Cancelled by source pilot.' WHERE id=${participationId} AND source_flight_id=${sourceFlightId} AND source_user_id=${userId} AND status='pending' RETURNING participant_user_id` as Array<{participant_user_id:number|string}>;if(rows[0])await sql`UPDATE user_notifications SET read_at=COALESCE(read_at,NOW()) WHERE user_id=${Number(rows[0].participant_user_id)} AND href=${`/connections/shared/${participationId}`}`;refresh(sourceFlightId)}
