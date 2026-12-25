@@ -58,9 +58,9 @@ BEGIN
     OR EXISTS(SELECT 1 FROM public.flytally_schema_migrations WHERE version<1 OR version>registered OR name IS DISTINCT FROM expected_names[version]) THEN
     RAISE EXCEPTION 'v22: registry must be exactly 1 through 21 or 22 with the known names';
   END IF;
-  -- Without this gate the application would later put the old function back.
-  IF NOT EXISTS(SELECT 1 FROM public.flytally_feature_migrations WHERE migration_key='v1.48-training-purpose-modularity') THEN
-    RAISE EXCEPTION 'v22: feature gate v1.48 has not run';
+  -- Without these gates (lib/v132-schema.ts, lib/v148-schema.ts) the application would later put an old function back.
+  IF (SELECT COUNT(*) FROM public.flytally_feature_migrations WHERE migration_key IN ('v1.32-integrity-foundation','v1.48-training-purpose-modularity'))<>2 THEN
+    RAISE EXCEPTION 'v22: feature gate v1.32 or v1.48 has not run';
   END IF;
   IF to_regprocedure('public.flytally_sync_flight_purpose()') IS NULL
     OR (SELECT COUNT(*) FROM pg_trigger WHERE tgrelid='public.flights'::regclass AND NOT tgisinternal AND tgenabled='O'

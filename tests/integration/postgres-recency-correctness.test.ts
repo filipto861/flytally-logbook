@@ -36,7 +36,7 @@ function rating(licenceId:number,type:string,validUntil?:string,mode=validUntil?
   return Number(psql(`INSERT INTO pilot_qualifications(licence_id,user_id,qualification_type,certificate_reference,validity_mode,valid_until) VALUES(${licenceId},${PILOT},'${type}','ref-${++next}','${mode}',${validUntil?`'${validUntil}'`:"NULL"}) RETURNING id`));
 }
 
-type Evaluation={id:string;status:string;badge?:string;summary:string;forecastDate?:string;requirements:Array<{id:string;met:boolean;current:number}>};
+type Evaluation={id:string;title:string;status:string;badge?:string;summary:string;forecastDate?:string;requirements:Array<{id:string;met:boolean;current:number}>};
 type State={evaluations:Evaluation[];availableMonitors:Array<{id:string}>};
 type RecencyService={getRecencyStateForUser:(id:number)=>Promise<State>;recencySnapshotFromState:(state:State)=>{status:string;label:string};parseRecencySnapshot:(value:unknown)=>{status:string}|null;recencyAlertsFromState:(state:State)=>unknown[]};
 let recency:RecencyService;
@@ -145,6 +145,42 @@ test("flights stored with role FI count like INSTRUCTOR in the PIC time and the 
   assert.equal((await evaluation("fcl060-sep-day"))?.status,"current");
 });
 
+test("a helicopter passenger item follows the type rating saved for that helicopter",{skip:!enabled},async()=>{
+  const {getHelicopterRecencyStateForUser}=await importServerModule<{getHelicopterRecencyStateForUser:(id:number)=>Promise<{passengerEvaluations:Evaluation[]}|null>}>("lib/helicopter-recency-service.ts");
+  const passenger=async()=>(await getHelicopterRecencyStateForUser(PILOT))?.passengerEvaluations.map(item=>[item.status,item.badge]);
+  const ppl=licence("PPL(H)");
+  flight({aircraft_class:"HELICOPTER",regulatory_category:"HELICOPTER",aircraft_make:"ROBINSON",aircraft_model:"R-44 Raven",aircraft_type:"R44"});
+  const missing=(await getHelicopterRecencyStateForUser(PILOT))!.passengerEvaluations[0];
+  assert.deepEqual([missing.status,missing.badge],["attention","LIMITED DATA"]);
+  assert.match(missing.summary,/^No saved type rating matches R-44 Raven\. Add it in Records/);
+  const r44=rating(ppl,"R44",day(100));
+  const [valid]=(await getHelicopterRecencyStateForUser(PILOT))!.passengerEvaluations;
+  assert.equal(valid.status,"current");
+  psql(`UPDATE pilot_qualifications SET valid_until='${day(-1)}' WHERE id=${r44}`);
+  assert.deepEqual(await passenger(),[["not-current","RATING EXPIRED"]]);
+  // The aircraft profile's ICAO code is enough when the model has its own name.
+  psql(`DELETE FROM pilot_qualifications;INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,icao_type,aircraft_class,regulatory_category,evidence,active) VALUES(${PILOT},'OK-HYO','Yo-Yo','AERO ELI','Yo-Yo','R22','HELICOPTER','HELICOPTER','EASA',1)`);
+  try{
+    rating(ppl,"R22",day(100));
+    flight({registration:"OK-HYO",aircraft_class:"HELICOPTER",regulatory_category:"HELICOPTER",aircraft_make:"AERO ELI",aircraft_model:"Yo-Yo"});
+    const states=Object.fromEntries((await getHelicopterRecencyStateForUser(PILOT))!.passengerEvaluations.map(item=>[item.title.includes("Yo-Yo")?"yoyo":"r44",item.status]));
+    assert.deepEqual(states,{yoyo:"current",r44:"attention"});
+  }finally{psql("DELETE FROM aircraft WHERE registration='OK-HYO'")}
+});
+
+test("the TMG extension of an SPL does not answer for the aeroplane TMG rating",{skip:!enabled},async()=>{
+  const spl=licence("SPL");rating(spl,"TMG");
+  flight({aircraft_class:"TMG"});
+  const only=await recency.getRecencyStateForUser(PILOT);
+  assert.deepEqual(only.evaluations,[],"SPL passengers stay under SFCL.160");
+  assert.equal(recency.recencySnapshotFromState(only).status,"not-evaluated");
+  psql("UPDATE pilot_qualifications SET validity_mode='date',valid_until=NULL");
+  assert.deepEqual((await recency.getRecencyStateForUser(PILOT)).evaluations,[],"an undated extension asks for no aeroplane rating date");
+  psql("UPDATE pilot_qualifications SET validity_mode='unlimited'");
+  rating(licence("PPL(A)"),"TMG",day(-1));
+  assert.equal((await evaluation("fcl060-tmg-day"))?.badge,"RATING EXPIRED");
+});
+
 test("night items need a night privilege, movements need full evidence, aircraft training is no rating",{skip:!enabled},async()=>{
   const ppl=licence("PPL(A)");rating(ppl,"SEP(land)",day(60));
   const old=flight({movement_evidence_recorded:false,takeoffs_day:0,approaches_day:0,certified_at:"2020-01-01T00:00:00Z"});
@@ -203,6 +239,36 @@ test("the reminder run reaches pilots beyond the first 500, longest-waiting firs
       assert.deepEqual([late.length,cut.processed,cut.remaining],[4,4,598]);
     }finally{console.error=log}
   }finally{psql("DELETE FROM user_settings WHERE user_id BETWEEN 20001 AND 20600;DELETE FROM users WHERE id BETWEEN 20001 AND 20600")}
+});
+
+test("a pilot whose refresh always fails or hangs delays nobody else, night after night",{skip:!enabled},async()=>{
+  type Refresh=(userId:number)=>Promise<{state:unknown;snapshot:unknown}>;
+  const {runRecencyRefresh,recencyOrder}=await importServerModule<{recencyOrder:(waiting:number[],day:number)=>number[];runRecencyRefresh:(options:{now?:()=>number;pilotLimitMs?:number;refresh?:Refresh})=>Promise<{processed:number;failed:number;remaining:number}>}>("lib/recency-schedule.ts");
+  // The second queue starts somewhere else each day, and every pilot comes exactly once.
+  const waiting=Array.from({length:10},(_,index)=>index+1);
+  assert.deepEqual(recencyOrder(waiting,0),waiting);
+  assert.deepEqual(recencyOrder(waiting,1),[1,10,2,3,4,5,6,7,8,9]);
+  const orders=Array.from({length:10},(_,date)=>recencyOrder(waiting,date));
+  for(const order of orders)assert.deepEqual([...order].sort((a,b)=>a-b),waiting);
+  assert.deepEqual([...new Set(orders.map(order=>order[1]))].sort((a,b)=>a-b),waiting.slice(1),"within ten days every place comes up second");
+  assert.deepEqual(recencyOrder([],5),[]);
+
+  psql(`INSERT INTO users(id,email,display_name) SELECT n,'night-'||n||'@example.test','Synthetic pilot' FROM generate_series(21001,21004) n;
+    INSERT INTO user_settings(user_id,preferences_json) SELECT n,'{}'::jsonb FROM generate_series(21001,21004) n ON CONFLICT(user_id) DO UPDATE SET preferences_json='{}'::jsonb`);
+  const quiet={evaluations:[],deadlineItems:[],monitorDeadlines:false,notificationDays:0,today:day(0)},log=console.error,start=Date.now();
+  console.error=()=>{};
+  try{
+    for(const broken of ["fails","hangs"])for(let night=1;night<=4;night+=1){
+      const now=start+night*86_400_000,done:number[]=[];
+      const run=await runRecencyRefresh({now:()=>now,pilotLimitMs:40,refresh:id=>{
+        if(id===PILOT)return broken==="hangs"?new Promise(()=>{}):Promise.reject(new Error("broken account"));
+        done.push(id);
+        psql(`UPDATE user_settings SET preferences_json=jsonb_set(preferences_json,'{recency_snapshot}','{"generatedAt":"${new Date(now).toISOString()}"}') WHERE user_id=${id}`);
+        return Promise.resolve({state:quiet,snapshot:{}});
+      }});
+      assert.deepEqual([done.sort((a,b)=>a-b),run.failed,run.remaining],[[FRIEND,21001,21002,21003,21004],1,0],`${broken}, night ${night}`);
+    }
+  }finally{console.error=log;psql("DELETE FROM user_settings WHERE user_id BETWEEN 21001 AND 21004;DELETE FROM users WHERE id BETWEEN 21001 AND 21004")}
 });
 
 test("the reminder cron writes only its own key, even when a pilot saves while it runs",{skip:!enabled},async()=>{

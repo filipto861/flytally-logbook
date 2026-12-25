@@ -148,6 +148,12 @@ test("the scripts stop on a wrong database, a changed function, registry or trig
   psql("ALTER TABLE flights ENABLE TRIGGER trg_flytally_sync_flight_purpose;UPDATE flytally_schema_migrations SET name='other' WHERE version=7");
   stops("migrate",/registry must be exactly/);
   psql("UPDATE flytally_schema_migrations SET name='certified flight correction revisions' WHERE version=7");
+  // Both older modules would put an old function back at the next start if their key were missing.
+  for(const key of ["v1.32-integrity-foundation","v1.48-training-purpose-modularity"]){
+    psql(`DELETE FROM flytally_feature_migrations WHERE migration_key='${key}'`);
+    for(const step of ["preflight","migrate"])stops(step,/feature gate v1\.32 or v1\.48 has not run/);
+    psql(`INSERT INTO flytally_feature_migrations(migration_key) VALUES('${key}')`);
+  }
   const old=psql(`SELECT pg_get_functiondef(${FUNCTION})`);
   psql("CREATE OR REPLACE FUNCTION flytally_sync_flight_purpose() RETURNS trigger AS $$ BEGIN RETURN NEW; END $$ LANGUAGE plpgsql");
   stops("migrate",/unexpected flytally_sync_flight_purpose\(\) body/);

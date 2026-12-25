@@ -9,6 +9,7 @@ import { credentialValidity } from "@/lib/credential-validity";
 import { resolveMovementCompatibility } from "@/lib/legacy-movement";
 import { parsePilotPreferences,type PilotPreferences } from "@/lib/logbook-print";
 import { daysBetween,evaluateCustomRule,evaluateLaplA,flightMinutes,parseCustomRecencyRules,parseRecencyEvidence,type RecencyEvaluation,type RecencyFlight } from "@/lib/recency-engine";
+import { recencyOutcome,type RecencyOutcome } from "@/lib/recency-status-view";
 import { classRatingPrivileges,evaluatePassengerPrivilege,evaluateRevalidationPrivilege } from "@/lib/class-rating-privilege";
 import { isAeroplaneIrQualification } from "@/lib/regulatory-qualification";
 import { confirmedQualificationMatches,hasConfirmedQualificationStructure,qualificationLogicScope } from "@/lib/qualification-record";
@@ -32,7 +33,7 @@ export const BUILTIN_RECENCY_MONITORS=["lapl-fcl140a","sep-passenger-day","sep-p
 export type RecencyMonitor={id:string;label:string;detail:string};
 export type RecencyDeadline={label:string;state:ReturnType<typeof credentialValidity>};
 /** "not-evaluated" means that no rule was evaluated. It is neither good nor bad news and is never shown as OK. */
-export type RecencySnapshot={generatedAt:string;status:"ok"|"warning"|"attention"|"not-evaluated";evaluatedCount:number;reviewCount:number;dueSoonCount:number;nextDate?:string;label:string};
+export type RecencySnapshot={generatedAt:string;status:RecencyOutcome;evaluatedCount:number;reviewCount:number;dueSoonCount:number;nextDate?:string;label:string};
 export type RecencyState={today:string;preferences:PilotPreferences;availableMonitors:RecencyMonitor[];enabled:Set<string>;evaluations:RecencyEvaluation[];deadlineItems:RecencyDeadline[];monitorDeadlines:boolean;reviewCount:number;dueSoonCount:number;notificationDays:number;evidence:ReturnType<typeof parseRecencyEvidence>;customIds:Set<string>};
 type ServiceRecencyFlight=RecencyFlight&{legacyMovementInferred?:boolean;ullMovementInferred?:boolean};
 
@@ -93,7 +94,7 @@ export async function getRecencyStateForUser(userId:number,preferencesOverride?:
 
 export function recencySnapshotFromState(state:RecencyState):RecencySnapshot{
   const dates=[...state.evaluations.map(item=>item.forecastDate||item.deadline),...state.deadlineItems.map(item=>item.state.until)].filter((value):value is string=>typeof value==="string"&&value>=state.today).sort(),evaluatedCount=state.evaluations.length;
-  const status:RecencySnapshot["status"]=state.reviewCount?"attention":!evaluatedCount?"not-evaluated":state.dueSoonCount?"warning":"ok";
+  const status=recencyOutcome({evaluatedCount,reviewCount:state.reviewCount,dueSoonCount:state.dueSoonCount});
   const label={attention:`${state.reviewCount} item${state.reviewCount===1?"":"s"} need review`,"not-evaluated":"No aeroplane recency evaluated",warning:`${state.dueSoonCount} item${state.dueSoonCount===1?"":"s"} due soon`,ok:"Recency OK"}[status];
   return{generatedAt:new Date().toISOString(),status,evaluatedCount,reviewCount:state.reviewCount,dueSoonCount:state.dueSoonCount,nextDate:dates[0],label};
 }

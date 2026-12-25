@@ -3,8 +3,21 @@ import { sql } from "@/lib/db";
 import { notifyUserOnce } from "@/lib/notifications";
 import { recencyAlertsFromState,refreshRecencyState } from "@/lib/recency-service";
 
-/** No new pilot is started after this; the function is killed at 300 s. */
-const START_BUDGET_MS=240_000;
+/** The function is killed at 300 s: no pilot is started after 240 s, and none may take longer than 20 s. */
+const START_BUDGET_MS=240_000,PILOT_LIMIT_MS=20_000;
+
+/** Gives up waiting at the limit. Work that still finishes later only stores its own pilot's snapshot. */
+async function withinLimit<T>(work:Promise<T>,limitMs:number):Promise<T>{
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{return await Promise.race([work,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error(`No result within ${limitMs} ms`)),limitMs)})])}
+  finally{clearTimeout(timer)}
+}
+
+async function refreshAndNotify(userId:number,refresh:typeof refreshRecencyState):Promise<number>{
+  const alerts=recencyAlertsFromState((await refresh(userId)).state);
+  for(const alert of alerts)await notifyUserOnce(userId,{kind:"recency_warning",title:alert.title,body:alert.body,href:"/credentials?view=recency",dedupeKey:alert.dedupeKey});
+  return alerts.length;
+}
 
 /**
  * Longest-waiting pilot first. Every second place goes to the next pilot from a point that moves with
@@ -17,7 +30,7 @@ export function recencyOrder(waiting:readonly number[],day:number):number[]{
 }
 
 export type RecencyRun={users:number;processed:number;notifications:number;failed:number;remaining:number};
-export async function runRecencyRefresh({now=Date.now,refresh=refreshRecencyState}:{now?:()=>number;refresh?:typeof refreshRecencyState}={}):Promise<RecencyRun>{
+export async function runRecencyRefresh({now=Date.now,pilotLimitMs=PILOT_LIMIT_MS,refresh=refreshRecencyState}:{now?:()=>number;pilotLimitMs?:number;refresh?:typeof refreshRecencyState}={}):Promise<RecencyRun>{
   const started=now();
   const rows=await sql`SELECT s.user_id FROM user_settings s JOIN users u ON u.id=s.user_id WHERE COALESCE(u.active,1)=1
     ORDER BY s.preferences_json::jsonb->'recency_snapshot'->>'generatedAt' NULLS FIRST,s.user_id` as Array<{user_id:number|string}>;
@@ -27,11 +40,7 @@ export async function runRecencyRefresh({now=Date.now,refresh=refreshRecencyStat
     if(now()-started>=START_BUDGET_MS)break;
     attempted++;
     try{
-      const{state}=await refresh(userId);
-      for(const alert of recencyAlertsFromState(state)){
-        await notifyUserOnce(userId,{kind:"recency_warning",title:alert.title,body:alert.body,href:"/credentials?view=recency",dedupeKey:alert.dedupeKey});
-        notifications++;
-      }
+      notifications+=await withinLimit(refreshAndNotify(userId,refresh),pilotLimitMs);
       processed++;
     }catch(error){failed++;console.error("recency cron user failed",userId,error)}
   }

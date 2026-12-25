@@ -26,7 +26,11 @@ const upper=(value:unknown)=>text(value).toUpperCase();
 const validDay=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!value.startsWith("0000")&&new Date(`${value}T00:00:00Z`).toJSON()?.slice(0,10)===value;
 const nextDay=(value:string)=>new Date(Date.parse(`${value}T00:00:00Z`)+86400000).toISOString().slice(0,10);
 
+/** A TMG extension of an SPL is a Part-SFCL privilege; only aeroplane licences carry these class ratings. */
+const otherCategoryLicence=(value:unknown)=>/^(SPL|BPL|GPL|.*\([BGHS]\))$/.test(upper(value).replace(/\s+/g,""));
+
 function classOf(row:Row):PassengerClass|""{
+  if(otherCategoryLicence(row.licence_type))return"";
   const name=upper(!hasConfirmedQualificationStructure(row)?row.qualification_type:confirmedQualificationMatches(row,"CLASS_TYPE","AEROPLANE","PILOT")?qualificationLogicScope(row):"");
   return name.startsWith("SEP")?"SEP":name.startsWith("TMG")?"TMG":"";
 }

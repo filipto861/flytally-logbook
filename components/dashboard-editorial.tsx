@@ -4,6 +4,7 @@ import { formatDateOnly } from "@/lib/display-format";
 import { buildCredentialOverview,type DashboardLicenceSummary,type DashboardQualificationSummary,type DashboardDocumentSummary } from "@/lib/dashboard-credential-overview";
 import type { DashboardPassengerIndicator } from "@/lib/dashboard-passenger-overview";
 import type { DashboardLaplIndicator } from "@/lib/dashboard-lapl-overview";
+import { dashboardRecencyView } from "@/lib/recency-status-view";
 import type { RecencySnapshot } from "@/lib/recency-service";
 import type { DashboardPaceView } from "@/lib/dashboard-pace";
 import { DashboardPace } from "@/components/dashboard-pace";
@@ -15,8 +16,7 @@ export function DashboardEditorial({data,recencySnapshot,actionCount,attentionCo
   // The persisted snapshot is historical evidence, never a live privilege determination.
   // "not-evaluated" stays neutral: no rule was checked, so it is neither OK nor a problem.
   // "attention" covers incomplete evidence too: it must NOT be relabelled "Not current".
-  const recencyTone=recencySnapshot?.status==="ok"?"ok":recencySnapshot?.status==="warning"?"warning":recencySnapshot?.status==="attention"?"review":"unknown";
-  const recencyHeadline=recencyTone==="ok"?"Last check: OK":recencyTone==="warning"?"Last check: Due soon":recencyTone==="review"?"Last check: Needs review":recencySnapshot?"Aeroplane: not evaluated":"Not assessed";
+  const{tone:recencyTone,headline:recencyHeadline}=dashboardRecencyView(recencySnapshot?.status);
   const credentialOverview=buildCredentialOverview({licences,qualifications,documents,asOf,laplRecency});
   const laplRatingStatus=["CURRENT","NOT CURRENT","UNVERIFIED"].includes(credentialOverview.ratings.status);
   const credentialCategories=[

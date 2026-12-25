@@ -1,6 +1,7 @@
 import type { RecencyEvaluation,RecencyRequirement } from "./recency-engine.ts";
 import { rollingDaysStart,rollingYearsStart } from "./recency-engine.ts";
 import { isLaplHRefresherPurpose } from "./flight-purpose.ts";
+import { typeRatingNames,type HelicopterIdentity } from "./helicopter-type-match.ts";
 import { isSupervisedRole,recencyRole } from "./recency-role.ts";
 import { credentialValidity } from "./credential-validity.ts";
 import { classifyQualificationLabel } from "./qualification-structure.ts";
@@ -71,16 +72,15 @@ export function evaluateHelicopterPassengerCurrency(flights:HelicopterFlight[],t
 }
 
 export type HelicopterTypeRating={validity:"valid"|"expired"|"incomplete"|"missing";validUntil:string};
-const words=(value:unknown)=>` ${upper(value).replace(/\(H\)$/,"").replace(/[^A-Z0-9]+/g," ").trim()} `;
 
-/** The best saved type rating whose name appears in the stored helicopter type. Rows must come from active licences. */
-export function helicopterTypeRating(qualifications:ReadonlyArray<Record<string,unknown>>,helicopterType:string,today:string):HelicopterTypeRating{
+/** The best saved type rating that names this helicopter. Rows must come from active licences. */
+export function helicopterTypeRating(qualifications:ReadonlyArray<Record<string,unknown>>,helicopter:HelicopterIdentity,today:string):HelicopterTypeRating{
   let best:HelicopterTypeRating={validity:"missing",validUntil:""};
   const strength=(item:HelicopterTypeRating)=>item.validity==="valid"?(item.validUntil||"9999-12-31"):({incomplete:"2",expired:"1",missing:"0"})[item.validity];
   for(const row of qualifications){
     const hint=classifyQualificationLabel(row.qualification_type,row.licence_type);
     if(hasConfirmedQualificationStructure(row)?!confirmedQualificationMatches(row,"CLASS_TYPE","HELICOPTER","PILOT"):hint.category!=="HELICOPTER"||hint.family!=="OTHER")continue;
-    const name=words(qualificationLogicScope(row));if(!name.trim()||!words(helicopterType).includes(name))continue;
+    if(!typeRatingNames(qualificationLogicScope(row),helicopter))continue;
     // Types on a LAPL(H) have no rating expiry of their own; FCL.140.H is evaluated separately.
     const state=credentialValidity({mode:upper(row.licence_type)==="LAPL(H)"?"unlimited":row.validity_mode,validUntil:row.valid_until,recencyUntil:row.recency_until},today);
     const item:HelicopterTypeRating={validity:state.status==="warning"?"valid":state.status,validUntil:state.until};
@@ -95,5 +95,5 @@ export function withHelicopterTypeRating(item:RecencyEvaluation,helicopterType:s
   if(rating.validity==="expired")return{...item,status:"not-current",badge:"RATING EXPIRED",summary:`Not available: the saved ${helicopterType} type rating validity ended ${rating.validUntil}`,note,meta};
   if(rating.validity==="valid"||item.status==="not-current")return item;
   if(rating.validity==="incomplete")return{...item,status:"attention",badge:"DATE NEEDED",summary:`Not available: add the ${helicopterType} type rating expiry date`,note,meta};
-  return{...item,status:"attention",badge:"LIMITED DATA",summary:`Not available: no type rating for ${helicopterType} is recorded`,note,meta};
+  return{...item,status:"attention",badge:"LIMITED DATA",summary:`No saved type rating matches ${helicopterType}. Add it in Records under your helicopter licence: Add rating / qualification, for example R44`,note:`Name the rating like the model, type or ICAO code in the aircraft profile. On a LAPL(H) choose Unlimited validity. ${note}`,meta};
 }

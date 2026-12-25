@@ -67,3 +67,8 @@ export function passengerRecencyOverview(input:{
     };
   }));
 }
+
+/** Reads the 90-day flights only when the pilot holds a class they could be evaluated for. */
+export async function loadPassengerRecency(input:Omit<Parameters<typeof passengerRecencyOverview>[0],"flights">,loadFlights:()=>Promise<RecencyFlight[]>):Promise<DashboardPassengerIndicator[]>{
+  return input.privileges.length?passengerRecencyOverview({...input,flights:await loadFlights()}):[];
+}
