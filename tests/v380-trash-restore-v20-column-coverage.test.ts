@@ -1,16 +1,21 @@
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {readFileSync,readdirSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 import test from "node:test";
 
 // Source-backed full-v20 flight column coverage gate, not a substitute for DB/Neon tests.
+// The columns are the pre-v1 base table plus every column the runtime statements add before v21.
+// tests/integration/postgres-production-schema.test.ts checks the resulting count on a real database.
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const restore=readFileSync(path.join(root,"lib/flight-trash.ts"),"utf8");
-const schema=readFileSync(path.join(root,"tooling/bootstrap-browser-smoke-db.mjs"),"utf8");
+const schema=readFileSync(path.join(root,"tooling/legacy-base-schema.sql"),"utf8");
 const baseline=schema.match(/CREATE TABLE flights\(([\s\S]*?)\n\);/);
-assert.ok(baseline,"Expected full smoke fixture flights definition");
-const columns=baseline[1].split("\n").map(x=>x.trim()).filter(x=>/^[a-z][a-z0-9_]*\s+(?:BIGSERIAL|BIGINT|TEXT|INTEGER|BOOLEAN|NUMERIC|TIMESTAMPTZ|DATE)\b/i.test(x)).map(x=>x.split(/\s+/)[0]);
+assert.ok(baseline,"Expected the base flights definition");
+const runtime=readdirSync(path.join(root,"lib")).filter(name=>name==="db-optimization.ts"||name.endsWith("-schema.ts"))
+  .map(name=>readFileSync(path.join(root,"lib",name),"utf8")).join("\n");
+const baseColumns=baseline[1].split("\n").map(x=>x.trim()).filter(x=>/^[a-z][a-z0-9_]*\s+(?:BIGSERIAL|BIGINT|TEXT|INTEGER|BOOLEAN|NUMERIC|DOUBLE PRECISION|TIMESTAMPTZ|DATE)\b/i.test(x)).map(x=>x.split(/\s+/)[0]);
+const columns=[...new Set([...baseColumns,...[...runtime.matchAll(/ALTER TABLE flights ADD COLUMN IF NOT EXISTS (\w+)/g)].map(match=>match[1])])];
 const variants=[...restore.matchAll(/restored_flight AS \(INSERT INTO flights\(([^)]+)\) SELECT /g)];
 assert.equal(variants.length,2,"Expected exactly one currency-aware and one canonical v20 restore INSERT");
 const currencySelected=variants[0][1].split(",").map(x=>x.trim());

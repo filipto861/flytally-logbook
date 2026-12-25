@@ -63,27 +63,12 @@ test("SP2 edit reloads stored connected identity by flight id instead of matchin
 test("SP2 browser coverage exercises manual and connected Actual PIC modes on the current fixture",()=>{
   const browser=read("e2e/manual-rolecrew-verification.spec.mjs");
   const db=read("e2e/browser-db.mjs");
-  const bootstrap=read("tooling/bootstrap-browser-smoke-db.mjs");
   assert.match(browser,/Safety Pilot Actual PIC form keeps manual and connected identity explicit/);
   assert.match(browser,/selectOption\("SAFETY PILOT"\)/);
   assert.match(browser,/selectOption\("connected"\)/);
   assert.match(browser,/selectOption\("9002"\)/);
   assert.match(browser,/fill\("Manual Captain"\)/);
   assert.match(db,/resetSafetyPilotPicFixture/);
-  // The disposable v1..v19 fixture must use canonical migration names, not
-  // an anonymous generated-series registry that v21 correctly rejects.
-  assert.ok(bootstrap.includes('readFileSync(new URL("../lib/migration-plan.ts"'));
-  assert.ok(bootstrap.includes("preappliedMigrations.length!==19"));
-  assert.ok(bootstrap.includes("preappliedMigrations.some((migration,index)=>migration.version!==index+1)"));
-  assert.ok(bootstrap.includes("preappliedMigrations.map(migration"));
-  assert.doesNotMatch(bootstrap,/browser-smoke-preapplied/);
-  assert.match(bootstrap,/pic_commander_basis TEXT CHECK/);
-  assert.match(bootstrap,/CREATE TABLE flight_connected_crew/);
-  assert.match(bootstrap,/CREATE TABLE flight_expenses/);
-  assert.match(bootstrap,/balloon_operation TEXT NOT NULL DEFAULT/);
-  assert.match(bootstrap,/purpose_code TEXT NOT NULL DEFAULT/);
-  assert.match(bootstrap,/verification_reference TEXT NOT NULL DEFAULT/);
-  assert.match(bootstrap,/CREATE TABLE aircraft/);
 });
 
 
