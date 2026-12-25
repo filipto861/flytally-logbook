@@ -4,7 +4,7 @@ Keep this current; do not append a diary. Unfixed security findings never go her
 
 ## Phase
 
-**2. Plan presented, waiting for owner approval (2026-12-25).** Nothing is implemented. Integration branch: `claude/dazzling-shannon-b45led`, base `ec1f581`.
+**3. Build.** Owner approved the plan (waves 0 to 6) on 2026-12-25. Integration branch: `claude/dazzling-shannon-b45led`, base `ec1f581`.
 
 ## Baseline evidence on `ec1f581`
 
@@ -38,7 +38,7 @@ Full run while eight auditors loaded the machine: 105 passed, 22 failed, 2 skipp
 - Dead code: 13 unreachable files, 7 unused server actions, about 42 KB of dead CSS.
 - ADS-B provider research: build postponed; coverage test first (FlyItalyADSB, Flightradar24, Plane Finder candidates).
 
-## Packages (proposed, none approved)
+## Packages (approved 2026-12-25)
 
 | Id | Goal | Risk | Status |
 |---|---|---|---|
@@ -65,17 +65,15 @@ Full run while eight auditors loaded the machine: 105 passed, 22 failed, 2 skipp
 
 Proposed for later: ADS-B import build, GPS remedies D to G, CSS tokens and `@layer`, schema-init consolidation, folder restructuring, removal of restore execution code, new certification hash version, external backup copy, monitoring, push redesign.
 
-## Open questions for the owner
+## Owner decisions (2026-12-25)
 
-Asked in chat on 2026-12-25; record answers here.
-
-1. Release target: continued private beta or public.
-2. Read-only production check (trigger, PostgreSQL major, one NOT NULL constraint) and a production migration for C3.
-3. ULL credit toward SEP FCL.060.
-4. Handling of already certified flights affected by C1 to C3 (report only, no rewrite).
-5. Certification gate for ULL.
-6. Schema change to keep signature revocation history.
-7. Repository visibility.
-8. ADS-B: coverage test budget, lookup limits.
-9. Real GPS tracks with known landing counts.
-10. Account deletion without Training, operator identity, monitoring.
+1. Target: continued private beta.
+2. Read-only production check and preparation of the trigger migration: approved. Applying a migration or deploying still needs a separate approval.
+3. ULL credit toward SEP FCL.060: unchanged for now; the owner will verify with the authority or a lawyer. C3 must not change it. K2 records it as an open regulatory question.
+4. Already certified flights affected by the bugs: report only, rewrite nothing.
+5. ULL certification gate (function time equals credited time): add.
+6. Keep signature revocation history (schema change): in this release.
+7. Repository: owner will switch it to private (owner action on GitHub).
+8. ADS-B: build postponed; coverage test of about 23 USD approved in principle, to be arranged with the owner.
+9. Owner will supply real GPS tracks with known landing counts.
+10. Fix account deletion now; monitoring after the release.
