@@ -5,7 +5,9 @@ import { parsePilotPreferences,type PilotPreferences } from "@/lib/logbook-print
 
 type SettingsRow={timezone?:string;currency?:string;home_airport?:string;default_role?:string;preferences_json?:unknown;display_name?:string;row_xmin?:string|null};
 export type AccountSettings={displayName:string;timezone:string;currency:string;homeAirport:string;defaultRole:string;defaultEvidence:string};
-const ATTEMPTS=8;
+const ATTEMPTS=20;
+/** Writers that met once would meet again without a random pause, so the pause grows and differs. */
+const backOff=(attempt:number)=>new Promise(resolve=>setTimeout(resolve,Math.random()*Math.min(400,20*2**attempt)));
 
 /**
  * Changes some of the pilot's preferences and keeps the rest. All preferences share one JSON value, so
@@ -23,6 +25,7 @@ export async function updatePreferences(userId:number,change:(preferences:PilotP
         WHERE user_settings.xmin::text=${rows[0]?.row_xmin??""}
       RETURNING user_id` as Array<{user_id:number|string}>;
     if(saved[0])return next;
+    await backOff(attempt);
   }
   throw new Error("Preferences kept changing while they were being saved.");
 }
@@ -48,6 +51,7 @@ export async function saveAccountSettingsIfCurrent(userId:number,version:string|
       )
       UPDATE users SET display_name=${settings.displayName},updated_at=NOW() WHERE id=${userId} AND EXISTS(SELECT 1 FROM saved) RETURNING id` as Array<{id:number|string}>;
     if(saved[0])return{saved:true,version:await accountSettingsVersion(userId)};
+    await backOff(attempt);
   }
   throw new Error("Settings kept changing while they were being saved.");
 }
