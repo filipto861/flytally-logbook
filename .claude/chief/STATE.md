@@ -48,7 +48,7 @@ On the base commit 8 tests failed repeatedly. T1 found the cause: with the full 
 | S3 | Security package B (shared flights) | high | approved |
 | S4 | Security package C (exports, proxies, unused actions) | medium | **merged** `dda4344`: verify 1147/1147, postgres full 50/50 (Node 22) |
 | C1 | Strict time parsing and function-time allocation | high | **merged** `0a6dd99` after independent review: verify 1157/1157, postgres full 51/51 (Node 22) |
-| C2 | PIC name, aircraft context, PF evidence, Add aircraft | high | in review |
+| C2 | PIC name, aircraft context, PF evidence, Add aircraft | high | **merged** `8d2b173`: verify 1170/1170, postgres full 56/56, browser 133 passed / 2 skipped / 0 failed on integration (Node 22). Open: stored PF answer is two-state (owner decision pending); form still defaults 1 landing against DESIGN.md (fix in C5) |
 | C3 | Recency correctness incl. purpose trigger migration | high, schema | review fixes in progress (v22 migration scripts reviewed on PG 16 and 18.7; production matches the expected pre-state, read-only check) |
 | C4 | Instructor signing: role credit, revocation history | high, schema | approved |
 | C5 | GPS import correctness (counts, size, dates, night) | medium | approved |
