@@ -46,7 +46,7 @@ Full run while eight auditors loaded the machine: 105 passed, 22 failed, 2 skipp
 | S1 | Framework security update | medium | **merged** `f1f5723`: next 16.5.3; integration `d0080b5`: verify 1140/1140, postgres full 49/49 (Node 22) |
 | S2 | Security package A (sign-in) | high | approved |
 | S3 | Security package B (shared flights) | high | approved |
-| S4 | Security package C (exports, proxies, unused actions) | medium | in progress |
+| S4 | Security package C (exports, proxies, unused actions) | medium | **merged** `dda4344`: verify 1147/1147, postgres full 50/50 (Node 22) |
 | C1 | Strict time parsing and function-time allocation | high | in progress |
 | C2 | PIC name, aircraft context, PF evidence, Add aircraft | high | approved |
 | C3 | Recency correctness incl. purpose trigger migration | high, schema | approved |
@@ -83,3 +83,5 @@ Proposed for later: ADS-B import build, GPS remedies D to G, CSS tokens and `@la
 8. ADS-B: build postponed; coverage test of about 23 USD approved in principle, to be arranged with the owner.
 9. Owner will supply real GPS tracks with known landing counts.
 10. Fix account deletion now; monitoring after the release.
+11. A ULL flight must have block time: no AIR-time fallback; ULL certification requires Off-block and On-block (C1).
+12. CSV export keeps an older rate that has no recorded currency, with the currency blank (S4, chief default, owner informed).
