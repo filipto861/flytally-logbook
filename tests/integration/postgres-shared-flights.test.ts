@@ -312,15 +312,17 @@ test("a commander stored as SELF is the source pilot, and a renamed actual PIC k
   }finally{psql(`UPDATE users SET display_name='${FRIEND_NAME}' WHERE id=${FRIEND}`)}
 });
 
-test("an FI entry is separate: Trash refuses it, and certifying it changes neither the signature nor the source",{skip:!enabled},async()=>{
+test("an FI entry is separate: moving it to Trash or certifying it changes neither the signature nor the source",{skip:!enabled},async()=>{
   const source=certifiedFlight("DUAL"),request=await invite(source,"INSTRUCTOR");actAs(FRIEND);
   const id=flightIdOf(await take(request,"INSTRUCTOR")),kept=()=>JSON.stringify([flight(source),rows(`SELECT * FROM flight_verifications WHERE flight_id=${source}`)]);
   assert.deepEqual([flight(id).role,flight(id).pic_minutes,flight(id).instructor_minutes,flight(id).dual_minutes],["FI",60,60,0]);
   assert.equal(verificationCryptographicStatus(rows(`SELECT * FROM flight_verifications WHERE flight_id=${source}`)[0]),"verified");
   assert.equal(psql(`SELECT source_hash=(SELECT certification_hash FROM flights WHERE id=${source}) FROM flight_source_provenance WHERE participant_flight_id=${id} AND source_flight_id=${source}`),"t");
   const signed=kept();
-  assert.equal((await actionResult(deleteFlight(id).then(()=>({})))).redirectTo,`/flights/${id}?trash=blocked`);
-  assert.equal((await certify(FRIEND,id,undefined,"no")).status,"certified");
+  assert.equal((await actionResult(deleteFlight(id).then(()=>({})))).redirectTo,"/flights");
+  assert.equal(kept(),signed);
+  const again=flightIdOf(await take(request,"INSTRUCTOR"));assert.ok(again,"the FI entry can be added again");
+  assert.equal((await certify(FRIEND,again,undefined,"no")).status,"certified");
   assert.equal(kept(),signed);
 });
 

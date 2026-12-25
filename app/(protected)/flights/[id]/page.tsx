@@ -5,7 +5,7 @@ import { getAircraftOptions } from "@/lib/data/aircraft";
 import { getFlightDetailFast as getFlight,getFlightNavigationFast as getFlightNavigation } from "@/lib/data/flights-fast";
 import Link from "next/link";
 import { deleteFlight,setFlightLock,updateFlight,attachKmlTrack,applyGpsTimes,deleteTrack,redetectFlightAirports,saveFlightExpenses } from "../actions";
-import { isParticipantOwnedFlight } from "@/lib/flight-participant-ownership";
+import { hasSourceProvenance,isParticipantOwnedFlight } from "@/lib/flight-participant-ownership";
 import { getFlightOverlaps } from "@/lib/data/flight-overlaps";
 import { FlightOverlapWarning } from "@/components/flight-overlap-warning";
 import { getFlightTrackSummaries } from "@/lib/data/flight-track-review";
@@ -26,6 +26,7 @@ import { FlightDetailWorkspace } from "@/components/flight-detail-workspace";
 import { FlightDetailOverview } from "@/components/flight-detail-overview";
 import { ReadonlyLogbookEntry } from "@/components/readonly-logbook-entry";
 import { sql } from "@/lib/db";
+import { RecencyRefreshNote } from "@/components/recency-refresh-note";
 import { cancelInstructorApproval,requestInstructorApproval } from "../instructor-actions";
 import { cancelSafetyInvitation,inviteConnectedPic,inviteCrewMember } from "../shared-actions";
 import { canInviteAsPic,coPilotPossible,CREW_ROLES } from "@/lib/crew";
@@ -37,8 +38,8 @@ import { formatDateOnly } from "@/lib/display-format";
 import { getConnectedPicLink } from "@/lib/flight-connected-crew";
 import { isLegacyGpsImportTask } from "@/lib/legacy-flight-task";
 
-type Context={q?:string;category?:string;evidence?:string;role?:string;registration?:string;aircraftClass?:string;airport?:string;route?:string;routePair?:string;gps?:string;year?:string;sort?:string;from?:string;to?:string;tab?:string;saved?:string;certify?:string;certified?:string;trash?:string;invite?:string};
-const contextQuery=(context:Context)=>{const query=new URLSearchParams();for(const [key,value] of Object.entries(context))if(value&&!["tab","saved","certify","certified","trash","invite"].includes(key))query.set(key,value);return query.toString()};
+type Context={q?:string;category?:string;evidence?:string;role?:string;registration?:string;aircraftClass?:string;airport?:string;route?:string;routePair?:string;gps?:string;year?:string;sort?:string;from?:string;to?:string;tab?:string;saved?:string;certify?:string;certified?:string;trash?:string;invite?:string;recency?:string};
+const contextQuery=(context:Context)=>{const query=new URLSearchParams();for(const [key,value] of Object.entries(context))if(value&&!["tab","saved","certify","certified","trash","invite","recency"].includes(key))query.set(key,value);return query.toString()};
 const storedObject=(value:unknown)=>{if(value&&typeof value==="object"&&!Array.isArray(value))return value as Record<string,unknown>;try{const parsed=JSON.parse(String(value||"{}"));return parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed as Record<string,unknown>:{} }catch{return{}}};
 
 export default async function FlightDetailPage({params,searchParams}:{params:Promise<{id:string}>;searchParams:Promise<Context>}){
@@ -46,7 +47,7 @@ export default async function FlightDetailPage({params,searchParams}:{params:Pro
   if(!Number.isSafeInteger(id)||id<=0)notFound();
   await ensureDatabaseOptimizations();
   const flightPromise=getFlight(userId,id);
-  const [flight,aircraft,trackSummaries,navigation,instructors,approvalRows,crewOptions,connectedPic,safetyRows,participantOwned,verificationRows,expenseRows,overlaps]=await Promise.all([
+  const [flight,aircraft,trackSummaries,navigation,instructors,approvalRows,crewOptions,connectedPic,safetyRows,participantOwned,removableCopy,verificationRows,expenseRows,overlaps]=await Promise.all([
     flightPromise,
     getAircraftOptions(userId),
     measureServerTask("flight-gps-summaries",()=>getFlightTrackSummaries(userId,id),400),
@@ -59,6 +60,7 @@ export default async function FlightDetailPage({params,searchParams}:{params:Pro
     getConnectedPicLink(userId,id),
     sql`SELECT p.id,p.status,p.participant_role,p.pic_commander_basis,p.participant_user_id,p.participant_flight_id,u.display_name participant_name FROM flight_participations p JOIN users u ON u.id=p.participant_user_id JOIN flights f ON f.id=p.source_flight_id WHERE p.source_flight_id=${id} AND p.source_user_id=${userId} AND p.source_revision=COALESCE(f.record_revision,1) ORDER BY p.created_at` as Promise<Array<Record<string,unknown>>>,
     isParticipantOwnedFlight(userId,id),
+    hasSourceProvenance(userId,id),
     sql`SELECT v.id,v.signer_user_id,v.signed_at,v.credential_snapshot,u.display_name signer_name FROM flight_verifications v JOIN flights f ON f.id=v.flight_id AND f.user_id=v.flight_user_id LEFT JOIN users u ON u.id=v.signer_user_id WHERE v.flight_id=${id} AND v.flight_user_id=${userId} AND v.record_revision=COALESCE(f.record_revision,1) AND v.flight_hash=f.certification_hash AND v.status='signed' AND v.verification_role=CASE WHEN UPPER(COALESCE(f.role,''))='DUAL' THEN 'INSTRUCTOR' ELSE 'SUPERVISING PIC' END ORDER BY v.id DESC LIMIT 1` as Promise<Array<Record<string,unknown>>>,
     sql`SELECT e.id,e.category,e.label,e.amount_minor,e.currency,to_jsonb(e)->>'amount_encoding' amount_encoding,(to_jsonb(e)->>'amount_minor_units')::smallint amount_minor_units,e.created_at::text created_at FROM flight_expenses e WHERE e.user_id=${userId} AND e.flight_id=${id} ORDER BY e.id` as unknown as Promise<FlightExpenseRecord[]>,
     flightPromise.then(row=>row?getFlightOverlaps(userId,{id,date:row.date,registration:row.registration,offBlock:row.off_block,takeoff:row.takeoff,landing:row.landing,onBlock:row.on_block}):{overlapping:[],untimed:[]}),
@@ -80,7 +82,7 @@ export default async function FlightDetailPage({params,searchParams}:{params:Pro
   const completionMessage=completion==="certification-blocked"?(certificationBlockers[0]?.message||"Resolve the certification issue below, then certify the saved draft."):"";
   const badge=certified?<span className="flight-lock-badge">CERTIFIED R{recordRevision}</span>:correctionDraft?<span className="flight-lock-badge">CORRECTION R{recordRevision}</span>:locked?<span className="flight-lock-badge">LOCKED</span>:null;
   const workflow={certified,correctionDraft,locked,blockers:certificationBlockers.length,recordRevision,shareHref:`/flights/${id}/share`};
-  const canDelete=!participantOwned&&!locked&&!hasCertifiedHistory,hasMoreActions=hasCertifiedHistory||canDelete;
+  const canDelete=(!participantOwned||removableCopy)&&!locked&&!hasCertifiedHistory,hasMoreActions=hasCertifiedHistory||canDelete;
   const displayDate=formatDateOnly(flight.date);
   const role=String(flight.role??"").trim().toUpperCase(),approval=approvalRows[0],verification=verificationRows[0],verificationCredentials=storedObject(verification?.credential_snapshot),inPersonSigned=Boolean(verification)&&String(verificationCredentials.source??"")==="In-person handwritten signature",flyTallySigned=Boolean(verification)&&!inPersonSigned,verificationName=inPersonSigned?String(verificationCredentials.identity??"Instructor"):String(verification?.signer_name??approval?.instructor_name??"Instructor"),trainingRole=["DUAL","SPIC","PICUS"].includes(role),requestApproval=requestInstructorApproval.bind(null,id),cancelApproval=cancelInstructorApproval.bind(null,id);
   const verificationState=verification?inPersonSigned?"in-person":"flytally":"",approvalRequestLabel=instructors.length===1?`Request approval from ${String(instructors[0].display_name)}`:"Request approval";
@@ -113,7 +115,8 @@ export default async function FlightDetailPage({params,searchParams}:{params:Pro
   const logbook=!locked?<section className="panel logbook-edit-panel"><header><div><p className="eyebrow">LOGBOOK DATA</p><h2>Edit flight record</h2><p className="muted">Review the values and choose Save changes or Save & certify at the end of the form.</p></div></header><FlightForm key={`${flight.id}:${flight.registration}:${flight.departure}:${flight.arrival}:${recordRevision}`} action={update} aircraft={aircraft} initial={flight} pilotName={pilotName} instructors={instructorOptions} picConnections={picConnections} connectedPic={connectedPicInitial} expenses={expenses}/></section>:<ReadonlyLogbookEntry row={logbookRaw} pilotName={pilotName} certified={certified} easa={easa}/>;
   return <>
     <header className="page-header flight-detail-header"><div className="flight-f3-identity"><p className="eyebrow">FLIGHT {navigation.position}/{navigation.total}</p><div className="flight-f3-heading"><h1>{flight.departure||"—"} → {flight.arrival||"—"}</h1>{badge}</div><p className="flight-f3-meta"><strong>{flight.registration||"—"}</strong><span>{displayDate}</span><span>{String(raw.aircraft_type??"").trim()||"Aircraft type not recorded"}</span><span>{flight.role||"Role not recorded"}</span><span>{flight.evidence||"Evidence not recorded"}</span></p></div><div className="detail-navigation flight-detail-navigation"><Link className="secondary-button flight-detail-back" href={`/flights${suffix}`}>← Back to flights</Link><nav className="flight-detail-step-group" aria-label="Flight navigation">{navigation.previousId?<Link className="secondary-button flight-detail-step" href={`/flights/${navigation.previousId}${suffix}`}>← Previous flight</Link>:<button type="button" className="secondary-button flight-detail-step" disabled>← Previous flight</button>}{navigation.nextId?<Link className="secondary-button flight-detail-step" href={`/flights/${navigation.nextId}${suffix}`}>Next flight →</Link>:<button type="button" className="secondary-button flight-detail-step" disabled>Next flight →</button>}</nav>{hasMoreActions?<details className="flight-detail-more"><summary className="secondary-button">More</summary><div className="flight-detail-more-menu">{hasCertifiedHistory?<Link className="secondary-link" href={`/flights/${id}/audit`}>Audit history</Link>:null}{certified?<VoidCertifiedFlightButton action={voidCertified}/>:canDelete?<DeleteFlightButton action={remove}/>:null}</div></details>:null}</div></header>
-    {participantOwned&&!certified?<p className="muted" role="status">This draft was added from another pilot’s flight. Its linked participation and provenance evidence must be preserved; removal through ordinary Trash is unavailable.</p>:null}
+    {participantOwned&&!certified?<p className="muted" role="status">This draft was added from another pilot’s flight.{" "}{canDelete?"You can move it to the Trash; its origin is kept there, and the other pilot’s flight does not change.":"Its linked participation and provenance evidence must be preserved; removal through ordinary Trash is unavailable."}</p>:null}
+    <RecencyRefreshNote recency={context.recency}/>
     {context.trash==="blocked"?<p className="form-error" role="alert">This flight was not moved to Trash. It may be locked, certified, revised or linked to another pilot, approval, verification or shared evidence. Resolve the relevant record through its dedicated workflow; no flight data was removed.</p>:context.trash==="error"?<p className="form-error" role="alert">The flight could not be moved to Trash. No deletion was confirmed. Please try again or contact support.</p>:null}
     {context.invite==="blocked"?<p className="form-error" role="alert">The invitation was not sent. Check that the flight is certified, that the pilot is still an accepted connection without an accepted invitation for it, and that the role fits this flight. A flight added from another pilot cannot be shared again as PIC.</p>:null}
     <FlightOverlapWarning {...overlaps} saved/>

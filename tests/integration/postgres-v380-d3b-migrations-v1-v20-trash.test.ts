@@ -18,8 +18,8 @@ const template=new RegExp("sql"+tick+"([\\s\\S]*?)"+tick,"g");
 const head=migrationSource.slice(migrationSource.indexOf("const migrationNames:"),migrationSource.indexOf("const migrationQueries="));
 const names=new Map<number,string>([...head.matchAll(/([0-9]+):"([^"]+)"/g)].map((x):[number,string]=>[Number(x[1]),x[2]]));
 // This D3b historical fixture deliberately executes v1..v20 only. The
-// runtime registry now also includes v21 and v22, which must not be silently run here.
-assert.equal(names.size,22,"Unexpected migration name registry");
+// runtime registry now also includes v21 to v23, which must not be silently run here.
+assert.equal(names.size,23,"Unexpected migration name registry");
 assert.equal(names.get(21),"source-backed currency exact-money","Unexpected v21 identity");
 const migrations=new Map<number,string[]>();
 for(let v=1;v<=20;v++){
@@ -38,7 +38,7 @@ assert.ok(moveStart>=0 && restoreStart>moveStart,"Actual Trash method boundary m
 const transaction=trashSource.slice(moveStart,restoreStart).match(/const results=await sql\.transaction\(\[([\s\S]*?)\]\);\s*const deleted=/);
 assert.ok(transaction,"Actual A+ Trash transaction boundary mismatch");
 const trash=[...transaction[1].matchAll(template)].map(x=>x[1]);
-assert.equal(trash.length,5,"Expected five original Trash SQL statements");
+assert.equal(trash.length,6,"Expected six Trash SQL statements");
 
 function safeEnv():NodeJS.ProcessEnv{
   const env:NodeJS.ProcessEnv={...process.env,PGCONNECT_TIMEOUT:"5"};
@@ -76,11 +76,12 @@ function insertFlight(user:number,certified=false){
 }
 function trashSql(id:number,token:string,user=9001){
   const p:Record<string,string>={userId:String(user),flightId:String(id),token:q(token)};
-  return trash.map(sql=>{
+  const [lockSource,lockFlight,...rest]=trash.map(sql=>{
     const x=sql.replace(/\$\{(userId|flightId|token)\}/g,(_,k:string)=>p[k]);
     assert.doesNotMatch(x,/\$\{/,"New Trash interpolation needs review");
     return x;
   });
+  return[lockSource+";\n"+lockFlight,...rest];
 }
 before(()=>{
   if(!enabled)return;
