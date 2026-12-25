@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState,useState } from "react";
+import { useActionState,useEffect,useRef,useState } from "react";
 
 type State={error?:string;voided?:boolean;tombstoneId?:number};
 type Action=(previous:State,form:FormData)=>Promise<State>;
@@ -8,10 +8,27 @@ type Action=(previous:State,form:FormData)=>Promise<State>;
 export function VoidCertifiedFlightButton({action}:{action:Action}){
   const[open,setOpen]=useState(false);
   const[state,formAction,pending]=useActionState(action,{});
+  const openerRef=useRef<HTMLButtonElement>(null),dialogRef=useRef<HTMLElement>(null),pendingRef=useRef(pending);
+  pendingRef.current=pending;
+  useEffect(()=>{
+    if(!open)return;
+    const opener=openerRef.current,previousOverflow=document.body.style.overflow;
+    const onKeyDown=(event:KeyboardEvent)=>{
+      if(event.key==="Escape"){event.preventDefault();if(!pendingRef.current)setOpen(false);return}
+      if(event.key!=="Tab")return;
+      const items=[...dialogRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]),textarea,a[href]")??[]];if(!items.length)return;
+      const first=items[0],last=items[items.length-1],inside=dialogRef.current?.contains(document.activeElement);
+      if(event.shiftKey&&(!inside||document.activeElement===first)){event.preventDefault();last.focus()}
+      else if(!event.shiftKey&&(!inside||document.activeElement===last)){event.preventDefault();first.focus()}
+    };
+    document.body.style.overflow="hidden";
+    window.addEventListener("keydown",onKeyDown);
+    return()=>{document.body.style.overflow=previousOverflow;window.removeEventListener("keydown",onKeyDown);opener?.focus()};
+  },[open]);
   return <>
-    <button type="button" className="danger-button" onClick={()=>setOpen(true)}>Remove certified flight</button>
+    <button ref={openerRef} type="button" className="danger-button" onClick={()=>setOpen(true)}>Remove certified flight</button>
     {open?<div className="modal-backdrop certified-void-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget&&!pending)setOpen(false)}}>
-      <section className="modal-card certified-void-dialog" role="dialog" aria-modal="true" aria-labelledby="certified-void-title">
+      <section ref={dialogRef} className="modal-card certified-void-dialog" role="dialog" aria-modal="true" aria-labelledby="certified-void-title">
         <header>
           <div>
             <p className="eyebrow">CERTIFIED RECORD</p>
