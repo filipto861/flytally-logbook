@@ -40,7 +40,7 @@ const deleteAccount=(confirm="DELETE MY ACCOUNT")=>act(PILOT,"profile/actions","
 async function certifiedDualFlight(id:number){
   sql(`INSERT INTO flights(id,user_id,date,evidence,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,operation_type,engine_type,departure,arrival,off_block,takeoff,landing,on_block,role,dual_minutes,starts,landings_day,movement_evidence_recorded,takeoffs_day,approaches_day,commander,instructor,task)
     VALUES(${id},${OTHER},'2026-10-${id-9930+10}','EASA','OK-DUAL','B23','BRM Aero','Bristell B23','SEP','AEROPLANE','SP','SE','LKLT','LKPR','11:00','11:05','11:50','12:00','DUAL',60,1,1,TRUE,1,1,'${NAME}','${NAME}','Training')`);
-  await act(OTHER,"flights/certification-actions","certifyFlight",id,form({confirm:"certify"}));
+  await act(OTHER,"flights/certification-actions","certifyFlight",id,form({confirm:"certify",rowVersion:sql(`SELECT xmin::text FROM flights WHERE id=${id}`)}));
   assert.equal(count(`flights WHERE id=${id} AND certified_at IS NOT NULL`),1,"the dual flight is certified");
 }
 const active=()=>sql(`SELECT active FROM users WHERE id=${PILOT}`)==="1";

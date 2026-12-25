@@ -9,7 +9,7 @@ const read=(file:string)=>fs.readFileSync(path.join(root,file),"utf8");
 test("the certification action delegates to certifyStoredFlight and never fingerprints itself",()=>{
   // certifyStoredFlight itself runs in tests/integration/postgres-certify-stored-flight.test.ts.
   const action=read("app/(protected)/flights/certification-actions.ts");
-  assert.match(action,/certifyStoredFlight\(userId,flightId\)/);
+  assert.match(action,/certifyStoredFlight\(userId,flightId,version\)/);
   assert.doesNotMatch(action,/flightCertificationHash/);
   assert.match(action,/revalidateFlightCertificationViews\(flightId\)/);
 });
@@ -19,7 +19,7 @@ test("3.4.0 keeps explicit legacy certification able to unlock a ready locked dr
   const action=read("app/(protected)/flights/certification-actions.ts");
   assert.match(action,/if\(result\.status==="locked"\)/);
   assert.match(action,/SET locked_at=NULL,locked_by_user_id=NULL/);
-  assert.match(action,/result=await certifyStoredFlight\(userId,flightId\)/);
+  assert.match(action,/result=await certifyStoredFlight\(userId,flightId,unlocked\[0\]\.row_xmin\)/);
 });
 
 test("3.4.0 shared certification service has no invitation or sharing side effect",()=>{

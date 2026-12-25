@@ -15,3 +15,5 @@ export const editOpenedNow=<State>(update:(id:number,state:State,form:FormData)=
 export const correctOpenedNow=<Result>(correct:(id:number,form:FormData)=>Promise<Result>)=>(id:number,form:FormData)=>correct(id,filled(form,{recordRevision:read(`SELECT COALESCE(record_revision,1) FROM flights WHERE id=${Number(id)}`)}));
 /** Sends an FSTD session edit with the version of the stored session. */
 export const sessionOpenedNow=<State>(update:(state:State,form:FormData)=>Promise<State>)=>(state:State,form:FormData)=>update(state,filled(form,{rowVersion:read(`SELECT xmin::text FROM fstd_sessions WHERE id=${Number(form.get("id"))}`)}));
+/** Certifies the flight as it is stored now. */
+export const certifyOpenedNow=<Result>(certify:(id:number,form:FormData)=>Promise<Result>)=>(id:number,form:FormData)=>certify(id,filled(form,{rowVersion:read(`SELECT xmin::text FROM flights WHERE id=${Number(id)}`)}));

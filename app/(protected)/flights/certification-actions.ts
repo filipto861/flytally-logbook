@@ -11,18 +11,24 @@ import { ensureFlightSharingSchema } from "@/lib/flight-sharing";
 import { certifyStoredFlight } from "@/lib/flight-certification";
 import { revalidateFlightCertificationViews,revalidateFlightVoidViews } from "@/lib/flight-revalidation";
 import { voidCertifiedFlightRecord } from "@/lib/flight-voiding";
-import { formVersion,staleRecord,type FormResult } from "@/lib/form-result";
+import { CHANGED_BEFORE_CERTIFYING,formVersion,staleRecord,type FormResult } from "@/lib/form-result";
 
 const text=(value:unknown)=>String(value??"").trim();
-export async function certifyFlight(flightId:number,form:FormData){
-  const {userId}=await requireUser();
-  if(!Number.isSafeInteger(flightId)||flightId<=0||text(form.get("confirm"))!=="certify")return;
-  let result=await certifyStoredFlight(userId,flightId);
+/** Certifies exactly the copy of the flight that was shown. */
+export async function certifyFlight(flightId:number,form:FormData):Promise<FormResult>{
+  const {userId}=await requireUser(),version=formVersion(form),changed={error:CHANGED_BEFORE_CERTIFYING("flight"),stale:true};
+  if(!Number.isSafeInteger(flightId)||flightId<=0||text(form.get("confirm"))!=="certify")return{error:"Invalid flight."};
+  if(version===null)return changed;
+  let result=await certifyStoredFlight(userId,flightId,version);
   if(result.status==="locked"){
-    await sql`UPDATE flights SET locked_at=NULL,locked_by_user_id=NULL WHERE id=${flightId} AND user_id=${userId} AND certified_at IS NULL AND locked_at IS NOT NULL`;
-    result=await certifyStoredFlight(userId,flightId);
+    const unlocked=await sql`UPDATE flights SET locked_at=NULL,locked_by_user_id=NULL WHERE id=${flightId} AND user_id=${userId} AND certified_at IS NULL AND locked_at IS NOT NULL AND xmin::text=${version} RETURNING xmin::text row_xmin` as Array<{row_xmin:string}>;
+    if(!unlocked[0])return changed;
+    result=await certifyStoredFlight(userId,flightId,unlocked[0].row_xmin);
   }
   if(result.status==="certified"||result.status==="already-certified")revalidateFlightCertificationViews(flightId);
+  if(result.status==="blocked")return{error:result.issues.map(issue=>issue.message).join(" ")};
+  if(result.status==="not-found")return{error:"Flight not found or access denied."};
+  return result.status==="certified"||result.status==="already-certified"?{success:"Flight certified."}:changed;
 }
 export async function startCertifiedCorrection(flightId:number,form:FormData):Promise<FormResult>{
   const {userId}=await requireUser();await ensureDatabaseOptimizations();await Promise.all([ensureV132Schema(),ensureFlightSharingSchema()]);if(!Number.isSafeInteger(flightId)||flightId<=0)return{error:"Invalid flight."};const reason=text(form.get("reason")).slice(0,1000);if(reason.length<8)return{error:"Enter a reason of at least 8 characters."};

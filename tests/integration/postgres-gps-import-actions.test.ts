@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { before,test } from "node:test";
 import { actAs,actionResult,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
-import { editOpenedNow } from "./opened-record.ts";
+import { certifyOpenedNow,editOpenedNow } from "./opened-record.ts";
 
 // The real GPS import, attach and flight actions on the production-like schema. What a track suggests
 // becomes a logbook value only when the pilot confirmed it, and the server checks that by itself.
@@ -72,6 +72,7 @@ before(async()=>{
   flights=await importServerModule<typeof flights>("app/(protected)/flights/actions.ts");
   flights={...flights,updateFlight:editOpenedNow(flights.updateFlight)};
   ({certifyFlight}=await importServerModule<{certifyFlight:typeof certifyFlight}>("app/(protected)/flights/certification-actions.ts"));
+  certifyFlight=certifyOpenedNow(certifyFlight);
   actAs(PILOT);
 });
 

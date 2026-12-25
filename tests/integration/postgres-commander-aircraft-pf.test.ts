@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { before,beforeEach,test } from "node:test";
 import { flightCertificationHash } from "../../lib/certification-integrity.ts";
 import { actAs,actionResult,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
-import { correctOpenedNow,editOpenedNow } from "./opened-record.ts";
+import { certifyOpenedNow,correctOpenedNow,editOpenedNow } from "./opened-record.ts";
 
 // The real server actions on the production-like schema: who is named as PIC, whether the pilot
 // answered "were you the pilot flying?", aircraft of class OTHER, and adding an aircraft.
@@ -55,7 +55,7 @@ before(async()=>{
   flights=await importServerModule<typeof flights>("app/(protected)/flights/actions.ts");
   flights={...flights,updateFlight:editOpenedNow(flights.updateFlight)};
   certification=await importServerModule<typeof certification>("app/(protected)/flights/certification-actions.ts");
-  certification={...certification,startCertifiedCorrection:correctOpenedNow(certification.startCertifiedCorrection)};
+  certification={...certification,certifyFlight:certifyOpenedNow(certification.certifyFlight),startCertifiedCorrection:correctOpenedNow(certification.startCertifiedCorrection)};
   sharing=await importServerModule<typeof sharing>("app/(protected)/flights/shared-actions.ts");
   // The two fixture pilots are connected, so flights can be shared between them.
   psql("UPDATE pilot_connections SET status='accepted' WHERE id=7001");

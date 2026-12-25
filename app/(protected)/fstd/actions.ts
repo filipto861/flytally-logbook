@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth/require-user";
 import { sql } from "@/lib/db";
-import { formVersion,staleRecord,type FormResult } from "@/lib/form-result";
+import { addOnce,alreadySaved } from "@/lib/data/add-once";
+import { CHANGED_BEFORE_CERTIFYING,formVersion,staleRecord,type FormResult } from "@/lib/form-result";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 import { parseDurationInput } from "@/lib/duration-input";
 import { blockingComplianceIssues,fstdCompliance } from "@/lib/fcl050-compliance";
@@ -21,7 +22,13 @@ const draftError=(value:ReturnType<typeof formRecord>)=>value.timeError??(!valid
 export async function createFstdSession(_:FstdActionState,form:FormData):Promise<FstdActionState>{
   const {userId}=await requireUser();await ensureDatabaseOptimizations();const value=formRecord(form);
   const error=draftError(value);if(error)return{error};
-  await sql`INSERT INTO fstd_sessions(user_id,session_date,device_type,qualification_number,instruction,total_minutes,remarks,created_at,updated_at) VALUES(${userId},${value.sessionDate},${value.deviceType},${value.qualificationNumber},${value.instruction},${value.totalMinutes},${value.remarks},NOW(),NOW())`;
+  const added=await addOnce(userId,sql`WITH added AS(
+      INSERT INTO fstd_sessions(user_id,session_date,device_type,qualification_number,instruction,total_minutes,remarks,created_at,updated_at)
+      SELECT ${userId}::bigint,${value.sessionDate}::date,${value.deviceType}::text,${value.qualificationNumber}::text,${value.instruction}::text,${value.totalMinutes}::integer,${value.remarks}::text,NOW(),NOW()
+      WHERE NOT EXISTS(SELECT 1 FROM fstd_sessions s WHERE s.user_id=${userId} AND s.session_date=${value.sessionDate}::date AND s.device_type=${value.deviceType} AND s.qualification_number=${value.qualificationNumber} AND s.instruction=${value.instruction} AND s.total_minutes=${value.totalMinutes} AND s.remarks=${value.remarks})
+      RETURNING id
+    ) SELECT COUNT(*)::int added FROM added`);
+  if(!added)return alreadySaved("/fstd","FSTD sessions","If this is a second session, say so in the remarks.");
   revalidateFstd();return{success:"FSTD session saved."};
 }
 
@@ -39,13 +46,16 @@ export async function deleteFstdSession(form:FormData){
   revalidateFstd();
 }
 
-export async function certifyFstdSession(form:FormData){
-  const {userId}=await requireUser();await ensureDatabaseOptimizations();const id=Number(form.get("id"));if(!Number.isSafeInteger(id)||id<=0||text(form,"confirm",20)!=="certify")return;
-  const rows=await sql`SELECT id,session_date::text session_date,device_type,qualification_number,instruction,total_minutes,remarks,certified_at,certification_version,record_revision,correction_reason FROM fstd_sessions WHERE id=${id} AND user_id=${userId} LIMIT 1` as Array<Record<string,unknown>>;
-  const row=rows[0];if(!row||row.certified_at||blockingComplianceIssues(fstdCompliance(row)).length)return;
+/** Certifies exactly the session that was shown: the hash and the update belong to the same version of the row. */
+export async function certifyFstdSession(form:FormData):Promise<FormResult>{
+  const {userId}=await requireUser();await ensureDatabaseOptimizations();const id=Number(form.get("id")),version=formVersion(form),changed={error:CHANGED_BEFORE_CERTIFYING("FSTD session"),stale:true};if(!Number.isSafeInteger(id)||id<=0||text(form,"confirm",20)!=="certify")return{error:"Invalid FSTD session."};
+  const rows=await sql`SELECT id,xmin::text row_xmin,session_date::text session_date,device_type,qualification_number,instruction,total_minutes,remarks,certified_at,certification_version,record_revision,correction_reason FROM fstd_sessions WHERE id=${id} AND user_id=${userId} LIMIT 1` as Array<Record<string,unknown>>;
+  const row=rows[0];if(!row)return{error:"This FSTD session was not found."};if(version===null||row.row_xmin!==version||row.certified_at)return changed;
+  const issues=blockingComplianceIssues(fstdCompliance(row));if(issues.length)return{error:issues.map(item=>item.message).join(" ")};
   const certificationHash=fstdCertificationHash({...row,certification_version:2},userId,2);
-  await sql`UPDATE fstd_sessions SET certified_at=NOW(),certified_by_user_id=${userId},certification_hash=${certificationHash},certification_version=2,updated_at=NOW() WHERE id=${id} AND user_id=${userId} AND certified_at IS NULL`;
-  revalidateFstd();
+  const certified=await sql`UPDATE fstd_sessions SET certified_at=NOW(),certified_by_user_id=${userId},certification_hash=${certificationHash},certification_version=2,updated_at=NOW() WHERE id=${id} AND user_id=${userId} AND certified_at IS NULL AND xmin::text=${version} RETURNING id`;
+  if(!certified[0])return changed;
+  revalidateFstd();return{success:"FSTD session certified."};
 }
 
 export async function startFstdCorrection(form:FormData):Promise<FormResult>{
