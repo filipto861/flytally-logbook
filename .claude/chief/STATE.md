@@ -45,15 +45,15 @@ On the base commit 8 tests failed repeatedly. T1 found the cause: with the full 
 | T1 | Test fixture built from the real migrations and gates | tests only | **merged** `4becd68`: verify 1155/1155, postgres full 53/53, browser 129 passed / 2 skipped / 0 failed (Node 22, container Chromium) |
 | S1 | Framework security update | medium | **merged** `f1f5723`: next 16.5.3; integration `d0080b5`: verify 1140/1140, postgres full 49/49 (Node 22) |
 | S2 | Security package A (sign-in) | high | **merged** `a5bd796` after independent review: verify and postgres full green (Node 22) |
-| S3 | Security package B (shared flights) | high | approved |
+| S3 | Security package B (shared flights) | high | in review |
 | S4 | Security package C (exports, proxies, unused actions) | medium | **merged** `dda4344`: verify 1147/1147, postgres full 50/50 (Node 22) |
 | C1 | Strict time parsing and function-time allocation | high | **merged** `0a6dd99` after independent review: verify 1157/1157, postgres full 51/51 (Node 22) |
 | C2 | PIC name, aircraft context, PF evidence, Add aircraft | high | **merged** `8d2b173`: verify 1170/1170, postgres full 56/56, browser 133 passed / 2 skipped / 0 failed on integration (Node 22). Open: stored PF answer is two-state (owner decision pending); form still defaults 1 landing against DESIGN.md (fix in C5) |
 | C3 | Recency correctness incl. purpose trigger migration | high, schema | **merged** `ffe6f5c`: verify 1184/1184, postgres full 58/58, browser 133 passed / 2 skipped / 0 failed on integration (Node 22). **Needs production migration v22 before deploy (owner approval).** Scripts reviewed on PG 16 and 18.7 before the last preflight change; rerun on PG 18 before applying. Follow-up: unconfirmed rating named NIGHT on a non-aeroplane licence may offer aeroplane night currency |
 | C4 | Instructor signing: role credit, revocation history | high, schema | approved |
-| C5 | GPS import correctness (counts, size, dates, night) | medium | in progress |
+| C5 | GPS import correctness (counts, size, dates, night) | medium | review fixes in progress |
 | B1 | Save resilience: keep input on failure, stale-save guard | medium | approved |
-| B2 | Print and list totals, currency label, glider duplicates | medium to high | in progress |
+| B2 | Print and list totals, currency label, glider duplicates | medium to high | **merged**: verify and postgres full green on integration; browser run pending (with C5). Owner question open: brought-forward totals on an extract |
 | B3 | Backup download and cron scaling, deletion leftovers | medium | **merged**: verify and postgres full green on integration; browser run pending. Known limits: several stuck accounts can delay nightly backups (needs stored attempt record); a name can remain in an orphaned aircraft-share notification |
 | G1 | Commit the GPS measurement harness | none | **merged** `d0080b5`: `npm run test:gps-accuracy` gate passes, baseline reproduced |
 | G2 | Time-normalised detection (remedies A+B+C), unknown states | medium | approved |

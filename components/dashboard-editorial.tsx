@@ -35,7 +35,7 @@ export function DashboardEditorial({data,recencySnapshot,actionCount,attentionCo
         <div className="d1v11-summary-header"><span className="d1v11-kicker">TOTAL FLYING TIME</span><span className="d1v11-pill">ALL TIME</span></div>
         <strong className="d1v11-total">{formatDuration(data.total.minutes)}</strong>
         <p className="d1v11-counts">{numberLabel(data.total.flights,"flight","flights")} · {numberLabel(data.total.landings,"landing","landings")}</p>
-        {data.safetyMinutes>0?<p className="d1v11-safety-note">Includes {formatDuration(data.safetyMinutes)} safety pilot time (Dashboard only)</p>:null}
+        {data.safetyFlights>0?<p className="d1v11-safety-note">Includes {numberLabel(data.safetyFlights,"safety pilot flight","safety pilot flights")}, {formatDuration(data.safetyMinutes)} (Dashboard only)</p>:null}
         <div className="d1v11-categories">
           <div><span className="d1v11-kicker">ULL</span><strong>{formatDuration(data.ull.minutes)}</strong><small>{numberLabel(data.ull.flights,"flight","flights")} · {numberLabel(data.ull.landings,"landing","landings")}</small></div>
           <div><span className="d1v11-kicker">EASA</span><strong>{formatDuration(data.easa.minutes)}</strong><small>{numberLabel(data.easa.flights,"flight","flights")} · {numberLabel(data.easa.landings,"landing","landings")}</small></div>

@@ -35,9 +35,10 @@ const run=(action:Promise<State|undefined>)=>actionResult(action.then(state=>sta
 
 let next=9600;
 function draft(columns:Record<string,string|number>={}){
-  const id=++next;
+  // Each draft has its own destination: the same route and start time twice would be the same flight.
+  const id=++next,arrival=`LK${String.fromCharCode(65+Math.floor((id-9600)/26),65+(id-9600)%26)}`;
   const all:Record<string,string|number>={date:"2026-10-20",evidence:"EASA",registration:"OK-E2E",aircraft_type:"B23",aircraft_make:"BRM Aero",aircraft_model:"Bristell B23",
-    aircraft_class:"SEP",regulatory_category:"AEROPLANE",operation_type:"SP",engine_type:"SE",departure:"LKLT",arrival:"LKPR",off_block:"10:00",takeoff:"10:05",
+    aircraft_class:"SEP",regulatory_category:"AEROPLANE",operation_type:"SP",engine_type:"SE",departure:"LKLT",arrival,off_block:"10:00",takeoff:"10:05",
     landing:"11:24",on_block:"11:29",role:"PIC",pic_minutes:89,starts:1,landings_day:1,commander:"Browser Smoke Pilot",task:"Local flight",...columns};
   const values=Object.values(all).map(v=>typeof v==="number"?String(v):`'${v.replaceAll("'","''")}'`);
   psql(`INSERT INTO flights(id,user_id,${Object.keys(all).join(",")}) VALUES(${id},${PILOT},${values.join(",")})`);

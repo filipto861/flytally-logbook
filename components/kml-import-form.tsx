@@ -3,6 +3,7 @@ import { EntryReviewSummary, type EntryReviewItem } from "@/components/entry-rev
 
 import { useActionState,useEffect,useMemo,useRef,useState } from "react";
 import dynamic from "next/dynamic";
+import { FlightOverlapCheck } from "@/components/flight-overlap-check";
 import Link from "next/link";
 import type { AircraftOption } from "@/lib/data/aircraft";
 import type { AirportCandidate,AirportDetectionResult,AirportDetectionRequest,FlightActionState } from "@/app/(protected)/flights/actions";
@@ -400,6 +401,7 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
             {estimatedBlock?<div className="wide"><p id={`part-${index}-block-estimate`} className="value-origin-note"><span>Suggested</span>FlyTally does not measure taxi time. It assumes {BLOCK_ESTIMATE_TAXI_MINUTES} minutes before Takeoff and after Landing. Enter the real times, or confirm the estimate.</p><label className="review-confirm"><input name={`part_${index}_blockTimesConfirmed`} type="checkbox" value="yes" checked={review.blockTimesConfirmed} onChange={event=>updateReview(index,{blockTimesConfirmed:event.target.checked})}/> Off-block and On-block are correct for this flight.</label></div>:<input type="hidden" name={`part_${index}_blockTimesConfirmed`} value="yes"/>}
             <label className="wide">Notes<textarea name={`part_${index}_note`} rows={2} maxLength={parts.length>1?FLIGHT_NOTE_MAX-SPLIT_NOTE_SUFFIX:FLIGHT_NOTE_MAX} value={review.note} onChange={event=>updateReview(index,{note:event.target.value})}/></label>
           </div>
+          <FlightOverlapCheck registration={registration} date={review.date} offBlock={review.offBlock} takeoff={review.takeoff} landing={review.landing} onBlock={review.onBlock}/>
           {!sourceReady?<small className="field-message-error">Complete the explicit logbook evidence above before saving this flight.</small>:null}
         </article>;
       })}</div>

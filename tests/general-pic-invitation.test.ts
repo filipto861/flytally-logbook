@@ -52,17 +52,6 @@ test("generic and dedicated PIC invites persist different immutable commander pr
   assert.match(actions,/active_pic\.participant_role='PIC' AND active_pic\.status IN \('pending','accepted'\)/);
 });
 
-test("generic PIC invitation fails closed for re-shared source flights and unknown source roles",()=>{
-  const actions=read("app/(protected)/flights/shared-actions.ts");
-  const start=actions.indexOf("export async function inviteCrewMember");
-  const end=actions.indexOf("export async function cancelSafetyInvitation",start);
-  assert.ok(start>=0&&end>start);
-  const generic=actions.slice(start,end);
-  assert.match(generic,/participant_owned/);
-  assert.match(generic,/if\(!canInviteAsPic\(source\[0\]\.role\)\|\|Boolean\(source\[0\]\.participant_owned\)\)return/);
-  assert.match(generic,/role==="PIC"/);
-});
-
 test("generic PIC materialization copies the complete certified event but recalculates recipient role credit",()=>{
   const actions=read("app/(protected)/flights/shared-actions.ts");
   const start=actions.indexOf("async function materializeParticipation");

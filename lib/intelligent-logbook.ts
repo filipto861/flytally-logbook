@@ -1,3 +1,5 @@
+import { flightStartKey } from "./flight-dedup.ts";
+
 export type IntelligentFlightHistory={
   id:number;
   date:string;
@@ -81,8 +83,8 @@ const median=(values:number[])=>{
   return sorted.length%2?sorted[middle]:(sorted[middle-1]+sorted[middle])/2;
 };
 const hm=(minutes:number)=>`${Math.floor(minutes/60)}:${String(Math.round(minutes)%60).padStart(2,"0")}`;
-const identity=(row:IntelligentFlightDraft)=>[text(row.date).slice(0,10),upper(row.registration),text(row.offBlock),upper(row.departure),upper(row.arrival)].join("|");
-const identityComplete=(row:IntelligentFlightDraft)=>Boolean(text(row.date)&&upper(row.registration)&&text(row.offBlock)&&upper(row.departure)&&upper(row.arrival));
+const identity=(row:IntelligentFlightDraft)=>[text(row.date).slice(0,10),upper(row.registration),flightStartKey(row.offBlock,row.takeoff),upper(row.departure),upper(row.arrival)].join("|");
+const identityComplete=(row:IntelligentFlightDraft)=>Boolean(text(row.date)&&upper(row.registration)&&flightStartKey(row.offBlock,row.takeoff)&&upper(row.departure)&&upper(row.arrival));
 const completeRoute=(row:IntelligentFlightDraft)=>Boolean(text(row.date)&&upper(row.registration)&&upper(row.departure)&&upper(row.arrival));
 const evidence=(...items:Array<[string,unknown]>)=>items.filter(([,value])=>text(value)!=="").map(([label,value])=>({label,value:text(value)}));
 
@@ -174,8 +176,8 @@ export function latestContinuationSuggestion(history:IntelligentFlightHistory[])
 export function intelligentFlightReview(draft:IntelligentFlightDraft,history:IntelligentFlightHistory[]):IntelligentInsight[]{
   const insights:IntelligentInsight[]=[];
   if(identityComplete(draft)){
-    const fingerprint=identity(draft),duplicate=history.find(row=>identity({date:row.date,registration:row.registration,offBlock:row.offBlock,departure:row.departure,arrival:row.arrival})===fingerprint);
-    if(duplicate)insights.push({code:"exact_duplicate",tone:"attention",title:"Possible duplicate",message:`Flight ${duplicate.date} · ${upper(duplicate.registration)} · ${upper(duplicate.departure)} → ${upper(duplicate.arrival)} already exists in your logbook.`,evidence:[{label:"Existing record",value:`#${duplicate.id}`},{label:"Fingerprint",value:`${duplicate.date} · ${upper(duplicate.registration)} · ${text(duplicate.offBlock)} · ${upper(duplicate.departure)} → ${upper(duplicate.arrival)}`} ]});
+    const fingerprint=identity(draft),duplicate=history.find(row=>identity({date:row.date,registration:row.registration,offBlock:row.offBlock,takeoff:row.takeoff,departure:row.departure,arrival:row.arrival})===fingerprint);
+    if(duplicate)insights.push({code:"exact_duplicate",tone:"attention",title:"Possible duplicate",message:`Flight ${duplicate.date} · ${upper(duplicate.registration)} · ${upper(duplicate.departure)} → ${upper(duplicate.arrival)} already exists in your logbook.`,evidence:[{label:"Existing record",value:`#${duplicate.id}`},{label:"Fingerprint",value:`${duplicate.date} · ${upper(duplicate.registration)} · ${flightStartKey(duplicate.offBlock,duplicate.takeoff)} · ${upper(duplicate.departure)} → ${upper(duplicate.arrival)}`} ]});
   }
 
   const off=text(draft.offBlock),on=text(draft.onBlock),takeoff=text(draft.takeoff),landing=text(draft.landing);
