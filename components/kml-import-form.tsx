@@ -16,6 +16,7 @@ import { PendingActionButton } from "@/components/pending-action-button";
 import { GPS_IMPORT_ROLES,gpsImportRequiresOperationEngine,gpsImportSourceRequirements,resolveGpsImportAircraftContext,type GpsImportSourceRequirements } from "@/lib/gps-import-integrity";
 import { FLIGHT_NOTE_MAX,LAUNCH_METHODS } from "@/lib/flight-input";
 import { useSelectAddedAircraft } from "@/components/added-aircraft";
+import { initialPilotFlyingAnswer,reviewWithLandingTotal } from "@/lib/pilot-flying";
 import { PilotFlyingQuestion } from "@/components/pilot-flying-question";
 import { DurationField } from "@/components/duration-field";
 import { ENGINE_TYPES,OPERATION_TYPES } from "@/lib/easa-logbook";
@@ -71,7 +72,7 @@ function inspect(source:string,name:string):Analysis{
 
 function reviewFor(part:KmlPoint[]):Review{
   const envelope=flightEnvelope(part),stats=trackStats(part),fallbackStart=utcParts(stats.startUtc),off=utcParts(envelope.offBlockUtc),takeoff=utcParts(envelope.takeoffUtc),landing=utcParts(envelope.landingUtc),on=utcParts(envelope.onBlockUtc),movements=String(landingCount(part));
-  return{date:off?.date||takeoff?.date||fallbackStart?.date||"",offBlock:off?.time||"",takeoff:takeoff?.time||"",landing:landing?.time||"",onBlock:on?.time||"",departure:"",arrival:"",starts:movements,takeoffs:movements,landingsDay:"",landingsNight:"",landingSplitSource:"UNSET",pfMovement:"",takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:"",launchMethod:"",launches:"",nightTime:"",nightTimeSource:"UNSET",ifrTime:"",note:""};
+  return{date:off?.date||takeoff?.date||fallbackStart?.date||"",offBlock:off?.time||"",takeoff:takeoff?.time||"",landing:landing?.time||"",onBlock:on?.time||"",departure:"",arrival:"",starts:movements,takeoffs:movements,landingsDay:"",landingsNight:"",landingSplitSource:"UNSET",pfMovement:initialPilotFlyingAnswer({editing:false}),takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:"",launchMethod:"",launches:"",nightTime:"",nightTimeSource:"UNSET",ifrTime:"",note:""};
 }
 const durationText=(minutes:number)=>`${Math.floor(minutes/60)}:${String(minutes%60).padStart(2,"0")}`;
 function nightTimeUnavailableText(suggestion:CivilTwilightNightTimeSuggestion|null){
@@ -158,7 +159,7 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
 
   const selectAircraft=(next:string)=>{setRegistration(next);setRegulatoryCategory("");setBalloonOperation("");setOperationType("");setEngineType("")};
   const registrations=useMemo(()=>aircraft.map(item=>item.registration),[aircraft]);
-  useSelectAddedAircraft("gps",analysis?registrations:NO_REGISTRATIONS,next=>{markDirty();selectAircraft(next)});
+  useSelectAddedAircraft("gps",analysis?registrations:NO_REGISTRATIONS,next=>{markDirty();selectAircraft(next)},Boolean(analysis));
 
   const resetParts=(next:number[],source=analysis)=>{
     if(!source)return;
@@ -172,7 +173,7 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
     setCuts(clean);setReviews(splitPoints(source.points,clean).map(reviewFor));setAirportOptions([]);setAirportCount(null);setGpsWarningAcknowledged(false);
   };
   const updateReview=(index:number,patch:Partial<Review>)=>{markDirty();setReviews(current=>current.map((review,i)=>i===index?{...review,...patch}:review))};
-  const updateLandingTotal=(index:number,value:string)=>{markDirty();setReviews(current=>current.map((review,i)=>i!==index?review:review.landingSplitSource==="SUGGESTED"?{...review,starts:value,landingsDay:"",landingsNight:"",landingSplitSource:"UNSET",pfMovement:review.pfMovement==="no"?"no":"",takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:""}:{...review,starts:value,pfMovement:review.pfMovement==="no"?"no":"",takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:""}))};
+  const updateLandingTotal=(index:number,value:string)=>{markDirty();setReviews(current=>current.map((review,i)=>i===index?reviewWithLandingTotal(review,value):review))};
   const updateLandingSplit=(index:number,field:"landingsDay"|"landingsNight",value:string)=>{markDirty();setReviews(current=>current.map((review,i)=>i===index?{...review,[field]:value,landingSplitSource:"MANUAL"}:review))};
   const updateRoleCrewOverride=(index:number,next:PartRoleCrewOverride)=>{markDirty();setOverrideResetNotice("");setRoleCrewOverrides(current=>current.map((item,i)=>i===index?next:item))};
 

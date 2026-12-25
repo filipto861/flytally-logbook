@@ -11,7 +11,7 @@ export function PilotFlyingQuestion({name,value,onChange,children}:{name:string;
       <label><input type="radio" name={name} value="yes" checked={value==="yes"} onChange={()=>onChange("yes")}/> Yes</label>
       <label><input type="radio" name={name} value="no" checked={value==="no"} onChange={()=>onChange("no")}/> No</label>
     </div>
-    <small id={helpId}>{value===""?"Required to certify. Choose Yes if you flew the recorded take-offs, approaches and landings yourself. You can save a draft without an answer.":value==="yes"?"The recorded take-offs, approaches and landings are stored as your own PF movements.":"No PF take-offs, approaches or landings are stored for this flight."}</small>
+    <small id={helpId}>{value===""?"Required to certify. Choose Yes if you flew the recorded take-offs, approaches and landings yourself. You can save a draft without an answer. A saved No has to be chosen again when you certify.":value==="yes"?"The recorded take-offs, approaches and landings are stored as your own PF movements.":"No PF take-offs, approaches or landings are stored for this flight."}</small>
     {children}
   </fieldset>;
 }

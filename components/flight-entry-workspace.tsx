@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect,useRef,useState,type ReactNode } from "react";
+import { useEffect,useMemo,useRef,useState,type ReactNode } from "react";
 import { QuickAircraftForm } from "@/components/quick-aircraft-form";
-import { AddedAircraftContext,type AddedAircraft } from "@/components/added-aircraft";
+import { addedAircraftNotice,AddedAircraftContext,type AddedAircraft } from "@/components/added-aircraft";
 import { NavIcon } from "@/components/nav-icon";
 import type { SaveableCalendarDefault } from "@/lib/data/user-calendar";
 
@@ -11,7 +11,8 @@ type AircraftSaveResult={ok:boolean;message:string;registration?:string};
 type AircraftAction=(form:FormData)=>Promise<AircraftSaveResult>;
 
 export function FlightEntryWorkspace({gps,manual,aircraftAction,aircraftCount,calendarDefault,initialMode="manual"}:{gps:ReactNode;manual:ReactNode;aircraftAction:AircraftAction;aircraftCount:number;calendarDefault:SaveableCalendarDefault;initialMode?:Mode}){
-  const[mode,setMode]=useState<Mode>(initialMode),[aircraftOpen,setAircraftOpen]=useState(false),[aircraftNotice,setAircraftNotice]=useState(""),[added,setAdded]=useState<AddedAircraft>(null);
+  const[mode,setMode]=useState<Mode>(initialMode),[aircraftOpen,setAircraftOpen]=useState(false),[gpsTrackLoaded,setGpsTrackLoaded]=useState(false),[added,setAdded]=useState<AddedAircraft>(null);
+  const aircraftNotice=addedAircraftNotice(added,gpsTrackLoaded),addedAircraft=useMemo(()=>({added,setGpsTrackLoaded}),[added]);
   const closeButton=useRef<HTMLButtonElement>(null),dialog=useRef<HTMLElement>(null),opener=useRef<HTMLButtonElement|null>(null);
   const openAircraft=(button:HTMLButtonElement)=>{opener.current=button;setAircraftOpen(true)};
   const closeAircraft=()=>{setAircraftOpen(false);requestAnimationFrame(()=>opener.current?.focus())};
@@ -29,8 +30,8 @@ export function FlightEntryWorkspace({gps,manual,aircraftAction,aircraftCount,ca
     document.addEventListener("keydown",onKey);closeButton.current?.focus();
     return()=>document.removeEventListener("keydown",onKey);
   },[aircraftOpen]);
-  const aircraftSaved=(registration:string)=>{setAircraftOpen(false);setAdded(current=>({registration,mode,token:(current?.token??0)+1}));setAircraftNotice(`${registration} added. It is selected in the flight form${mode==="gps"?" once a track is loaded":""}.`);requestAnimationFrame(()=>opener.current?.focus())};
-  return <AddedAircraftContext.Provider value={added}><div className="flight-entry-workspace">
+  const aircraftSaved=(registration:string)=>{setAircraftOpen(false);setAdded(current=>({registration,mode,token:(current?.token??0)+1}));requestAnimationFrame(()=>opener.current?.focus())};
+  return <AddedAircraftContext.Provider value={addedAircraft}><div className="flight-entry-workspace">
     <section className="entry-choice" aria-label="Choose how to add a flight">
       <button type="button" className={mode==="manual"?"active":""} aria-pressed={mode==="manual"} onClick={()=>setMode("manual")}><strong>Manual entry</strong><small>Normal logbook entry</small></button>
       <button type="button" className={mode==="gps"?"active":""} aria-pressed={mode==="gps"} onClick={()=>setMode("gps")}><strong>Import GPS track</strong><small>KML, GPX or CSV</small></button>

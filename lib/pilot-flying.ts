@@ -10,7 +10,7 @@ export type PilotFlyingConfirmation=PilotFlyingAnswer|"not-asked";
 
 export const PILOT_FLYING_INVALID="Pilot flying must be answered with Yes or No.";
 export const PILOT_FLYING_REQUIRED="Answer “Were you the pilot flying?” with Yes or No before certifying this flight.";
-export const PILOT_FLYING_REQUIRED_STORED="“Were you the pilot flying?” has no confirmed answer. Answer it in Logbook data, then use Save & certify.";
+export const PILOT_FLYING_REQUIRED_STORED="“Were you the pilot flying?” has to be answered when you certify, even if you saved No before. Answer it in Logbook data, then use Save & certify.";
 
 export function pilotFlyingAnswer(value:unknown):{answer:PilotFlyingAnswer;error?:undefined}|{answer?:undefined;error:string}{
   const answer=String(value??"").trim().toLowerCase();
@@ -22,6 +22,21 @@ export function pilotFlyingApplies(input:{evidence?:unknown;regulatoryCategory?:
 }
 
 const recorded=(value:unknown)=>value===true||["1","true","t","yes"].includes(String(value??"").trim().toLowerCase());
+
+/** The answer a form starts with. Only a stored Yes is known to be the pilot's answer; nothing else is preselected. */
+export function initialPilotFlyingAnswer(input:{editing:boolean;stored?:unknown}):PilotFlyingAnswer{
+  return input.editing&&recorded(input.stored)?"yes":"";
+}
+
+type LandingReview={starts:string;landingsDay:string;landingsNight:string;landingSplitSource:string;pfMovement:PilotFlyingAnswer;takeoffsDay:string;takeoffsNight:string;approachesDay:string;approachesNight:string};
+/**
+ * Applies a new landing total to a GPS flight under review. Movement counts and a Yes were given for
+ * the previous total, so they are cleared. No stays, because it does not depend on the total.
+ */
+export function reviewWithLandingTotal<T extends LandingReview>(review:T,starts:string):T{
+  const split=review.landingSplitSource==="SUGGESTED"?{landingsDay:"",landingsNight:"",landingSplitSource:"UNSET"}:{};
+  return{...review,...split,starts,pfMovement:review.pfMovement==="no"?"no":"",takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:""};
+}
 
 /**
  * True when a stored flight may not be certified because the pilot has not said who was flying.
