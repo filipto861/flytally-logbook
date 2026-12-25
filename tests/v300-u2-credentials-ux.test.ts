@@ -13,7 +13,6 @@ test("v3.0 U2 overview is status and action only",()=>{
   assert.doesNotMatch(page,/ProfessionalExperiencePanel/);
   assert.match(overview,/getRecencyComplianceWorkspaceForUser/);
   assert.match(overview,/attention=state\.items\.filter\(item=>item\.status!=="current"\)/);
-  assert.match(overview,/Everything recorded looks current/);
   assert.match(overview,/Review these items/);
   assert.doesNotMatch(overview,/form action=/);
 });

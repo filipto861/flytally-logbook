@@ -139,6 +139,11 @@ test("nothing evaluated is neutral on the dashboard, the recency panel and the c
   assert.equal(panel.badge,"record-status");assert.equal(overview.badge,"record-status");assert.equal(overview.hero,"no-data");
   for(const text of [dashboard.headline,panel.label,overview.title,overview.label,overview.detail])assert.doesNotMatch(text,/\b(ok|current)\b/i);
   assert.deepEqual([dashboardRecencyView("ok").tone,recencyPanelView({...none,evaluatedCount:2}).badge,recordedStatusView({recencyItems:2,recencyAttention:0,recordAttention:0}).label],["ok","status-on","CURRENT"]);
+  assert.equal(dashboardRecencyView("ok").headline,"Last check: OK","green names a past check, not a current privilege");
+  assert.equal(dashboardRecencyView("warning").headline,"Last check: Due soon");
+  assert.equal(dashboardRecencyView("attention").headline,"Last check: Needs review","attention is no proof of NOT CURRENT");
+  assert.equal(dashboardRecencyView(null).headline,"Not assessed");
+  assert.equal(recordedStatusView({recencyItems:2,recencyAttention:0,recordAttention:0}).title,"Everything recorded looks current");
   assert.deepEqual([dashboardRecencyView("attention").tone,recencyPanelView({...none,reviewCount:1}).badge],["review","status-warning"]);
   assert.equal(recordedStatusView({recencyItems:0,recencyAttention:0,recordAttention:1}).title,"1 item needs attention");
 });
