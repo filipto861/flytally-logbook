@@ -3,8 +3,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/require-user";
 import { hashPassword,verifyPassword } from "@/lib/auth/password";
+import { newPasswordError } from "@/lib/auth/password-rules";
 import { revokeOtherSessions,revokeSession } from "@/lib/auth/session";
-import { recordAuthEvent } from "@/lib/auth/security";
+import { clearLoginAttempts,passwordChangeHash,recordAuthEvent,reserveLoginAttempt } from "@/lib/auth/security";
 import { sql } from "@/lib/db";
 import { licenceProfileMap,parsePilotPreferences,type PilotPreferences } from "@/lib/logbook-print";
 import { refreshRecencySnapshot } from "@/lib/recency-service";
@@ -82,7 +83,19 @@ export async function saveDocumentCredential(f:FormData){
   await sql`UPDATE user_expiries SET category='Document',label=${label},expiry_date=${expiry||"9999-12-31"},warning_days=${Math.max(1,Number(s(f,"warning_days"))||30)},note=${documentPayload(f,mode)},active=1,updated_at=NOW() WHERE id=${id} AND user_id=${userId}`;refresh();
 }
 
-export async function changePassword(f:FormData){const session=await requireUser();const current=s(f,"current_password"),next=s(f,"new_password"),confirm=s(f,"confirm_password");if(next.length<12||next.length>128||next!==confirm)return;const rows=await sql`SELECT password_hash FROM user_credentials WHERE user_id=${session.userId}` as Array<{password_hash:string}>;if(!rows[0]||!await verifyPassword(current,rows[0].password_hash))return;const hash=await hashPassword(next);await sql`UPDATE user_credentials SET password_hash=${hash},updated_at=NOW() WHERE user_id=${session.userId}`;await revokeOtherSessions(session.userId,session.sessionId);await recordAuthEvent(session.userId,"password_changed");revalidatePath("/profile");}
+export type ChangePasswordState={error?:string;success?:string};
+export async function changePassword(_:ChangePasswordState,f:FormData):Promise<ChangePasswordState>{
+  const session=await requireUser(),raw=(key:string)=>String(f.get(key)??""),next=raw("new_password"),invalid=newPasswordError(next,raw("confirm_password"));
+  if(invalid)return{error:invalid};
+  const attempts=passwordChangeHash(session.userId,session.sessionId);
+  if(!await reserveLoginAttempt(attempts,attempts))return{error:"Too many incorrect attempts. Wait 15 minutes, then try again."};
+  const rows=await sql`SELECT password_hash FROM user_credentials WHERE user_id=${session.userId}` as Array<{password_hash:string}>;
+  if(!rows[0]||!await verifyPassword(raw("current_password"),rows[0].password_hash))return{error:"Current password is incorrect."};
+  const hash=await hashPassword(next);
+  await sql`UPDATE user_credentials SET password_hash=${hash},updated_at=NOW() WHERE user_id=${session.userId}`;await clearLoginAttempts(attempts);
+  await revokeOtherSessions(session.userId,session.sessionId);await recordAuthEvent(session.userId,"password_changed");revalidatePath("/profile");
+  return{success:"Password changed. Your other devices have been signed out."};
+}
 export async function revokeDevice(f:FormData){const session=await requireUser();const id=s(f,"session_id");if(!id||id===session.sessionId)return;await revokeSession(session.userId,id);await recordAuthEvent(session.userId,"session_revoked");revalidatePath("/profile");}
 export async function logoutOtherDevices(){const session=await requireUser();await revokeOtherSessions(session.userId,session.sessionId);await recordAuthEvent(session.userId,"other_sessions_revoked");revalidatePath("/profile");}
 export async function disconnectGoogle(){const session=await requireUser();const credentials=await sql`SELECT 1 FROM user_credentials WHERE user_id=${session.userId} LIMIT 1`;if(!credentials[0])return;await sql`DELETE FROM auth_identities WHERE user_id=${session.userId} AND provider='google'`;await recordAuthEvent(session.userId,"google_disconnected");revalidatePath("/profile");}
