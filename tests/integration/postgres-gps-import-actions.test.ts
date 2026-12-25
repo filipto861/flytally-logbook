@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { before,test } from "node:test";
+import { actAs,actionResult,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
+
+// The real GPS import, attach and flight actions on the production-like schema. What a track suggests
+// becomes a logbook value only when the pilot confirmed it, and the server checks that by itself.
+const enabled=process.env.FLYTALLY_POSTGRES_INTEGRATION==="1";
+const databaseUrl=process.env.DATABASE_URL??"";
+const PILOT=9001;
+
+type State={error?:string;success?:string;redirectTo?:string;trackDateMismatch?:boolean};
+type Action=(state:State,form:FormData)=>Promise<State>;
+type FlightAction=(id:number,state:State,form:FormData)=>Promise<State>;
+let flights:{createFlight:Action;updateFlight:FlightAction;importKmlFlight:Action;attachKmlTrack:FlightAction;applyGpsTimes:FlightAction};
+let certifyFlight:(id:number,form:FormData)=>Promise<void>;
+
+function psql(statement:string){
+  const result=spawnSync("psql",["-d",databaseUrl,"-X","-v","ON_ERROR_STOP=1","-qAt"],{input:statement,encoding:"utf8",env:{...process.env,PGCONNECT_TIMEOUT:"5"}});
+  if(result.error)throw result.error;
+  assert.equal(result.status,0,`PostgreSQL command failed:\n${result.stderr||result.stdout}`);
+  return String(result.stdout??"").trim();
+}
+const count=(statement:string)=>Number(psql(`SELECT COUNT(*) FROM ${statement}`));
+const row=(id:number)=>JSON.parse(psql(`SELECT row_to_json(f)::text FROM flights f WHERE id=${id}`)) as Record<string,unknown>;
+const run=(action:Promise<State|undefined>)=>actionResult(action.then(state=>state??{}));
+const savedId=(state:State)=>{const id=Number(/\/flights\/(\d+)/.exec(state.redirectTo??"")?.[1]);assert.ok(id,JSON.stringify(state));return id};
+
+let next=9800;
+function draft(columns:Record<string,string|number>={}){
+  const id=++next;
+  const all:Record<string,string|number>={date:"2026-10-20",evidence:"EASA",registration:"OK-E2E",aircraft_type:"B23",aircraft_make:"BRM Aero",aircraft_model:"Bristell B23",
+    aircraft_class:"SEP",regulatory_category:"AEROPLANE",operation_type:"SP",engine_type:"SE",departure:"",arrival:"",off_block:"",takeoff:"",
+    landing:"",on_block:"",role:"PIC",pic_minutes:0,starts:1,landings_day:1,commander:"Browser Smoke Pilot",task:"Local flight",...columns};
+  const values=Object.values(all).map(v=>typeof v==="number"?String(v):`'${v.replaceAll("'","''")}'`);
+  psql(`INSERT INTO flights(id,user_id,${Object.keys(all).join(",")}) VALUES(${id},${PILOT},${values.join(",")})`);
+  return id;
+}
+
+type Track={takeoff?:string;landing?:string;date?:string;timed?:boolean;route?:string;after?:number};
+/** A 10-second GPX log that ends near LKLT-like coordinates: standing, airborne, standing again. */
+function gpx({takeoff="12:05",landing="12:55",date="2026-10-20",timed=true,route="",after=2}:Track={}){
+  const at=(time:string)=>Date.parse(`${date}T${time}:00Z`),start=at(takeoff),end=at(landing),points:string[]=[];let lat=50;
+  for(let time=start-120_000;time<=end+after*60_000;time+=10_000){
+    const airborne=time>=start&&time<end;
+    points.push(`<trkpt lat="${lat.toFixed(6)}" lon="14.0"><ele>${airborne?700:250}</ele>${timed?`<time>${new Date(time).toISOString()}</time>`:""}</trkpt>`);
+    if(airborne)lat+=0.0045;
+  }
+  return new File([`<gpx version="1.1">${route}<trk><trkseg>${points.join("")}</trkseg></trk></gpx>`],"track.gpx",{type:"application/gpx+xml"});
+}
+function importForm(file:File,fields:Record<string,string>={}){
+  const form=new FormData();form.set("kml",file);
+  for(const [name,value] of Object.entries({registration:"OK-E2E",aircraftType:"B23",evidence:"EASA",aircraftClass:"SEP",regulatoryCategory:"AEROPLANE",role:"PIC",operationType:"SP",engineType:"SE",billingBasis:"",billingShare:"1",
+    partCount:"1",part_0_roleCrew_mode:"INHERIT",splitIndices:"",gpsWarningReviewed:"yes",part_0_date:"2026-10-20",part_0_offBlock:"12:00",part_0_takeoff:"12:05",part_0_landing:"12:55",part_0_onBlock:"13:00",part_0_blockTimesConfirmed:"yes",
+    part_0_departure:"LKLT",part_0_arrival:"LKPR",part_0_starts:"1",part_0_landingsDay:"1",part_0_landingsNight:"0",part_0_nightTime:"",part_0_ifrTime:"",...fields}))form.set(name,value);
+  return form;
+}
+const pf=(takeoffsDay:number,takeoffsNight:number,approachesDay:number,approachesNight:number)=>({part_0_movementEvidenceRecorded:"yes",part_0_takeoffsDay:String(takeoffsDay),part_0_takeoffsNight:String(takeoffsNight),part_0_approachesDay:String(approachesDay),part_0_approachesNight:String(approachesNight)});
+function attachForm(file:File,...ticked:string[]){const form=new FormData();form.set("kml",file);for(const name of ticked)form.set(name,"yes");return form}
+function manualForm(fields:Record<string,string>={}){
+  const form=new FormData();
+  for(const [name,value] of Object.entries({date:"2026-10-21",registration:"OK-E2E",aircraftType:"B23",evidence:"EASA",aircraftClass:"SEP",regulatoryCategory:"AEROPLANE",role:"PIC",operationType:"SP",engineType:"SE",departure:"LKLT",arrival:"LKPR",
+    offBlock:"08:00",takeoff:"08:05",landing:"08:55",onBlock:"09:00",landingsDay:"",landingsNight:"",movementEvidenceRecorded:"no",commander:"Browser Smoke Pilot",instructor:"",task:"Local flight",nightTime:"",ifrTime:"",billingBasis:"",billingShare:"1",intent:"draft",...fields}))form.set(name,value);
+  return form;
+}
+
+before(async()=>{
+  if(!enabled)return;
+  assert.ok(databaseUrl,"DATABASE_URL is required");
+  bootstrapProductionSchema();
+  flights=await importServerModule<typeof flights>("app/(protected)/flights/actions.ts");
+  ({certifyFlight}=await importServerModule<{certifyFlight:typeof certifyFlight}>("app/(protected)/flights/certification-actions.ts"));
+  actAs(PILOT);
+});
+
+test("an import with more PF movements than reviewed landings is refused",{skip:!enabled},async()=>{
+  const total=count("flights");
+  // A go-around the detector took for a landing: one landing, but two take-offs and approaches.
+  assert.match((await run(flights.importKmlFlight({},importForm(gpx(),pf(2,0,1,0))))).error??"",/^Flight 1: PF take-offs \(2\)/);
+  assert.match((await run(flights.importKmlFlight({},importForm(gpx(),pf(1,0,1,1))))).error??"",/^Flight 1: PF approaches \(2\)/);
+  assert.equal(count("flights"),total);
+  const id=savedId(await run(flights.importKmlFlight({},importForm(gpx(),{...pf(2,1,3,0),part_0_starts:"3",part_0_landingsDay:"2",part_0_landingsNight:"1"}))));
+  const stored=row(id);
+  assert.deepEqual([stored.starts,stored.landings_day,stored.landings_night,stored.takeoffs_day,stored.takeoffs_night,stored.approaches_day,stored.approaches_night],[3,2,1,2,1,3,0]);
+});
+
+test("estimated block times are stored only after the pilot confirmed or replaced them",{skip:!enabled},async()=>{
+  const at={date:"2026-10-19"},file=()=>gpx(at),fields=(patch:Record<string,string>)=>({part_0_date:"2026-10-19",part_0_blockTimesConfirmed:"",...patch}),total=count("flights");
+  for(const patch of [{},{part_0_offBlock:"11:57"},{part_0_onBlock:"13:03"}] as Array<Record<string,string>>)assert.match((await run(flights.importKmlFlight({},importForm(file(),fields(patch))))).error??"",/^Flight 1: Off-block and On-block are estimates/,JSON.stringify(patch));
+  assert.equal(count("flights"),total);
+  const corrected=savedId(await run(flights.importKmlFlight({},importForm(file(),fields({part_0_offBlock:"11:57",part_0_onBlock:"13:03"})))));
+  assert.deepEqual([row(corrected).off_block,row(corrected).on_block,row(corrected).pic_minutes],["11:57","13:03",66]);
+  const blank=savedId(await run(flights.importKmlFlight({},importForm(file(),fields({part_0_offBlock:"",part_0_onBlock:""})))));
+  assert.deepEqual([row(blank).off_block,row(blank).on_block],["",""],"left out stays blank");
+});
+
+test("a planned route next to the track is not stored as flown",{skip:!enabled},async()=>{
+  const plain=savedId(await run(flights.importKmlFlight({},importForm(gpx({date:"2026-10-17"}),{part_0_date:"2026-10-17"}))));
+  const route='<rte><rtept lat="52.4" lon="17.5"><ele>300</ele></rtept><rtept lat="53.4" lon="18.5"><ele>300</ele></rtept></rte>';
+  const planned=savedId(await run(flights.importKmlFlight({},importForm(gpx({date:"2026-10-16",route}),{part_0_date:"2026-10-16"}))));
+  const track=(id:number)=>psql(`SELECT point_count||'|'||ROUND(distance_km::numeric,3) FROM flight_tracks WHERE flight_id=${id}`);
+  assert.equal(track(planned),track(plain));
+});
+
+test("files the server cannot use are refused with the reason",{skip:!enabled},async()=>{
+  const id=draft(),total=count("flights"),large=new File([new Uint8Array(3.5*1024*1024+1)],"large.gpx"),planned=new File(['<gpx><rte><rtept lat="50" lon="14"></rtept><rtept lat="51" lon="14"></rtept></rte></gpx>'],"plan.gpx");
+  for(const [file,reason] of [[large,/3\.6 MB.*up to 3\.5 MB/],[planned,/only a planned route/]] as Array<[File,RegExp]>){
+    assert.match((await run(flights.importKmlFlight({},importForm(file)))).error??"",reason);
+    assert.match((await run(flights.attachKmlTrack(id,{},attachForm(file)))).error??"",reason);
+  }
+  assert.match((await run(flights.importKmlFlight({},importForm(gpx({timed:false}))))).error??"",/no usable times.*Enter the flight manually/);
+  assert.equal(count("flights"),total);
+  assert.equal(count(`flight_tracks WHERE flight_id=${id}`),0);
+});
+
+test("a file without times can be kept with a flight as a route and changes nothing else",{skip:!enabled},async()=>{
+  const id=draft(),before=row(id);
+  assert.match((await run(flights.attachKmlTrack(id,{},attachForm(gpx({timed:false}),"fillBlank")))).error??"",/no usable UTC times/);
+  assert.equal(count(`flight_tracks WHERE flight_id=${id}`),0);
+  assert.match((await run(flights.attachKmlTrack(id,{},attachForm(gpx({timed:false}))))).success??"",/route only/);
+  assert.equal(psql(`SELECT start_utc IS NULL FROM flight_tracks WHERE flight_id=${id}`),"t");
+  assert.deepEqual(row(id),before);
+  assert.match((await run(flights.applyGpsTimes(id,{},new FormData()))).error??"",/no usable UTC times/);
+});
+
+test("a track of another date is attached only on request and never supplies values",{skip:!enabled},async()=>{
+  const id=draft({date:"2026-05-01"}),before=row(id);
+  for(const ticked of [[],["fillBlank"],["fillBlank","attachOtherDate"]]){
+    const refused=await run(flights.attachKmlTrack(id,{},attachForm(gpx(),...ticked)));
+    assert.match(refused.error??"",/2026-10-20 12:05 UTC.*2026-05-01/,ticked.join("+"));
+    assert.equal(refused.trackDateMismatch,true);
+  }
+  assert.equal(count(`flight_tracks WHERE flight_id=${id}`),0);
+  assert.match((await run(flights.attachKmlTrack(id,{},attachForm(gpx(),"attachOtherDate")))).success??"",/track only/);
+  assert.equal(count(`flight_tracks WHERE flight_id=${id}`),1);
+  assert.deepEqual(row(id),before,"no time, airport or function time was taken from it");
+  assert.match((await run(flights.applyGpsTimes(id,{},new FormData()))).error??"",/not applied.*2026-10-20 12:05 UTC.*2026-05-01/);
+  assert.deepEqual(row(id),before);
+});
+
+test("a flight dated by local date does not get UTC times of the day before",{skip:!enabled},async()=>{
+  const late={takeoff:"22:30",landing:"23:10",date:"2026-10-19"},local=draft({date:"2026-10-20"}),utc=draft({date:"2026-10-19"});
+  assert.equal((await run(flights.attachKmlTrack(local,{},attachForm(gpx(late),"fillBlank")))).trackDateMismatch,true);
+  assert.equal((await run(flights.attachKmlTrack(utc,{},attachForm(gpx(late),"fillBlank")))).error,undefined);
+  assert.deepEqual([row(utc).off_block,row(utc).on_block,row(utc).pic_minutes],["22:25","23:15",50]);
+});
+
+test("a matching track changes the flight only when the pilot asks for it",{skip:!enabled},async()=>{
+  const id=draft(),before=row(id);
+  assert.match((await run(flights.attachKmlTrack(id,{},attachForm(gpx())))).success??"",/not changed/);
+  assert.deepEqual(row(id),before);
+  const filled=await run(flights.attachKmlTrack(id,{},attachForm(gpx(),"fillBlank")));
+  assert.match(filled.success??"",/Off-block 12:00 and On-block 13:00 UTC are estimates/);
+  assert.deepEqual([row(id).off_block,row(id).takeoff,row(id).landing,row(id).on_block,row(id).pic_minutes],["12:00","12:05","12:55","13:00",60]);
+});
+
+test("a flight without an entered landing count can be drafted but not certified",{skip:!enabled},async()=>{
+  const total=count("flights");
+  assert.match((await run(flights.createFlight({},manualForm({intent:"certify"})))).error??"",/number of landings/);
+  assert.equal(count("flights"),total,"nothing is written");
+
+  const id=savedId(await run(flights.createFlight({},manualForm())));
+  assert.equal(row(id).starts,0);
+  const confirm=new FormData();confirm.set("confirm","certify");
+  psql(`UPDATE flights SET movement_evidence_recorded=true WHERE id=${id}`);
+  await certifyFlight(id,confirm);
+  assert.equal(row(id).certified_at,null,"a stored zero is not an entered zero");
+  assert.match((await run(flights.updateFlight(id,{},manualForm({intent:"certify"})))).error??"",/number of landings/);
+
+  assert.match((await run(flights.updateFlight(id,{},manualForm({intent:"certify",landingsDay:"0"})))).redirectTo??"",/certified=1/);
+  assert.equal(row(id).starts,0,"an entered zero is certified as zero");
+});

@@ -58,6 +58,8 @@ function trackFile(takeoff:string,landing:string){
   return new File([`<gpx version="1.1"><trk><trkseg>${points.join("")}</trkseg></trk></gpx>`],"track.gpx",{type:"application/gpx+xml"});
 }
 function upload(file:File,replace=false){const form=new FormData();form.set("kml",file);if(replace)form.set("replace","on");return form}
+/** The pilot also ticked "Fill blank fields from this track". */
+function fillFrom(file:File,replace=false){const form=upload(file,replace);form.set("fillBlank","yes");return form}
 
 /** What the ordinary edit form submits for a stored flight. */
 function editForm(id:number){
@@ -110,7 +112,7 @@ test("GPS import and manual entry share the strict duration rule",{skip:!enabled
   const importForm=(night:string)=>{
     const form=upload(trackFile("12:05","12:55"));
     for(const [name,value] of Object.entries({registration:"OK-E2E",aircraftType:"B23",evidence:"EASA",aircraftClass:"SEP",regulatoryCategory:"AEROPLANE",role:"PIC",operationType:"SP",engineType:"SE",billingBasis:"",billingShare:"1",
-      partCount:"1",part_0_roleCrew_mode:"INHERIT",splitIndices:"",gpsWarningReviewed:"yes",part_0_date:"2026-10-20",part_0_offBlock:"12:00",part_0_takeoff:"12:05",part_0_landing:"12:55",part_0_onBlock:"13:00",part_0_departure:"LKLT",part_0_arrival:"LKPR",
+      partCount:"1",part_0_roleCrew_mode:"INHERIT",splitIndices:"",gpsWarningReviewed:"yes",part_0_date:"2026-10-20",part_0_offBlock:"12:00",part_0_takeoff:"12:05",part_0_landing:"12:55",part_0_onBlock:"13:00",part_0_blockTimesConfirmed:"yes",part_0_departure:"LKLT",part_0_arrival:"LKPR",
       part_0_starts:"1",part_0_landingsDay:"1",part_0_landingsNight:"0",part_0_nightTime:night,part_0_ifrTime:""}))form.set(name,value);
     return form;
   };
@@ -190,20 +192,20 @@ test("GPS times that no longer cover the stored night or IFR time are refused wi
 
 test("a track that fills blank times also allocates function time, and is refused as a whole when it cannot fit",{skip:!enabled},async()=>{
   const id=draft({...ULL,...NO_TIMES});
-  const attached=await run(flights.attachKmlTrack(id,{},upload(trackFile("10:05","11:15"))));
+  const attached=await run(flights.attachKmlTrack(id,{},fillFrom(trackFile("10:05","11:15"))));
   assert.equal(attached.error,undefined,attached.error);
   assert.deepEqual([row(id).off_block,row(id).on_block,row(id).pic_minutes],["10:00","11:20",80]);
   await matchesNormalSave(id);
   assert.equal((await certify(PILOT,id)).status,"certified");
 
   const partly=draft({off_block:"",on_block:"",takeoff:"10:06",landing:"",pic_minutes:0});
-  assert.equal((await run(flights.attachKmlTrack(partly,{},upload(trackFile("10:05","11:15"),true)))).error,undefined);
+  assert.equal((await run(flights.attachKmlTrack(partly,{},fillFrom(trackFile("10:05","11:15"),true)))).error,undefined);
   assert.deepEqual([row(partly).off_block,row(partly).takeoff,row(partly).landing,row(partly).pic_minutes],["10:00","10:06","11:15",80]);
 
   // Night time that does not fit, and a typed time from another part of the day.
   for(const columns of [{...NO_TIMES,night_minutes:200},{...NO_TIMES,off_block:"04:00"}]){
     const blocked=draft(columns),before=row(blocked);
-    const result=await run(flights.attachKmlTrack(blocked,{},upload(trackFile("10:05","11:15"))));
+    const result=await run(flights.attachKmlTrack(blocked,{},fillFrom(trackFile("10:05","11:15"))));
     assert.match(result.error??"",/Logbook data/);
     assert.deepEqual(row(blocked),before);
     assert.equal(count(`flight_tracks WHERE flight_id=${blocked}`),0,"nothing is saved");
@@ -227,7 +229,7 @@ test("a flight edited while GPS times are being saved keeps the edit and nothing
 
   const attached=draft(NO_TIMES),logged:unknown[][]=[];
   t.mock.method(console,"error",(...line:unknown[])=>{logged.push(line)});
-  assert.match((await duringEdit(attached,()=>run(flights.attachKmlTrack(attached,{},upload(trackFile("10:05","10:24")))))).error??"",/^The flight changed while the track was being saved\. Reopen the flight and try again\.$/);
+  assert.match((await duringEdit(attached,()=>run(flights.attachKmlTrack(attached,{},fillFrom(trackFile("10:05","10:24")))))).error??"",/^The flight changed while the track was being saved\. Reopen the flight and try again\.$/);
   assert.deepEqual(logged,[],"an edited flight is an expected outcome, not a transaction failure");
   assert.deepEqual([row(attached).role,row(attached).on_block,row(attached).pic_minutes],["DUAL","",0]);
   assert.equal(count(`flight_tracks WHERE flight_id=${attached}`),0);
@@ -252,7 +254,7 @@ test("a track upload that already read the flight waits for a deletion and leave
 
 test("a stored role that is no longer supported is named as the problem",{skip:!enabled},async()=>{
   const id=draft({...NO_TIMES,role:"INSTRUKTOR"}),before=row(id);
-  const result=await run(flights.attachKmlTrack(id,{},upload(trackFile("10:05","11:15"))));
+  const result=await run(flights.attachKmlTrack(id,{},fillFrom(trackFile("10:05","11:15"))));
   assert.match(result.error??"",/role “INSTRUKTOR”.*needs correcting.*Logbook data/);
   assert.doesNotMatch(result.error??"",/times/i);
   assert.deepEqual(row(id),before);
