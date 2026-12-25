@@ -245,6 +245,15 @@ export function resetF24VerificationFixture(){
   signCertifiedBrowserFixture(9904);
 }
 
+/** A certified DUAL flight of its own for every run: the signature history of a flight can never be cleared. */
+export function newSignatureHistoryFlight(){
+  resetF24VerificationFixture();
+  const columns=browserSqlScalar("SELECT string_agg(quote_ident(column_name),',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='public' AND table_name='flights' AND column_name<>'id'");
+  const id=Number(browserSqlScalar(`INSERT INTO flights(${columns}) SELECT ${columns} FROM flights WHERE id=9904 RETURNING id`));
+  signCertifiedBrowserFixture(id);
+  return id;
+}
+
 export function resetSafetyPilotPicFixture(){
   runBrowserSql(`
     UPDATE users SET display_name='Browser Friend' WHERE id=9002;
