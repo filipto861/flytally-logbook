@@ -90,6 +90,8 @@ type Options={
   /** Values that are not fields. Null means that there is nothing worth keeping yet. */
   extra?:()=>unknown;
   restoreExtra?:(extra:unknown)=>void;
+  /** Added when a save gets no answer, for example the file size limit. */
+  hint?:string;
   /** Why this entry cannot be restored at the moment, for example because its track file is missing. */
   blocked?:(draft:FormDraft)=>string;
 };
@@ -178,7 +180,7 @@ export function useFormDraft(options:Options):FormDraftControl{
       if(target!==null&&!/^\/login(?:[?#]|$)/.test(target))saved();
       if(target===null&&unstable_isUnrecognizedActionError(error))return{error:UPDATED};
       unstable_rethrow(error);
-      return{error:UNCONFIRMED};
+      return{error:[UNCONFIRMED,latest.current.hint].filter(Boolean).join(" ")};
     }finally{busy.current=false;sentAt.current=-Infinity}
   },[userId,snapshot]);
 

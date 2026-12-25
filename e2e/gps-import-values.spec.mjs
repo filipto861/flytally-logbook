@@ -133,20 +133,30 @@ test("Certification asks for blank PF counts of a manual flight",async({page})=>
   await expect(certify).toBeEnabled();
 });
 
-test("A request that is too large for the server ends in a clear page",async({page})=>{
+test("A request that is too large for the server keeps the import form, and elsewhere ends in a clear page",async({page})=>{
   test.skip(!authenticatedBrowser,"The import form requires the isolated browser database.");
   await loginBrowserPilot(page,"/flights/new");
-  const count=browserSqlScalar("SELECT COUNT(*) FROM flights WHERE user_id=9001");
-  await page.getByRole("button",{name:"Import GPS track"}).click();
+  const count=browserSqlScalar("SELECT COUNT(*) FROM flights WHERE user_id=9001"),tracks=()=>browserSqlScalar("SELECT COUNT(*) FROM flight_tracks WHERE user_id=9001"),before=tracks();
   // Swap the file without a change event, so the check in the browser does not see it.
-  await page.locator('form.kml-wizard input[name="kml"]').evaluate(input=>{
-    const files=new DataTransfer();files.items.add(new File([new Uint8Array(4.2*1024*1024)],"bypass.gpx"));input.files=files.files;
-    input.form.noValidate=true;input.form.requestSubmit();
+  const sendOversized=input=>input.evaluate(node=>{
+    const files=new DataTransfer();files.items.add(new File([new Uint8Array(4.2*1024*1024)],"bypass.gpx"));node.files=files.files;
+    node.form.noValidate=true;node.form.requestSubmit();
   });
+  await page.getByRole("button",{name:"Import GPS track"}).click();
+  const form=page.locator("form.kml-wizard");
+  await sendOversized(form.locator('input[name="kml"]'));
+  await expect(form.getByRole("alert")).toContainText("up to 3.5 MB",{timeout:15000});
+  await expectNoHorizontalOverflow(page);
+  expect(browserSqlScalar("SELECT COUNT(*) FROM flights WHERE user_id=9001")).toBe(count);
+
+  // Attaching a track to a saved flight has nothing typed to keep, so it still ends in the clear page.
+  await page.goto(`/flights/${browserSqlScalar("SELECT id FROM flights WHERE user_id=9001 AND flight_number='E2E001'")}`);
+  await page.getByRole("tab",{name:/GPS/}).click();
+  await sendOversized(page.locator('.track-manager input[name="kml"]'));
   await expect(page.getByRole("heading",{name:"This request was not completed"})).toBeVisible({timeout:15000});
   await expect(page.getByText("up to 3.5 MB")).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await page.getByRole("button",{name:"Start again"}).click();
-  await expect(page.locator("#new-flight-manual-form")).toBeAttached();
-  expect(browserSqlScalar("SELECT COUNT(*) FROM flights WHERE user_id=9001")).toBe(count);
+  await expect(page.getByRole("tab",{name:/GPS/})).toBeVisible();
+  expect(tracks()).toBe(before);
 });
