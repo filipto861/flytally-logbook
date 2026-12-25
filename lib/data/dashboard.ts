@@ -19,7 +19,7 @@ export type DashboardData={
   yearly:Array<{year:number;flights:number;minutes:number;landings:number}>;
 };
 export type DashboardOverviewData={
-  displayName:string;rangeLabel:string;total:PrimaryMetric;ull:PrimaryMetric;easa:PrimaryMetric;safetyMinutes:number;tracks:number;gpsKm:number;
+  displayName:string;rangeLabel:string;total:PrimaryMetric;ull:PrimaryMetric;easa:PrimaryMetric;safetyMinutes:number;safetyFlights:number;tracks:number;gpsKm:number;
   lastFlight:null|{id:number;date:string;registration:string;departure:string;arrival:string};
 };
 
@@ -73,7 +73,7 @@ export async function getDashboardOverviewData(userId:number,requested:string):P
       SELECT COUNT(*) FILTER(WHERE dashboard_total)::int total_flights,COALESCE(SUM(activity_minutes) FILTER(WHERE dashboard_total),0)::int total_minutes,COALESCE(SUM(landings) FILTER(WHERE dashboard_total AND NOT auxiliary),0)::int total_landings,
         COUNT(*) FILTER(WHERE evidence='ULL' AND NOT auxiliary)::int ull_flights,COALESCE(SUM(logged_minutes) FILTER(WHERE evidence='ULL' AND NOT auxiliary),0)::int ull_minutes,COALESCE(SUM(landings) FILTER(WHERE evidence='ULL' AND NOT auxiliary),0)::int ull_landings,
         COUNT(*) FILTER(WHERE evidence='EASA' AND NOT auxiliary)::int easa_flights,COALESCE(SUM(logged_minutes) FILTER(WHERE evidence='EASA' AND NOT auxiliary),0)::int easa_minutes,COALESCE(SUM(landings) FILTER(WHERE evidence='EASA' AND NOT auxiliary),0)::int easa_landings,
-        COALESCE(SUM(block_minutes) FILTER(WHERE role='SAFETY PILOT'),0)::int safety_minutes
+        COALESCE(SUM(block_minutes) FILTER(WHERE role='SAFETY PILOT'),0)::int safety_minutes,COUNT(*) FILTER(WHERE role='SAFETY PILOT')::int safety_flights
       FROM base
     ),last_flight AS(
       SELECT f.id,f.date::text date,UPPER(TRIM(COALESCE(f.registration,''))) registration,UPPER(TRIM(COALESCE(f.departure,''))) departure,UPPER(TRIM(COALESCE(f.arrival,''))) arrival
@@ -87,7 +87,7 @@ export async function getDashboardOverviewData(userId:number,requested:string):P
     FROM summary CROSS JOIN track LEFT JOIN last_flight ON TRUE`,650) as Array<Record<string,unknown>>;
   const row=rows[0]??{},lastId=n(row.last_id);
   return{
-    displayName:s(row.display_name)||"Pilot",rangeLabel:label,total:metric(row,"total"),ull:metric(row,"ull"),easa:metric(row,"easa"),safetyMinutes:n(row.safety_minutes),tracks:n(row.tracks),gpsKm:n(row.gps_km),
+    displayName:s(row.display_name)||"Pilot",rangeLabel:label,total:metric(row,"total"),ull:metric(row,"ull"),easa:metric(row,"easa"),safetyMinutes:n(row.safety_minutes),safetyFlights:n(row.safety_flights),tracks:n(row.tracks),gpsKm:n(row.gps_km),
     lastFlight:lastId?{id:lastId,date:s(row.last_date),registration:s(row.last_registration),departure:s(row.last_departure),arrival:s(row.last_arrival)}:null,
   };
 }

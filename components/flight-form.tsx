@@ -18,6 +18,7 @@ import { useSelectAddedAircraft } from "@/components/added-aircraft";
 import { PilotFlyingQuestion } from "@/components/pilot-flying-question";
 import { initialPilotFlyingAnswer } from "@/lib/pilot-flying";
 import { DurationField } from "@/components/duration-field";
+import { FlightOverlapCheck } from "@/components/flight-overlap-check";
 import { FlightPurposePicker } from "@/components/flight-purpose-picker";
 import { PendingActionButton } from "@/components/pending-action-button";
 import { useUnsavedFormGuard } from "@/components/use-unsaved-form-guard";
@@ -214,6 +215,7 @@ export function FlightForm({defaultCurrency="",action,aircraft,initial={},calend
       <div><span>UTC times</span><strong>{certificationTimesSummary}</strong><small>Off-block / Takeoff / Landing / On-block</small></div>
       <div><span>Evidence</span><strong>{certificationLandingSummary} · Night {nightTime||"0:00"} · IFR {ifrTime||"0:00"}</strong>{asksPilotFlying?<small>Pilot flying: {pilotFlying==="yes"?"Yes":pilotFlying==="no"?"No":"Not answered"}</small>:null}</div>
     </div><p className="value-origin-note"><span>Certification</span> Certified flights are locked; later changes are recorded as corrections.</p></section>:null}
+    <FlightOverlapCheck id={Number(initial.id)||0} registration={registration} date={date} offBlock={off} takeoff={takeoff} landing={landing} onBlock={on}/>
     <div className="form-actions field-actions"><div className="entry-save-state">{missing.length?<><strong>{editing?(missing.every(item=>item==="pilotFlying"||item==="commander")?"Complete before certifying":"Complete before save"):"Review before finishing"}</strong><div className="entry-save-blockers" aria-label="Missing required fields">{missing.map(item=><button key={item} type="button" className="entry-blocker-link" onClick={()=>focusMissing(item)}>{missingLabel[item]||item}</button>)}</div></>:<small>{editing?"Save changes to keep editing, or Save & certify to seal this flight in one step.":"Save draft keeps the record editable. Save & certify seals the persisted record when compliance checks pass."}</small>}{dirty?<small className="unsaved-indicator">Unsaved changes</small>:null}</div><Submit editing={editing} certifyDisabled={missing.length>0} onAttempt={()=>setSubmitAttempted(true)}/></div>
   </form>;
 }

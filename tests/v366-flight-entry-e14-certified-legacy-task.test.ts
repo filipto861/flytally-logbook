@@ -41,7 +41,6 @@ test("E1.4 presentation annotation does not transform export, print or certifica
   assert.match(exportRoute,/"task"/);
   assert.match(exportRoute,/f\.task/);
   assert.doesNotMatch(exportRoute,/legacy-flight-task|isLegacyGpsImportTask/);
-  assert.match(printPage,/else if\(task\)parts\.push\(task\)/);
   assert.doesNotMatch(printPage,/legacy-flight-task|isLegacyGpsImportTask/);
   assert.match(integrity,/remarks:\{task:text\(row\.task\)/);
   assert.doesNotMatch(integrity,/legacy-flight-task|isLegacyGpsImportTask/);

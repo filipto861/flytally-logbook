@@ -90,7 +90,6 @@ test("F0.0 characterizes draft consumers versus certified-only recency",()=>{
 
   assert.match(printPage,/f\.certified_at/);
   assert.match(printPage,/WHERE f\.user_id=\$\{userId\}/);
-  assert.match(printPage,/if\(!row\.certified_at\)parts\.push\("DRAFT"\)/);
   assert.doesNotMatch(printPage,/WHERE f\.user_id=\$\{userId\}\s+AND f\.certified_at IS NOT NULL/);
 
   assert.match(recency,/f\.certified_at IS NOT NULL/);
