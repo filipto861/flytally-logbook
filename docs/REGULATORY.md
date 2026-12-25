@@ -10,7 +10,7 @@ Executable code, schema and tests are authoritative. If this document and the co
 
 | Rule | Module / function | Notes |
 |---|---|---|
-| Category router for the certification gate | `lib/fcl050-compliance.ts` → `flightCertificationCompliance()` | Runs only for `evidence = 'EASA'`. **ULL records get no FCL.050 gate (returns no issues).** Sailplane and balloon records get a category-specific gate. Everything else uses `fcl050FlightCompliance()`. |
+| Category router for the certification gate | `lib/fcl050-compliance.ts` → `flightCertificationCompliance()` | The FCL.050 checks run only for `evidence = 'EASA'`. **ULL records get no FCL.050 gate, but they must have block time:** `off_block` and `on_block` must be recorded (AIR time is never used instead), and the stored function time must equal `allocatedFunctionTimes(role, BLOCK)`. Anything else blocks certification. No other field is checked for ULL, and already certified ULL records are not re-judged. Sailplane and balloon records get a category-specific gate. Everything else uses `fcl050FlightCompliance()`. |
 | FCL.050 flight record checks (aeroplane / helicopter) | `fcl050FlightCompliance()` | See §1.2 |
 | Sailplane / balloon record checks | `categorySpecificFlightCompliance()` (internal) | Same core checks, using air time when present. Non-TMG sailplanes require `launches ≥ 1` and `launch_method`. Balloons require `balloon_class`, a hot-air `balloon_group` (A–D) and `balloon_operation` (FREE/TETHERED). |
 | FSTD session checks | `fstdCompliance()` | Date, `device_type`, `qualification_number`, `instruction`, `total_minutes > 0` |

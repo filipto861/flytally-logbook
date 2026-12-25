@@ -15,17 +15,45 @@ import { pathToFileURL } from "node:url";
 const root=path.resolve(import.meta.dirname,"../..");
 let hooked=false;
 
+// Server actions need a request: the signed-in pilot, cache revalidation and redirects.
+// Outside Next.js these three are replaced by the smallest honest stand-ins. Everything
+// else in an action (parsing, authority, SQL, certification) is the real module.
+const js=(source:string)=>`data:text/javascript,${encodeURIComponent(source)}`;
+const REQUEST_MODULES:Record<string,string>={
+  "@/lib/auth/require-user":js(`export async function requireUser(){const userId=globalThis.__flytallyTestUserId;if(!userId)throw new Error("actAs(userId) was not called");return{userId,role:"user",exp:0,sessionId:"integration-test"}}`),
+  "next/cache":js(`export function revalidatePath(){}export function revalidateTag(){}`),
+  "next/navigation":js(`export function redirect(url){throw Object.assign(new Error("NEXT_REDIRECT"),{redirectTo:url})}export function notFound(){throw new Error("NEXT_NOT_FOUND")}`),
+};
+
+/** Sets the pilot that server actions imported through importServerModule() run as. */
+export function actAs(userId:number){(globalThis as {__flytallyTestUserId?:number}).__flytallyTestUserId=userId}
+
+/** Runs an action that redirects after success and returns the redirect target, or its returned state. */
+export async function actionResult<T extends object>(run:Promise<T>):Promise<T&{redirectTo?:string}>{
+  try{return await run}catch(error){
+    const redirectTo=(error as {redirectTo?:unknown}).redirectTo;
+    if(typeof redirectTo!=="string")throw error;
+    return{redirectTo} as T&{redirectTo?:string};
+  }
+}
+
 function useServerModules(){
   if(hooked)return;
   hooked=true;
   registerHooks({
     resolve(specifier,context,next){
       if(specifier==="server-only")return{url:"data:text/javascript,export%20%7B%7D",shortCircuit:true};
+      if(REQUEST_MODULES[specifier])return{url:REQUEST_MODULES[specifier],shortCircuit:true};
       if(specifier.startsWith("@/")){
         const base=path.join(root,specifier.slice(2));
         for(const candidate of [base+".ts",base+".tsx",path.join(base,"index.ts")]){
           if(existsSync(candidate))return next(pathToFileURL(candidate).href,context);
         }
+      }
+      // Bundler-style relative imports without an extension ("./track-processing").
+      if(/^\.{1,2}\//.test(specifier)&&!path.extname(specifier)&&context.parentURL?.startsWith("file:")){
+        const candidate=new URL(`${specifier}.ts`,context.parentURL);
+        if(existsSync(candidate))return next(candidate.href,context);
       }
       return next(specifier,context);
     },

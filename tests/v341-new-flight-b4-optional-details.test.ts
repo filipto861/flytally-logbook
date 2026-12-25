@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { parseFlightInput } from "../lib/flight-input.ts";
 
 const root=path.resolve(import.meta.dirname,"..");
 const read=(file:string)=>fs.readFileSync(path.join(root,file),"utf8");
@@ -48,8 +49,10 @@ test("B4 remains presentation-only around canonical parsing and certification",(
   assert.match(candidate,/nightTime:formValue\(form,"nightTime"\)/);
   assert.match(candidate,/ifrTime:formValue\(form,"ifrTime"\)/);
   assert.match(candidate,/purposeSelectionPresent:form\.has\("purposeSelectionPresent"\)\|\|form\.has\("purposeCode"\)/);
-  assert.match(parser,/nightMinutes=durationMinutes\(nightRaw\.value\)/);
-  assert.match(parser,/ifrMinutes=durationMinutes\(ifrRaw\.value\)/);
+  const form=new FormData();
+  for(const [name,value] of Object.entries({date:"2026-10-01",registration:"OK-B4",evidence:"EASA",aircraftClass:"SEP",regulatoryCategory:"AEROPLANE",role:"PIC",offBlock:"10:00",onBlock:"12:00",nightTime:"0:20",ifrTime:"1:10"}))form.set(name,value);
+  assert.equal(parseFlightInput(form).data?.nightMinutes,20);
+  assert.equal(parseFlightInput(form).data?.ifrMinutes,70);
   assert.match(parser,/hasPurposeField=candidate\.purposeSelectionPresent/);
   assert.match(certification,/flightCertificationHash/);
 });

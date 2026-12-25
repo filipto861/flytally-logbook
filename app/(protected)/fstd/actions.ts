@@ -4,27 +4,32 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth/require-user";
 import { sql } from "@/lib/db";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
-import { durationMinutes } from "@/lib/easa-logbook";
+import { parseDurationInput } from "@/lib/duration-input";
 import { blockingComplianceIssues,fstdCompliance } from "@/lib/fcl050-compliance";
 import { fstdCertificationHash } from "@/lib/certification-integrity";
+
+export type FstdActionState={error?:string;success?:string};
 
 const text=(form:FormData,key:string,max=500)=>String(form.get(key)??"").trim().slice(0,max);
 const validDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 const revalidateFstd=()=>{revalidatePath("/fstd");revalidatePath("/certification");revalidatePath("/print");};
-const formRecord=(form:FormData)=>{const sessionDate=text(form,"sessionDate",10),deviceType=text(form,"deviceType",120),qualificationNumber=text(form,"qualificationNumber",120),instruction=text(form,"instruction",300),remarks=text(form,"remarks",2000),totalMinutes=durationMinutes(form.get("totalTime"));return{sessionDate,deviceType,qualificationNumber,instruction,remarks,totalMinutes,draft:{session_date:sessionDate,device_type:deviceType,qualification_number:qualificationNumber,instruction,total_minutes:totalMinutes,remarks}}};
+const formRecord=(form:FormData)=>{const sessionDate=text(form,"sessionDate",10),deviceType=text(form,"deviceType",120),qualificationNumber=text(form,"qualificationNumber",120),instruction=text(form,"instruction",300),remarks=text(form,"remarks",2000),sessionTime=parseDurationInput(form.get("totalTime"),"Total session time"),totalMinutes=sessionTime.minutes??0;return{timeError:sessionTime.error,sessionDate,deviceType,qualificationNumber,instruction,remarks,totalMinutes,draft:{session_date:sessionDate,device_type:deviceType,qualification_number:qualificationNumber,instruction,total_minutes:totalMinutes,remarks}}};
 
-export async function createFstdSession(form:FormData){
+const draftError=(value:ReturnType<typeof formRecord>)=>value.timeError??(!validDate(value.sessionDate)?"Enter a valid session date.":blockingComplianceIssues(fstdCompliance(value.draft)).map(item=>item.message).join(" "));
+
+export async function createFstdSession(_:FstdActionState,form:FormData):Promise<FstdActionState>{
   const {userId}=await requireUser();await ensureDatabaseOptimizations();const value=formRecord(form);
-  if(!validDate(value.sessionDate)||blockingComplianceIssues(fstdCompliance(value.draft)).length)return;
+  const error=draftError(value);if(error)return{error};
   await sql`INSERT INTO fstd_sessions(user_id,session_date,device_type,qualification_number,instruction,total_minutes,remarks,created_at,updated_at) VALUES(${userId},${value.sessionDate},${value.deviceType},${value.qualificationNumber},${value.instruction},${value.totalMinutes},${value.remarks},NOW(),NOW())`;
-  revalidateFstd();
+  revalidateFstd();return{success:"FSTD session saved."};
 }
 
-export async function updateFstdSession(form:FormData){
-  const {userId}=await requireUser();await ensureDatabaseOptimizations();const id=Number(form.get("id")),value=formRecord(form);if(!Number.isSafeInteger(id)||id<=0)return;
-  if(!validDate(value.sessionDate)||blockingComplianceIssues(fstdCompliance(value.draft)).length)return;
-  await sql`UPDATE fstd_sessions SET session_date=${value.sessionDate},device_type=${value.deviceType},qualification_number=${value.qualificationNumber},instruction=${value.instruction},total_minutes=${value.totalMinutes},remarks=${value.remarks},updated_at=NOW() WHERE id=${id} AND user_id=${userId} AND certified_at IS NULL`;
-  revalidateFstd();
+export async function updateFstdSession(_:FstdActionState,form:FormData):Promise<FstdActionState>{
+  const {userId}=await requireUser();await ensureDatabaseOptimizations();const id=Number(form.get("id")),value=formRecord(form);if(!Number.isSafeInteger(id)||id<=0)return{error:"Invalid FSTD session."};
+  const error=draftError(value);if(error)return{error};
+  const updated=await sql`UPDATE fstd_sessions SET session_date=${value.sessionDate},device_type=${value.deviceType},qualification_number=${value.qualificationNumber},instruction=${value.instruction},total_minutes=${value.totalMinutes},remarks=${value.remarks},updated_at=NOW() WHERE id=${id} AND user_id=${userId} AND certified_at IS NULL RETURNING id` as Array<{id:number|string}>;
+  if(!updated[0])return{error:"This FSTD session was not found or is already certified."};
+  revalidateFstd();return{success:"FSTD session saved."};
 }
 
 export async function deleteFstdSession(form:FormData){
