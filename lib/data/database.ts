@@ -28,7 +28,7 @@ export async function getDatabaseData(userId:number){
     ), duplicate_flights AS (
       SELECT COALESCE(SUM(n-1),0)::int duplicate_flights FROM (
         SELECT COUNT(*) n FROM flights WHERE user_id=${userId}
-        GROUP BY date,UPPER(TRIM(registration)),UPPER(TRIM(departure)),UPPER(TRIM(arrival)),off_block,on_block HAVING COUNT(*)>1
+        GROUP BY date,UPPER(TRIM(registration)),UPPER(TRIM(departure)),UPPER(TRIM(arrival)),off_block,takeoff,landing,on_block HAVING COUNT(*)>1
       ) d
     ) SELECT * FROM flight_quality CROSS JOIN track_quality CROSS JOIN rate_quality CROSS JOIN duplicate_flights`,
     sql`WITH base AS (SELECT f.*,a.registration profile_registration,a.evidence profile_evidence,a.aircraft_class profile_class,a.aircraft_type profile_type FROM flights f LEFT JOIN aircraft a ON a.user_id=f.user_id AND UPPER(TRIM(a.registration))=UPPER(TRIM(f.registration)) WHERE f.user_id=${userId}), duplicates AS (SELECT id,ROW_NUMBER() OVER(PARTITION BY date,UPPER(TRIM(registration)),UPPER(TRIM(departure)),UPPER(TRIM(arrival)),off_block,takeoff,landing,on_block ORDER BY id) duplicate_rank FROM base), findings AS (

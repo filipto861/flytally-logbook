@@ -27,7 +27,7 @@ async function materializeParticipation(participationId:number,userId:number){
  // Who was flying is this pilot's own answer. Where it is asked, the copy arrives unanswered instead of taking over the source pilot's.
  const asksPilotFlying=pilotFlyingApplies({evidence:row.evidence,regulatoryCategory:row.regulatory_category,aircraftClass:row.aircraft_class}),movement=(value:unknown)=>asksPilotFlying?0:Number(value)||0;
  const instructorName="",recipientNote=pic?text(row.note):instructor?`FI entry linked to ${text(row.source_name)}'s verified training flight`:`Shared flight with ${text(row.source_name)}`;
- const fingerprint=flightFingerprint(userId,{date:text(row.date),registration:text(row.registration),offBlock:text(row.off_block),departure:text(row.departure),arrival:text(row.arrival)});
+ const fingerprint=flightFingerprint(userId,{date:text(row.date),registration:text(row.registration),offBlock:text(row.off_block),takeoff:text(row.takeoff),departure:text(row.departure),arrival:text(row.arrival)});
  const result=await sql`WITH locked AS MATERIALIZED(SELECT pg_advisory_xact_lock(hashtextextended(${fingerprint},0))),
  current_source AS MATERIALIZED(
    SELECT 1 ok FROM flights sf,locked
@@ -65,6 +65,7 @@ async function materializeParticipation(participationId:number,userId:number){
    WHERE user_id=${userId} AND date::text=${text(row.date)}
      AND UPPER(TRIM(registration))=${text(row.registration).toUpperCase()}
      AND COALESCE(off_block,'')=${text(row.off_block)}
+     AND (COALESCE(off_block,'')<>'' OR COALESCE(takeoff,'')=${text(row.takeoff)})
      AND UPPER(TRIM(COALESCE(departure,'')))=${text(row.departure).toUpperCase()}
      AND UPPER(TRIM(COALESCE(arrival,'')))=${text(row.arrival).toUpperCase()}
    ORDER BY id LIMIT 1
