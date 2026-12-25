@@ -207,6 +207,14 @@ export function authorizeUnchangedSnapshotFlightContext(
 }
 
 /**
+ * FlyTally has no category for class OTHER, so a draft stored with it cannot be certified as it is. Such a
+ * draft may take the aircraft's corrected profile. A certified flight and its corrections keep the stored context.
+ */
+export function aircraftContextRepairable(stored:{aircraftClass?:unknown;certifiedAt?:unknown;recordRevision?:unknown}){
+  return!stored.certifiedAt&&upper(stored.aircraftClass)==="OTHER"&&!(Number(stored.recordRevision)>1);
+}
+
+/**
  * Authority is derived only from operation type plus stored registration versus the final
  * submitted registration. Intermediate UI selections never grant PROFILE authority.
  */

@@ -106,6 +106,9 @@ export function isSelfPicRole(role:unknown){
   return normalized!==null&&SELF_PIC_ROLES.has(normalized);
 }
 
+/** For a pilot whose own name is refused as PIC although the PIC is a namesake. */
+export const SAME_NAME_HINT="If the PIC has the same name as you, add something that tells you apart.";
+
 /** Compares names ignoring case, spacing and accents, so "jan novak" is recognised as "Jan Novák". */
 export function samePilotName(left:unknown,right:unknown){
   const key=(value:unknown)=>clean(value).normalize("NFD").replace(/\p{M}/gu,"").replace(/\s+/g," ").toLowerCase();

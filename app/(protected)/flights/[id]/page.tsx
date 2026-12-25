@@ -62,7 +62,7 @@ export default async function FlightDetailPage({params,searchParams}:{params:Pro
     sql`SELECT e.id,e.category,e.label,e.amount_minor,e.currency,to_jsonb(e)->>'amount_encoding' amount_encoding,(to_jsonb(e)->>'amount_minor_units')::smallint amount_minor_units,e.created_at::text created_at FROM flight_expenses e WHERE e.user_id=${userId} AND e.flight_id=${id} ORDER BY e.id` as unknown as Promise<FlightExpenseRecord[]>,
   ]);
   if(!flight)notFound();
-  const raw=flight as unknown as Record<string,unknown>,pilotName=String(raw.pilot_name??"");
+  const raw:Record<string,unknown>={...flight,connected_pic_user_id:connectedPic?.connectedUserId},pilotName=String(raw.pilot_name??"");
   const expenses=expenseRows as FlightExpenseRecord[],update=updateFlight.bind(null,id),remove=deleteFlight.bind(null,id),saveExpenses=saveFlightExpenses.bind(null,id);
   const certified=Boolean(flight.certified_at),recordRevision=Math.max(1,Number(flight.record_revision||1)),correctionReason=String(flight.correction_reason??"").trim(),correctionDraft=!certified&&recordRevision>1&&Boolean(correctionReason),certify=certifyFlight.bind(null,id),correct=startCertifiedCorrection.bind(null,id),voidCertified=voidCertifiedFlight.bind(null,id);
   const legacyGpsImportTask=isLegacyGpsImportTask(flight.task);
