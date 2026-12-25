@@ -23,7 +23,7 @@ Browser suite needs a local override here: the container's Chromium build differ
 
 ## Browser baseline
 
-Full run while eight auditors loaded the machine: 105 passed, 22 failed, 2 skipped (129 tests). Rerun of the six affected spec files on a quiet machine: 54 passed, 16 failed, so 8 tests fail on both projects, all by 30 s timeouts, in `gps-rolecrew`, `manual-authority-certification`, `manual-rolecrew-verification` and `n3-m1-entry-review`. Cause not yet determined (candidates: the local Chromium build, the per-query `psql` adapter, or real regressions). Triage belongs to package T1; do not treat the browser suite as a gate before that.
+On the base commit 8 tests failed repeatedly. T1 found the cause: with the full Chromium binary the notification invitation dialog opens over the form buttons (the headless shell never shows it), plus one order-dependent selector. On the T1 branch the suite is 127 passed, 2 skipped, 0 failed. The dialog covering Save buttons is a real UX defect for U1.
 
 ## Audit results that shape the plan (non-security)
 
@@ -44,17 +44,17 @@ Full run while eight auditors loaded the machine: 105 passed, 22 failed, 2 skipp
 |---|---|---|---|
 | T1 | Test fixture built from the real migrations and gates | tests only | in progress |
 | S1 | Framework security update | medium | **merged** `f1f5723`: next 16.5.3; integration `d0080b5`: verify 1140/1140, postgres full 49/49 (Node 22) |
-| S2 | Security package A (sign-in) | high | approved |
+| S2 | Security package A (sign-in) | high | **merged** `a5bd796` after independent review: verify and postgres full green (Node 22) |
 | S3 | Security package B (shared flights) | high | approved |
 | S4 | Security package C (exports, proxies, unused actions) | medium | **merged** `dda4344`: verify 1147/1147, postgres full 50/50 (Node 22) |
 | C1 | Strict time parsing and function-time allocation | high | **merged** `0a6dd99` after independent review: verify 1157/1157, postgres full 51/51 (Node 22) |
-| C2 | PIC name, aircraft context, PF evidence, Add aircraft | high | approved |
+| C2 | PIC name, aircraft context, PF evidence, Add aircraft | high | in progress |
 | C3 | Recency correctness incl. purpose trigger migration | high, schema | approved |
 | C4 | Instructor signing: role credit, revocation history | high, schema | approved |
 | C5 | GPS import correctness (counts, size, dates, night) | medium | approved |
 | B1 | Save resilience: keep input on failure, stale-save guard | medium | approved |
 | B2 | Print and list totals, currency label, glider duplicates | medium to high | approved |
-| B3 | Backup download and cron scaling, deletion leftovers | medium | approved |
+| B3 | Backup download and cron scaling, deletion leftovers | medium | in progress |
 | G1 | Commit the GPS measurement harness | none | **merged** `d0080b5`: `npm run test:gps-accuracy` gate passes, baseline reproduced |
 | G2 | Time-normalised detection (remedies A+B+C), unknown states | medium | approved |
 | U1 | Light-theme contrast, overflow, touch targets, dialogs | low | approved |
