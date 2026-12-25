@@ -18,6 +18,7 @@ playwright-report/
 flytally-scale-evidence.json
 flytally-v*-scale-evidence.json
 *.tmp
+tooling/gps-accuracy/results/
 
 # Local databases and source imports are never repository artifacts
 *.sqlite
