@@ -25,7 +25,7 @@ type Row=Record<string,unknown>;
 type FormAction=(form:FormData)=>Promise<void>;
 type IdFormAction=(id:number,form:FormData)=>Promise<void>;
 let shared:{inviteConnectedPic:(id:number)=>Promise<void>;inviteCrewMember:IdFormAction;acceptSharedFlight:(id:number)=>Promise<void>;signOnlyInstructorParticipation:IdFormAction;signAndAddInstructorParticipation:IdFormAction;addApprovedFlightToLogbook:(id:number)=>Promise<void>};
-let instructor:{requestInstructorApproval:IdFormAction;approveInstructorFlight:IdFormAction};
+let instructor:{requestInstructorApproval:IdFormAction;approveInstructorFlight:IdFormAction;revokeFlightVerification:FormAction};
 let links:{removeConnection:FormAction;updateConnection:FormAction;requestConnection:(state:object,form:FormData)=>Promise<{error?:string;sent?:boolean}>;acceptConnection:FormAction};
 let planes:{shareAircraftProfile:(state:object,form:FormData)=>Promise<{ok:boolean;message:string}>;acceptAircraftProfileShare:IdFormAction};
 let certify:(userId:number,flightId:number,expected?:string,pilotFlying?:string)=>Promise<{status:string;issues?:unknown}>;
@@ -70,7 +70,8 @@ function certifiedFlight(role="PIC",values:Row={},owner=SHARER){
   const row:Row={user_id:owner,date:day,...AIRCRAFT.SP,aircraft_type:"B23",aircraft_make:"BRM Aero",aircraft_model:"Bristell B23",engine_type:"SE",departure:"LKLT",arrival:"LKPR",
     off_block:`${hour}:00`,takeoff:`${hour}:00`,landing:"",on_block:"",role,starts:1,landings_day:1,commander:self?name:role==="DUAL"||supervised?"":"Eva Mala",instructor:role==="DUAL"?"Eva Mala":"",
     verification_name:supervised?"Eva Mala":"",verification_reference:supervised?"REF-1":"",task:"Local",note:"Private remark",pic_minutes:times.picMinutes,copilot_minutes:times.copilotMinutes,dual_minutes:times.dualMinutes,instructor_minutes:times.instructorMinutes,...values};
-  row.on_block=row.landing=`${String(Number(hour)+1).padStart(2,"0")}:00`;
+  const end=`${String(Number(hour)+1).padStart(2,"0")}:00`;
+  row.landing=values.landing??end;row.on_block=values.on_block??end;
   const literal=(value:unknown)=>value===null?"NULL":typeof value==="number"?String(value):`'${String(value).replaceAll("'","''")}'`;
   const stored=JSON.parse(psql(`INSERT INTO flights(${Object.keys(row).join(",")}) VALUES(${Object.values(row).map(literal).join(",")}) RETURNING row_to_json(flights)::text`)) as Row,id=Number(stored.id);
   const issues=blockingComplianceIssues(flightCertificationCompliance(stored,name));
@@ -175,6 +176,36 @@ test("a PIC copy keeps every recorded fact of the certified flight",{skip:!enabl
   }
 });
 
+test("the review names the operator, flight number and operation context that the copy contains",{skip:!enabled},async()=>{
+  for(const [values,text] of [[{operator_name:"Aeroclub",flight_number:"AC12",operation_context:"NCC"},"Operator: Aeroclub · Flight number: AC12 · Operation context: NCC"],[{},""]] as Array<[Row,string]>){
+    const request=await invite(certifiedFlight("PIC",values),"OBSERVER");actAs(FRIEND);
+    const html=await open("shared",request)??"";
+    assert.equal(html.includes("Also copied:"),Boolean(text));assert.ok(html.includes(text));
+  }
+});
+
+test("an invitation to a role that the flight does not have adds nothing and says why",{skip:!enabled},async()=>{
+  for(const state of ["pending","accepted"]){
+    const request=await invite(certifiedFlight(),"OBSERVER");
+    psql(`UPDATE flight_participations SET participant_role='CO-PILOT',status='${state}' WHERE id=${request}`);
+    actAs(FRIEND);const before=holdings(FRIEND),html=await open("shared",request)??"";
+    assert.match(html,/recorded as single-pilot, so it has no co-pilot entry/);
+    assert.doesNotMatch(html,/Add to my logbook/);
+    assert.equal((await take(request,"CO-PILOT")).redirectTo,`/connections/shared/${request}?error=role`);
+    assert.equal(holdings(FRIEND),before);assert.equal(status("flight_participations",request),state);
+  }
+});
+
+test("two glider flights of one day without block times are both copied",{skip:!enabled},async()=>{
+  const day={...AIRCRAFT.GLIDER,date:"2026-06-20",departure:"LKLT",arrival:"LKLT",off_block:"",on_block:""},copies=[];
+  for(const [takeoff,landing] of [["10:00","11:00"],["12:00","13:00"]]){
+    const request=await invite(certifiedFlight("PIC",{...day,takeoff,landing}),"OBSERVER");actAs(FRIEND);
+    copies.push(flightIdOf(await take(request,"OBSERVER")));
+  }
+  assert.ok(copies.every(Boolean));assert.notEqual(copies[0],copies[1]);
+  assert.deepEqual(copies.map(id=>flight(id).takeoff),["10:00","12:00"]);
+});
+
 test("requests from a pilot who is no longer connected are not listed",{skip:!enabled},async()=>{
   const request=await invite(certifiedFlight(),"OBSERVER"),listed=async()=>{
     actAs(FRIEND);
@@ -239,7 +270,7 @@ test("the GPS track of a shared flight is copied",{skip:!enabled},async()=>{
   const request=await invite(source,"OBSERVER");actAs(FRIEND);
   assert.match(await open("shared",request)??"",/GPS track/);
   const id=flightIdOf(await take(request,"OBSERVER"));
-  assert.equal(psql(`SELECT user_id||'/'||file_name FROM flight_tracks WHERE flight_id=${id}`),`${FRIEND}/a.gpx`);
+  assert.equal(psql(`SELECT user_id||'/'||file_name FROM flight_tracks WHERE flight_id=${id}`),`${FRIEND}/Flight track ${String(flight(id).date)} OK-E2E`,"the file name of the source pilot is not copied");
 });
 
 test("every pair of roles gives a copy that names the actual PIC and can be certified",{skip:!enabled},async()=>{
@@ -345,6 +376,49 @@ test("removing a connection ends everything pending between the two pilots and n
     assert.equal(status("flight_participations",fresh),"pending");
     assert.equal(psql(`SELECT status FROM pilot_connections WHERE id=${renewed}`),"accepted");
   }
+});
+
+test("accepting a new connection ends what an earlier connection left pending",{skip:!enabled},async()=>{
+  connection("accepted",["instructor","student"]);
+  const old:Array<[string,number]>=[["flight_participations",await invite(certifiedFlight(),"OBSERVER")],["flight_participations",await invite(certifiedFlight("PIC",{},FRIEND),"OBSERVER",FRIEND,SHARER)],
+    ["instructor_flight_approvals",legacyApproval(certifiedFlight("DUAL"),"pending")],["aircraft_profile_shares",await shareAircraft(SHARER,FRIEND,"OK-L2")]];
+  const training=trainingRequest(SHARER,FRIEND),other=trainingRequest(SHARER,THIRD);
+  psql(`UPDATE pilot_connections SET status='cancelled' WHERE id=${LINK}`);
+  actAs(SHARER);assert.ok((await links.requestConnection({},fields({target_user_id:FRIEND,target_email:"browser-friend@example.test",relationship_label:"instructor"}))).sent);
+  const renewed=psql(`SELECT id FROM pilot_connections WHERE requester_user_id=${SHARER} AND recipient_user_id=${FRIEND} AND status='pending'`);
+  for(const user of [SHARER,THIRD]){actAs(user);await links.acceptConnection(fields({connection_id:renewed}))}
+  for(const [table,id] of old)assert.equal(status(table,id),"pending","only the pilot who was asked can accept");
+  actAs(FRIEND);await links.acceptConnection(fields({connection_id:renewed}));
+  assert.equal(psql(`SELECT status FROM pilot_connections WHERE id=${renewed}`),"accepted");
+  for(const [table,id] of old)assert.equal(status(table,id),"cancelled",table);
+  assert.equal(psql(`SELECT signature_status FROM pilot_qualifications WHERE id=${training}`),"unsigned");
+  assert.equal(psql(`SELECT signature_status FROM pilot_qualifications WHERE id=${other}`),"pending");
+  const fresh=await invite(certifiedFlight(),"OBSERVER");
+  actAs(FRIEND);await links.acceptConnection(fields({connection_id:renewed}));
+  assert.equal(status("flight_participations",fresh),"pending","accepting again changes nothing");
+});
+
+test("a signer can find and revoke a signature after the connection has ended",{skip:!enabled},async()=>{
+  psql(`DELETE FROM flight_verifications WHERE signer_user_id=${FRIEND}`);
+  const list=()=>renderPage("app/(protected)/connections/signatures/page.tsx"),entries=(html:string)=>[...html.matchAll(/<article[^>]*>(.*?)<\/article>/gs)].map(match=>match[1].replace(/<[^>]+>/g,"|").replace(/\|+/g,"|"));
+  const linked=async(user:number)=>{actAs(user);return (await renderPage("app/(protected)/connections/page.tsx")).includes("/connections/signatures\"")};
+  const plain=certifiedFlight("DUAL",{date:"2026-07-01"}),corrected=certifiedFlight("DUAL",{date:"2026-07-02"});
+  for(const source of [plain,corrected]){const request=await invite(source,"INSTRUCTOR");actAs(FRIEND);await run(shared.signOnlyInstructorParticipation(request,fields()))}
+  actAs(SHARER);await actionResult(correct(corrected,fields({reason:"Wrong date recorded"})).then(()=>({})));
+  psql(`UPDATE flights SET date='2026-07-09',registration='OK-NEW' WHERE id=${corrected}`);
+  await links.removeConnection(fields({connection_id:LINK}));
+  assert.equal(await linked(FRIEND),true);
+  assert.deepEqual(entries(await list()),["2026-07-02","2026-07-01"].map(date=>`|OK-E2E · ${date}|Revision 1|Revoke signature…|Reason|Revoke signature|`));
+  const id=Number(psql(`SELECT id FROM flight_verifications WHERE flight_id=${plain}`)),withdraw=fields({verification_id:id,reason:"Signed by mistake"});
+  for(const user of [SHARER,THIRD]){
+    assert.equal(await linked(user),false);
+    assert.deepEqual(entries(await list()),[]);
+    await instructor.revokeFlightVerification(withdraw);
+    assert.equal(status("flight_verifications",id),"signed");
+  }
+  actAs(FRIEND);await instructor.revokeFlightVerification(withdraw);
+  assert.equal(status("flight_verifications",id),"revoked");
+  assert.equal(entries(await list()).length,1);
 });
 
 test("a shared aircraft profile is available only to a connected recipient while it is pending",{skip:!enabled},async()=>{
@@ -470,6 +544,61 @@ test("when a connection is removed first, a simultaneous answer or invitation ad
     if(share)assert.equal(status("aircraft_profile_shares",share),"cancelled");
     if(lesson)assert.equal(psql(`SELECT signature_status FROM pilot_qualifications WHERE id=${lesson}`),"unsigned");
   }
+});
+
+test("when a connection is removed first, an invitation that was already accepted adds nothing",{skip:!enabled},async()=>{
+  for(const [role,action] of [["OBSERVER","acceptSharedFlight"],["INSTRUCTOR","signOnlyInstructorParticipation"]]){
+    connection("accepted",["instructor","student"]);
+    const request=await invite(certifiedFlight("DUAL"),role),gate=await invite(certifiedFlight(),"OBSERVER");
+    psql(`UPDATE flight_participations SET status='accepted' WHERE id=${request}`);
+    const [answer,remove]=await Promise.all([worker(FRIEND,SHARED,action,role==="INSTRUCTOR"?[request,{form:{}}]:[request]),worker(SHARER,LINKS,"removeConnection",[{form:{connection_id:String(LINK)}}])]),before=holdings(FRIEND);
+    const release=await hold(`SELECT id FROM flight_participations WHERE id=${gate} FOR UPDATE`);
+    remove.start();await waiting(1);
+    answer.start();await waiting(2);
+    release();await remove.done();
+    assert.equal((await answer.done()).redirectTo,"/connections?unavailable=1",role);
+    assert.equal(holdings(FRIEND),before,role);
+    assert.equal(status("flight_participations",request),"accepted",role);
+  }
+});
+
+/** Stops an action at the notification it sends, which is after its transaction. */
+const atNotification=(key:string)=>hold(`INSERT INTO user_notifications(user_id,kind,title,body,href,dedupe_key) VALUES(${SHARER},'test','Test','','/','${key}')`);
+const RECORDED="Your signature was recorded. The FI entry was not added to your logbook because the connection ended.";
+test("a pilot who signed is told so when the connection ends before the FI entry is added",{skip:!enabled},async()=>{
+  for(const earlier of [false,true]){
+    connection("accepted",["instructor","student"]);
+    const source=certifiedFlight("DUAL"),request=earlier?legacyApproval(source,"pending"):await invite(source,"INSTRUCTOR");
+    const sign=await(earlier?worker(FRIEND,"app/(protected)/flights/instructor-actions.ts","approveAndAddInstructorFlight",[request,{form:{}}]):worker(FRIEND,SHARED,"signAndAddInstructorParticipation",[request,{form:{}}]));
+    const release=await atNotification(earlier?`approval-decision:${request}:approved`:`participation-signed:${request}`);
+    sign.start();await waiting(1);
+    // Decision and signature are already complete together.
+    assert.equal(psql(`SELECT status FROM flight_verifications WHERE flight_id=${source}`),"signed");
+    if(earlier)assert.equal(status("instructor_flight_approvals",request),"approved");
+    actAs(SHARER);await links.removeConnection(fields({connection_id:LINK}));
+    release();
+    assert.equal((await sign.done()).redirectTo,"/connections?signed=disconnected");
+    assert.equal(psql(`SELECT status FROM flight_verifications WHERE flight_id=${source}`),"signed");
+    // Trying again later is not answered with "nothing was signed" either.
+    actAs(FRIEND);
+    assert.equal((await run(earlier?shared.addApprovedFlightToLogbook(request):shared.signAndAddInstructorParticipation(request,fields()))).redirectTo,"/connections?signed=disconnected");
+    assert.equal(psql(`SELECT COUNT(*) FROM flight_source_provenance WHERE source_flight_id=${source}`),"0");
+  }
+  const page=(query:Record<string,string>)=>renderPage("app/(protected)/connections/page.tsx",query);
+  assert.ok((await page({signed:"disconnected"})).includes(RECORDED));
+  assert.doesNotMatch(await page({signed:"disconnected"}),/Nothing was added or signed/);
+  assert.match(await page({unavailable:"1"}),/Nothing was added or signed/);
+});
+
+test("an earlier approval request is not signed once the connection is removed",{skip:!enabled},async()=>{
+  connection("accepted",["instructor","student"]);
+  const source=certifiedFlight("DUAL"),approval=legacyApproval(source,"pending"),gate=await invite(certifiedFlight(),"OBSERVER");
+  const [approve,remove]=await Promise.all([worker(FRIEND,"app/(protected)/flights/instructor-actions.ts","approveInstructorFlight",[approval,{form:{confirm:"approve"}}]),worker(SHARER,LINKS,"removeConnection",[{form:{connection_id:String(LINK)}}])]);
+  const release=await hold(`SELECT id FROM flight_participations WHERE id=${gate} FOR UPDATE`);
+  remove.start();await waiting(1);approve.start();await waiting(2);release();
+  await remove.done();await approve.done();
+  assert.equal(status("instructor_flight_approvals",approval),"cancelled");
+  assert.equal(psql(`SELECT COUNT(*) FROM flight_verifications WHERE flight_id=${source}`),"0");
 });
 
 test("when an answer comes first, the copy or signature is complete before the connection ends",{skip:!enabled},async()=>{

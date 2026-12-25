@@ -371,7 +371,7 @@ export function resetE14LegacyTaskFixture(){
       id,source_flight_id,source_user_id,participant_user_id,participant_role,
       source_revision,source_hash,status
     ) VALUES(
-      9915,9915,9002,9001,'CO-PILOT',1,'browser-e14-shared-hash','pending'
+      9915,9915,9002,9001,'OBSERVER',1,'browser-e14-shared-hash','pending'
     );
   `);
 }

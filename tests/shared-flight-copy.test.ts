@@ -6,7 +6,7 @@ import { ROLES } from "../lib/flight-input.ts";
 import { sharedFlightCopy } from "../lib/shared-flight-copy.ts";
 
 // What an invited pilot's own record says. The complete path is covered in tests/integration/postgres-shared-flights.test.ts.
-const FLIGHT={evidence:"EASA",regulatory_category:"AEROPLANE",aircraft_class:"SEP",off_block:"10:00",takeoff:"10:20",landing:"11:00",on_block:"11:20",role:"PIC",commander:"Source Pilot",note:"Source remark",
+const FLIGHT={evidence:"EASA",regulatory_category:"AEROPLANE",aircraft_class:"SEP",operation_type:"MP",off_block:"10:00",takeoff:"10:20",landing:"11:00",on_block:"11:20",role:"PIC",commander:"Source Pilot",note:"Source remark",
   source_name:"Source Pilot",participant_name:"Invited Pilot",participant_role:"OBSERVER",pic_commander_basis:null,movement_evidence_recorded:true,takeoffs_day:1,approaches_day:1};
 const copy=(values:Record<string,unknown>)=>sharedFlightCopy({...FLIGHT,...values});
 
@@ -31,6 +31,7 @@ test("a PIC copy belongs to the invited account and needs a source role that fit
     assert.equal(pic({role:"SAFETY PILOT",commander:"",pic_commander_basis}),null);
   }
   assert.equal(copy({participant_role:"PASSENGER"}),null);
+  assert.equal(copy({participant_role:"CO-PILOT",operation_type:"SP"}),null,"a single-pilot flight has no co-pilot record");
 });
 
 test("the function time of a copy is what certification expects for its role",()=>{
