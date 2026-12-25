@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth/require-user";
 import { hashPassword,verifyPassword } from "@/lib/auth/password";
 import { newPasswordError } from "@/lib/auth/password-rules";
 import { revokeOtherSessions,revokeSession } from "@/lib/auth/session";
-import { recordAuthEvent } from "@/lib/auth/security";
+import { clearLoginAttempts,passwordChangeHash,recordAuthEvent,reserveLoginAttempt } from "@/lib/auth/security";
 import { sql } from "@/lib/db";
 import { licenceProfileMap,parsePilotPreferences,type PilotPreferences } from "@/lib/logbook-print";
 import { refreshRecencySnapshot } from "@/lib/recency-service";
@@ -87,10 +87,12 @@ export type ChangePasswordState={error?:string;success?:string};
 export async function changePassword(_:ChangePasswordState,f:FormData):Promise<ChangePasswordState>{
   const session=await requireUser(),raw=(key:string)=>String(f.get(key)??""),next=raw("new_password"),invalid=newPasswordError(next,raw("confirm_password"));
   if(invalid)return{error:invalid};
+  const attempts=passwordChangeHash(session.userId,session.sessionId);
+  if(!await reserveLoginAttempt(attempts,attempts))return{error:"Too many incorrect attempts. Wait 15 minutes, then try again."};
   const rows=await sql`SELECT password_hash FROM user_credentials WHERE user_id=${session.userId}` as Array<{password_hash:string}>;
   if(!rows[0]||!await verifyPassword(raw("current_password"),rows[0].password_hash))return{error:"Current password is incorrect."};
   const hash=await hashPassword(next);
-  await sql`UPDATE user_credentials SET password_hash=${hash},updated_at=NOW() WHERE user_id=${session.userId}`;
+  await sql`UPDATE user_credentials SET password_hash=${hash},updated_at=NOW() WHERE user_id=${session.userId}`;await clearLoginAttempts(attempts);
   await revokeOtherSessions(session.userId,session.sessionId);await recordAuthEvent(session.userId,"password_changed");revalidatePath("/profile");
   return{success:"Password changed. Your other devices have been signed out."};
 }
