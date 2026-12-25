@@ -111,14 +111,20 @@ function captureRows(statement:string,marker:string){
   return `WITH __flytally_local_tx_result AS (${statement}) ${aggregate}`;
 }
 
-function executeLocalTransaction(statements:string[]){
+type LocalTransactionOptions={isolationLevel?:"ReadUncommitted"|"ReadCommitted"|"RepeatableRead"|"Serializable";readOnly?:boolean};
+function beginStatement({isolationLevel,readOnly}:LocalTransactionOptions){
+  const level=isolationLevel?` ISOLATION LEVEL ${isolationLevel.replace(/(?!^)(?=[A-Z])/g," ").toUpperCase()}`:"";
+  return `BEGIN${level}${readOnly?" READ ONLY":""}`;
+}
+
+function executeLocalTransaction(statements:string[],options:LocalTransactionOptions){
   const chunks=statements.map((statement,index)=>{
     const marker=`${TRANSACTION_RESULT_PREFIX}${index}:`;
     if(rowProducing(statement))return captureRows(statement,marker);
     return `${statement};
 SELECT ${quote(`${marker}[]`)}`;
   });
-  const output=spawn(`BEGIN;\n${chunks.join(";\n")};\nCOMMIT;`);
+  const output=spawn(`${beginStatement(options)};\n${chunks.join(";\n")};\nCOMMIT;`);
   const results=statements.map(()=>[] as Array<Record<string,unknown>>);
   for(const line of output.split(/\r?\n/)){
     if(!line.startsWith(TRANSACTION_RESULT_PREFIX))continue;
@@ -142,7 +148,7 @@ type DeferredLocalQuery=Promise<Rows>&{
   __flytallyLocalReject:(error:unknown)=>void;
 };
 type LocalPostgresQuery=((strings:TemplateStringsArray,...values:unknown[])=>Promise<Rows>)&{
-  transaction:(queries:unknown[])=>Promise<Rows[]>;
+  transaction:(queries:unknown[],options?:LocalTransactionOptions)=>Promise<Rows[]>;
 };
 
 function deferredQuery(statement:string):DeferredLocalQuery{
@@ -172,12 +178,12 @@ function asDeferredLocalQuery(value:unknown):DeferredLocalQuery{
 
 export function createLocalPostgresQuery(){
   const query=((strings:TemplateStringsArray,...values:unknown[])=>deferredQuery(render(strings,values))) as unknown as LocalPostgresQuery;
-  query.transaction=async(queries:unknown[])=>{
+  query.transaction=async(queries:unknown[],options:LocalTransactionOptions={})=>{
     const localQueries=queries.map(asDeferredLocalQuery);
     if(localQueries.some(item=>item.__flytallyLocalStarted))throw new Error("Local PostgreSQL transaction queries must be created inline.");
     for(const item of localQueries)item.__flytallyLocalClaimed=true;
     try{
-      const results=await Promise.resolve().then(()=>executeLocalTransaction(localQueries.map(item=>item.__flytallyLocalStatement)));
+      const results=await Promise.resolve().then(()=>executeLocalTransaction(localQueries.map(item=>item.__flytallyLocalStatement),options));
       localQueries.forEach((item,index)=>item.__flytallyLocalResolve(results[index]??[]));
       return results;
     }catch(error){

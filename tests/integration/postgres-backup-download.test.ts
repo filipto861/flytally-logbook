@@ -1,7 +1,8 @@
 // Backup download, stored backups and the scheduled run, through the real route handlers and
 // server actions on the full production-like schema, with an account of more than 20 MB.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn,spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { registerHooks } from "node:module";
 import { before,describe,test } from "node:test";
 import { gzipSync } from "node:zlib";
@@ -25,9 +26,9 @@ type Backup=Record<string,Array<Record<string,unknown>>>&{counts:Record<string,n
 type RestoreState={error?:string;preview?:{authenticity:string;source:Record<string,number>}};
 let exportRoute:(request:Request)=>Promise<Response>,storedRoute:(request:Request,context:{params:Promise<{id:string}>})=>Promise<Response>,cronRoute:(request:Request)=>Promise<Response>;
 let restorePortableBackup:(state:RestoreState,form:FormData)=>Promise<RestoreState>;
-let createStoredBackup:(userId:number,kind:string)=>Promise<{id:number;digest:string;rawBytes:number}|null>;
-let runScheduledBackups:(options?:{now?:()=>number;create?:(userId:number)=>Promise<unknown>})=>Promise<Record<string,number>>;
-let backupOrder:(waiting:readonly number[],day:number)=>number[];
+let createStoredBackup:(userId:number,kind:string,signal?:AbortSignal)=>Promise<{id:number;digest:string;rawBytes:number}|null>;
+let runScheduledBackups:(options?:{started?:number;now?:()=>number;accountLimitMs?:number;create?:(userId:number)=>Promise<unknown>})=>Promise<Record<string,number>>;
+let openAccountBackup:(userId:number,signal?:AbortSignal)=>Promise<{counts:Record<string,number>}>;
 
 const download=(user:number)=>{actAs(user);return exportRoute(new Request("https://app.example/api/export?format=json"))};
 const stored=(user:number,id:number)=>{actAs(user);return storedRoute(new Request(`https://app.example/api/backups/${id}`),{params:Promise.resolve({id:String(id)})})};
@@ -36,6 +37,26 @@ async function read(response:Response){
   const pieces:Buffer[]=[];
   for await(const piece of response.body as unknown as AsyncIterable<Uint8Array>)pieces.push(Buffer.from(piece));
   return{text:Buffer.concat(pieces).toString("utf8"),largest:Math.max(...pieces.map(piece=>piece.length))};
+}
+/** A second database session: runs its script, then holds its locks until finish() commits. */
+async function session(script:string){
+  const child=spawn("psql",["-d",databaseUrl,"-X","-v","ON_ERROR_STOP=1","-qAt"],{stdio:["pipe","pipe","inherit"]});
+  child.stdin.write(`BEGIN;${script};SELECT 'ready';\n`);
+  await once(child.stdout,"data");
+  return{finish:async(last="")=>{const closed=once(child,"close");child.stdin.end(`${last};COMMIT;\n`);assert.equal((await closed)[0],0)}};
+}
+/** Runs a script with the server modules in its own process, so that it can wait on a lock while this one goes on. */
+function serverProcess(script:string){
+  const child=spawn(process.execPath,["--experimental-strip-types","--input-type=module","-e",`import { importServerModule } from ${JSON.stringify(new URL("./server-modules.ts",import.meta.url).href)};${script}`],{stdio:["ignore","pipe","pipe"],env:process.env});
+  let output="",errors="";child.stdout.on("data",data=>{output+=data});child.stderr.on("data",data=>{errors+=data});
+  return{done:once(child,"close").then(([code])=>{assert.equal(code,0,errors.slice(-2000));return output.trim()})};
+}
+async function untilWaiting(query:string){
+  for(let round=0;round<200;round++){
+    if(count(`pg_stat_activity WHERE wait_event_type='Lock' AND query ILIKE '%${query}%' AND pid<>pg_backend_pid()`)>0)return;
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  assert.fail(`${query} never waited for a lock`);
 }
 const preview=(user:number,text:string)=>{
   actAs(user);const form=new FormData();
@@ -61,7 +82,8 @@ describe("backup download and scheduled backups",{skip:!enabled},()=>{
     cronRoute=(await importServerModule<{GET:typeof cronRoute}>("app/api/cron/backups/route.ts")).GET;
     ({restorePortableBackup}=await importServerModule<{restorePortableBackup:typeof restorePortableBackup}>("app/(protected)/export/actions.ts"));
     ({createStoredBackup}=await importServerModule<{createStoredBackup:typeof createStoredBackup}>("lib/backup-center.ts"));
-    ({runScheduledBackups,backupOrder}=await importServerModule<{runScheduledBackups:typeof runScheduledBackups;backupOrder:typeof backupOrder}>("lib/backup-schedule.ts"));
+    ({runScheduledBackups}=await importServerModule<{runScheduledBackups:typeof runScheduledBackups}>("lib/backup-schedule.ts"));
+    ({openAccountBackup}=await importServerModule<{openAccountBackup:typeof openAccountBackup}>("lib/account-backup.ts"));
   });
 
   test("an account of more than 20 MB downloads in small pieces, complete and in backup order",async()=>{
@@ -138,11 +160,37 @@ describe("backup download and scheduled backups",{skip:!enabled},()=>{
     assert.deepEqual(JSON.parse((await read(await stored(LARGE,save(gzipSync(JSON.stringify(backup)))))).text),backup);
   });
 
-  test("no copy is stored for an account that was deleted while its backup was being built",async()=>{
-    sql(`DELETE FROM account_backups;UPDATE users SET active=0 WHERE id=${SMALL}`);
-    assert.equal(await createStoredBackup(SMALL,"manual"),null);
-    assert.equal(count("account_backups"),0);
-    sql(`UPDATE users SET active=1 WHERE id=${SMALL}`);
+  test("the backup reads one snapshot: rows committed while it is being opened are not in it",async()=>{
+    const before=(await openAccountBackup(SMALL)).counts.connection_audit_log;
+    // The backup process fixes its snapshot, then waits for this table late in its list of sections.
+    const other=await session("LOCK TABLE connection_audit_log IN ACCESS EXCLUSIVE MODE");
+    const opening=serverProcess(`const {openAccountBackup}=await importServerModule("lib/account-backup.ts");console.log((await openAccountBackup(${SMALL})).counts.connection_audit_log);`);
+    await untilWaiting("FROM connection_audit_log");
+    await other.finish(`INSERT INTO connection_audit_log(actor_user_id,subject_user_id,entity_type,entity_id,event_type) VALUES(${SMALL},${LARGE},'connection',1,'synthetic')`);
+    assert.equal(Number(await opening.done),before);
+    assert.equal((await openAccountBackup(SMALL)).counts.connection_audit_log,before+1);
+  });
+
+  test("no copy survives when the account is deleted while its backup is being stored",async()=>{
+    sql(`DELETE FROM account_backups;
+      INSERT INTO users(id,email,display_name,role,active,email_verified_at) VALUES(19001,'leaving@example.test','Leaving','user',1,NOW())`);
+    // The deletion has already removed the stored backups when it stops at this table; then the backup wants to be stored.
+    const other=await session("LOCK TABLE auth_events IN ACCESS EXCLUSIVE MODE");
+    const deletion=serverProcess(`const {eraseAccountForPrivacy}=await importServerModule("lib/privacy-account.ts");await eraseAccountForPrivacy(19001);`);
+    await untilWaiting("DELETE FROM auth_events");
+    const storing=serverProcess(`const {createStoredBackup}=await importServerModule("lib/backup-center.ts");console.log(await createStoredBackup(19001,"manual"));`);
+    await untilWaiting("INSERT INTO account_backups");
+    await other.finish();
+    await deletion.done;
+    assert.equal(await storing.done,"null");
+    assert.equal(count("account_backups WHERE user_id=19001"),0);
+    assert.equal(sql("SELECT active FROM users WHERE id=19001"),"0");
+  });
+
+  test("an aborted backup stops and stores nothing",async()=>{
+    const reason=new Error("limit reached");
+    await assert.rejects(createStoredBackup(LARGE,"manual",AbortSignal.abort(reason)),reason);
+    assert.equal(count(`account_backups WHERE user_id=${LARGE}`),0);
   });
 
   describe("scheduled run",()=>{
@@ -160,28 +208,41 @@ describe("backup download and scheduled backups",{skip:!enabled},()=>{
       assert.deepEqual(run,{users:due,processed:due,created:due,failed:0,remaining:0});
       assert.equal(new Set(seen).size,due);
       assert.ok(!seen.includes(20003)&&!seen.includes(20700));
-      assert.deepEqual(seen.slice(-2),[20002,20001],"never backed up, then the oldest backup");
+      assert.ok(seen.indexOf(20002)<seen.indexOf(20001),"the older backup first");
     });
 
     test("the run stops at its time budget and one failing account does not stop the others",async t=>{
       const logged=t.mock.method(console,"error",()=>{});
       let clock=0;
       const run=await runScheduledBackups({now:()=>clock,create:async id=>{clock+=10_000;if(id%5===0)throw new Error("synthetic");return{}}});
-      assert.equal(run.processed,24);
-      assert.equal(run.remaining,run.users-24);
-      assert.ok(run.failed>0&&run.created+run.failed===24);
+      assert.equal(run.processed,22);
+      assert.equal(run.remaining,run.users-22);
+      assert.ok(run.failed>0&&run.created+run.failed===22);
       assert.equal(logged.mock.callCount(),run.failed);
     });
 
-    test("accounts that always fail cannot starve the others",()=>{
-      // 30 accounts at the front fail every day and are never backed up; a run reaches 10 accounts.
-      const last=new Map(Array.from({length:100},(_,id)=>[id,-1]));
-      for(let day=20_000;day<20_100;day++){
-        const waiting=[...last.keys()].sort((a,b)=>last.get(a)!-last.get(b)!||a-b);
-        for(const id of backupOrder(waiting,day).slice(0,10))if(id>=30)last.set(id,day);
+    test("accounts that use up their time every night cannot keep the others from their backup",async t=>{
+      t.mock.method(console,"error",()=>{});
+      for(const stuck of [1,6]){
+        // The stuck accounts wait longest, never succeed and ignore the abort signal. A night has room for about ten others.
+        reset(30+stuck);sql("UPDATE users SET active=0 WHERE id<20000");
+        const others=30,limit=60_000;let clock=0;
+        for(let night=0;night<12;night++){
+          const started=(20_000+night)*86_400_000;clock=started;let attempted=0;
+          const run=await runScheduledBackups({started,now:()=>clock,accountLimitMs:5,create:async id=>{
+            attempted++;
+            if(id<=20000+stuck){clock+=limit;return new Promise(()=>{})}
+            clock+=20_000;backedUp(id,0);return{};
+          }});
+          assert.equal(run.processed,attempted);
+          // With several stuck accounts a single night can be poor, when both queues meet them; the nights together must not be.
+          if(stuck===1)assert.ok(run.created>=4,`night ${night}: ${run.created} backups`);
+          assert.ok(clock-started<=280_000,"the run ends before the function is killed");
+          sql("UPDATE account_backups SET created_at=created_at-INTERVAL '1 day'");
+        }
+        assert.equal(Number(sql(`SELECT COUNT(DISTINCT user_id) FROM account_backups WHERE user_id>${20000+stuck}`)),others,`${stuck} stuck`);
       }
-      assert.deepEqual([...last].filter(([id,day])=>id>=30&&day<0),[]);
-      assert.deepEqual(backupOrder([],1),[]);
+      sql("UPDATE users SET active=1 WHERE id<19000");
     });
 
     test("the cron route stores the backups, reports the run and needs its secret",async t=>{

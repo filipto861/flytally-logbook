@@ -17,6 +17,8 @@ const PAGE_ROWS=500,PAGE_BYTES=2*1024*1024;
 const ROW_BYTES=4096,STORED_TO_TEXT=4;
 
 type Query=ReturnType<typeof sql>;
+/** Runs one query so that aborting the signal ends the wait for it. The tagged form takes no options, a transaction does. */
+const run=async(query:()=>Query,signal?:AbortSignal)=>signal?(await sql.transaction([query()],{fetchOptions:{signal}}))[0]:query();
 type IndexRow={row_id:string;row_version:string;stored_bytes?:number|string};
 /**
  * index: which rows belong to the backup, in backup order, with their version and the stored size of large columns.
@@ -25,7 +27,7 @@ type IndexRow={row_id:string;row_version:string;stored_bytes?:number|string};
  */
 type Section={name:string;mutable?:boolean;index:(u:number)=>Query;page:(u:number,ids:string)=>Query};
 
-const SECTIONS:ReadonlyArray<Section|{name:"settings"}>=[
+export const BACKUP_SECTIONS:ReadonlyArray<Section|{name:"settings"}>=[
   {name:"flights",
     index:u=>sql`SELECT id::text row_id,xmin::text row_version FROM flights WHERE user_id=${u} ORDER BY date,off_block,id`,
     page:(u,ids)=>sql`SELECT *,xmin::text backup_row_version FROM flights WHERE user_id=${u} AND id=ANY(${ids}::bigint[])`},
@@ -127,11 +129,11 @@ function pageSizes(rows:IndexRow[]):number[]{
   return sizes;
 }
 
-async function* readPages(userId:number,section:Section,rows:IndexRow[]):AsyncGenerator<BackupRow[]>{
+async function* readPages(userId:number,section:Section,rows:IndexRow[],signal?:AbortSignal):AsyncGenerator<BackupRow[]>{
   let start=0;
   for(const size of pageSizes(rows)){
     const wanted=rows.slice(start,start+=size);
-    const found=new Map((await section.page(userId,`{${wanted.map(row=>row.row_id).join(",")}}`) as BackupRow[]).map(row=>[String(row.id),row]));
+    const found=new Map((await run(()=>section.page(userId,`{${wanted.map(row=>row.row_id).join(",")}}`),signal) as BackupRow[]).map(row=>[String(row.id),row]));
     yield wanted.map(({row_id,row_version})=>{
       const row=found.get(row_id);
       if(!row)throw new BackupChangedError();
@@ -149,19 +151,19 @@ export type AccountBackup={version:number;exportedAt:string;counts:Record<string
  * then reads and yields them page by page, so memory does not grow with the size of the records. It throws
  * BackupChangedError if a row changed after the snapshot, and returns the payload digest at the end.
  */
-export async function openAccountBackup(userId:number):Promise<AccountBackup>{
+export async function openAccountBackup(userId:number,signal?:AbortSignal):Promise<AccountBackup>{
   await Promise.all([ensureDatabaseOptimizations(),ensureV162Schema(),ensureV163Schema(),ensureV164Schema(),ensureV165Schema(),ensureV166Schema()]);
   const seal=(digest:string)=>({algorithm:"SHA-256",payload_sha256:digest,signature_version:1,server_signature:signPortableBackup(BACKUP_VERSION,userId,digest)});
   seal("0".repeat(64)); // A missing signing key must fail here, not at the end of a download.
   const [user,settings,...indexes]=await sql.transaction([
     sql`SELECT id,email,display_name,slug,role,created_at,updated_at FROM users WHERE id=${userId}`,
     sql`SELECT * FROM user_settings WHERE user_id=${userId}`,
-    ...SECTIONS.flatMap(section=>"index" in section?[section.index(userId)]:[]),
-  ],{isolationLevel:"RepeatableRead",readOnly:true}) as Array<BackupRow[]>;
-  const sections=SECTIONS.map((section):BackupStreamSection=>{
+    ...BACKUP_SECTIONS.flatMap(section=>"index" in section?[section.index(userId)]:[]),
+  ],{isolationLevel:"RepeatableRead",readOnly:true,...(signal?{fetchOptions:{signal}}:{})}) as Array<BackupRow[]>;
+  const sections=BACKUP_SECTIONS.map((section):BackupStreamSection=>{
     if(!("index" in section))return{name:section.name,count:settings.length,pages:async function*(){yield settings}};
     const rows=indexes.shift() as IndexRow[];
-    return{name:section.name,count:rows.length,pages:()=>readPages(userId,section,rows)};
+    return{name:section.name,count:rows.length,pages:()=>readPages(userId,section,rows,signal)};
   });
   const counts=Object.fromEntries(sections.map(section=>[section.name,section.count])),exportedAt=new Date().toISOString();
   const head={format:"pilot-logbook-portable",version:BACKUP_VERSION,schema_version:DATABASE_SCHEMA_VERSION,exported_at:exportedAt,profile:user[0]??{},counts};

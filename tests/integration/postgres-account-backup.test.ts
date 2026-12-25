@@ -126,6 +126,21 @@ test("every backup section holds only the pilot's own rows or rows the pilot tak
   for(const secret of ["third-secret-hash","scrypt$","password_hash","OK-BBB","OK-CCC","OK-XBB","ZZZB","ZZZN","B-active","x-only"])assert.ok(!json.includes(secret),`backup contains ${secret}`);
 });
 
+test("the page query of every section refuses rows of other pilots, whatever ids it is given",{skip:!enabled},async()=>{
+  type Section={name:string;page?:(userId:number,ids:string)=>Promise<Array<Record<string,unknown>>>};
+  const {BACKUP_SECTIONS}=await importServerModule<{BACKUP_SECTIONS:Section[]}>("lib/account-backup.ts");
+  // Every seeded id of every pilot is below 10000.
+  const everyId=`{${Array.from({length:10_000},(_,id)=>id).join(",")}}`,ids=(rows:Array<Record<string,unknown>>)=>rows.map(row=>String(row.id));
+  assert.equal(BACKUP_SECTIONS.length,29);
+  for(const {name,page} of BACKUP_SECTIONS){
+    if(!page){assert.equal(name,"settings");continue}
+    const mine=new Set(ids(await page(A,everyId))),foreign=ids([...await page(B,everyId),...await page(C,everyId)]).filter(id=>!mine.has(id));
+    for(const id of ids(backup[name] as Array<Record<string,unknown>>))assert.ok(mine.has(id),`${name} misses ${id}`);
+    assert.ok(foreign.length>0,`${name} has rows of other pilots only`);
+    assert.deepEqual(await page(A,`{${foreign.join(",")}}`),[],name);
+  }
+});
+
 test("each section carries rows of its own table",{skip:!enabled},()=>{
   // A column only that table has, so a mislabelled section cannot pass the ownership check.
   const marker:Record<string,string>={

@@ -36,7 +36,7 @@ const MAX_COMPRESSED=50*1024*1024;
  * stored as one column value, which is why those (at most 50 MB) cannot be written in parts.
  */
 async function compressAccountBackup(userId:number,signal?:AbortSignal){
-  const backup=await openAccountBackup(userId),gzip=createGzip({level:9}),parts:Buffer[]=[];
+  const backup=await openAccountBackup(userId,signal),gzip=createGzip({level:9}),parts:Buffer[]=[];
   let rawBytes=0,compressedBytes=0,digest="";
   gzip.on("data",(part:Buffer)=>{parts.push(part);compressedBytes+=part.byteLength});
   try{
@@ -65,6 +65,7 @@ export async function createStoredBackup(userId:number,kind:BackupKind,signal?:A
     if(recent[0])return null;
   }
   const built=await compressUnchangedAccount(userId,signal);
+  signal?.throwIfAborted();
   // The row lock orders this against account deletion, so no copy can appear after the account is erased.
   const rows=await sql`WITH owner AS (SELECT id FROM users WHERE id=${userId} AND active=1 FOR SHARE)
     INSERT INTO account_backups(user_id,kind,version,exported_at,payload_base64,payload_sha256,raw_bytes,compressed_bytes,counts)
