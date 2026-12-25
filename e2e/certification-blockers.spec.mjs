@@ -11,6 +11,7 @@ test("a flight that could not be certified lists every blocker and leads to its 
     await loginBrowserPilot(page,"/flights/new");
     const form=page.locator("#new-flight-manual-form");
     await form.locator('select[name="registration"]').selectOption("OK-E2E");
+    await form.locator('input[name="landingsDay"]').fill("1");
     await answerPilotFlying(form,"yes");
     // Flight times are 24-hour UTC text whatever the device's locale is.
     const landing=form.getByRole("textbox",{name:"Landing",exact:true});
