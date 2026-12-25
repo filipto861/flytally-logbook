@@ -17,7 +17,7 @@ test("saveable calendar authority stays separate from resilient display timezone
 
 test("settings validates timezone before any account settings transaction",()=>{
   const actions=read("app/(protected)/profile/actions.ts"),page=read("app/(protected)/profile/page.tsx");
-  const account=actions.slice(actions.indexOf("export async function saveAccountSettings"),actions.indexOf("// Legacy licence actions"));
+  const account=actions.slice(actions.indexOf("export async function saveAccountSettings"),actions.indexOf("export async function toggleExpiry"));
   const validation=account.indexOf("normalizeSaveableTimeZone");
   const transaction=account.indexOf("sql.transaction");
   assert.ok(validation>=0&&transaction>validation,"timezone validation must happen before account settings writes");
@@ -53,7 +53,7 @@ test("P1.4 aircraft and rate defaults use strict server calendar authority",()=>
 test("P1.4 rejects a rate-bearing aircraft save before persistence when the effective date is invalid",()=>{
   const actions=read("app/(protected)/database/actions.ts");
   const start=actions.indexOf("async function persistAircraft");
-  const end=actions.indexOf("export async function saveAircraft",start);
+  const end=actions.indexOf("export async function saveAircraftWithResult",start);
   const persist=actions.slice(start,end);
   const validation=persist.indexOf("initialRateDateError");
   const transaction=persist.indexOf("await sql.transaction(queries)");

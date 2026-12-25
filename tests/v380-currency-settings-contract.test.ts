@@ -19,16 +19,16 @@ test("3.8 account currency selector offers all source-backed active ISO monetary
   assert.doesNotMatch(settingsPage,/<option>CZK<\/option><option>EUR<\/option>/);
 });
 
-test("both account settings mutations refuse unsupported or missing monetary ISO choice",()=>{
+test("the account settings mutation refuses unsupported or missing monetary ISO choice",()=>{
   const guards=[...settingsActions.matchAll(/const currency=supportedIsoCurrency\(pick\(f,"currency",row.currency\)\)\?\.code;if\(!currency\)redirect\("\/profile\?settingsError=currency"\)/g)];
-  assert.equal(guards.length,2);
+  assert.equal(guards.length,1);
   assert.match(settingsPage,/name="currency"[^>]*required/);
   assert.match(settingsPage,/Select a valid currency before saving/);
   assert.match(settingsPage,/Existing prices are never converted/);
 });
 
 test("account setting has no historical monetary rewrite or exchange conversion side effect",()=>{
-  const saves=settingsActions.slice(settingsActions.indexOf("export async function saveSettings"),settingsActions.indexOf("// Legacy licence actions"));
+  const saves=settingsActions.slice(settingsActions.indexOf("export async function saveAccountSettings"),settingsActions.indexOf("export async function toggleExpiry"));
   assert.doesNotMatch(saves,/\bUPDATE\s+(rates|flights|flight_expenses|aircraft)\b/i);
   assert.doesNotMatch(saves,/\bexchange[_-]?rate\b|\bforex\b/i);
 });
