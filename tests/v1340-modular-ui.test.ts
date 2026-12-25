@@ -42,7 +42,7 @@ test("appearance contract is System/Dark/Light and is wired through settings, pr
   assert.match(protectedLayout,/appearanceFromPreferences/);
   assert.match(shell,/ThemeManager/);
   assert.match(profile,/System|APPEARANCE_OPTIONS/);
-  assert.match(action,/preferences_json/);
+  assert.match(action,/updatePreferences\(userId,/);
   assert.match(theme,/data-theme="light"/);
   assert.match(uiSystem,/--bg:#f4f7fb/);
 });

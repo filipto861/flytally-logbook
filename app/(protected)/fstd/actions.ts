@@ -3,12 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth/require-user";
 import { sql } from "@/lib/db";
+import { formVersion,staleRecord,type FormResult } from "@/lib/form-result";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 import { parseDurationInput } from "@/lib/duration-input";
 import { blockingComplianceIssues,fstdCompliance } from "@/lib/fcl050-compliance";
 import { fstdCertificationHash } from "@/lib/certification-integrity";
 
-export type FstdActionState={error?:string;success?:string};
+export type FstdActionState=FormResult;
 
 const text=(form:FormData,key:string,max=500)=>String(form.get(key)??"").trim().slice(0,max);
 const validDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(`${value}T00:00:00Z`));
@@ -27,9 +28,9 @@ export async function createFstdSession(_:FstdActionState,form:FormData):Promise
 export async function updateFstdSession(_:FstdActionState,form:FormData):Promise<FstdActionState>{
   const {userId}=await requireUser();await ensureDatabaseOptimizations();const id=Number(form.get("id")),value=formRecord(form);if(!Number.isSafeInteger(id)||id<=0)return{error:"Invalid FSTD session."};
   const error=draftError(value);if(error)return{error};
-  const updated=await sql`UPDATE fstd_sessions SET session_date=${value.sessionDate},device_type=${value.deviceType},qualification_number=${value.qualificationNumber},instruction=${value.instruction},total_minutes=${value.totalMinutes},remarks=${value.remarks},updated_at=NOW() WHERE id=${id} AND user_id=${userId} AND certified_at IS NULL RETURNING id` as Array<{id:number|string}>;
-  if(!updated[0])return{error:"This FSTD session was not found or is already certified."};
-  revalidateFstd();return{success:"FSTD session saved."};
+  const updated=await sql`UPDATE fstd_sessions SET session_date=${value.sessionDate},device_type=${value.deviceType},qualification_number=${value.qualificationNumber},instruction=${value.instruction},total_minutes=${value.totalMinutes},remarks=${value.remarks},updated_at=NOW() WHERE id=${id} AND user_id=${userId} AND certified_at IS NULL AND xmin::text=${formVersion(form)} RETURNING xmin::text row_xmin` as Array<{row_xmin:string}>;
+  if(!updated[0])return staleRecord("FSTD session");
+  revalidateFstd();return{success:"FSTD session saved.",version:updated[0].row_xmin};
 }
 
 export async function deleteFstdSession(form:FormData){
@@ -47,15 +48,16 @@ export async function certifyFstdSession(form:FormData){
   revalidateFstd();
 }
 
-export async function startFstdCorrection(form:FormData){
-  const {userId}=await requireUser();await ensureDatabaseOptimizations();const id=Number(form.get("id")),reason=text(form,"reason",1000);if(!Number.isSafeInteger(id)||id<=0||reason.length<8)return;
-  const rows=await sql`SELECT certified_at,record_revision FROM fstd_sessions WHERE id=${id} AND user_id=${userId} LIMIT 1` as Array<Record<string,unknown>>;const current=rows[0];if(!current||!current.certified_at)return;
+export async function startFstdCorrection(form:FormData):Promise<FormResult>{
+  const {userId}=await requireUser();await ensureDatabaseOptimizations();const id=Number(form.get("id")),reason=text(form,"reason",1000);if(!Number.isSafeInteger(id)||id<=0)return{error:"Invalid FSTD session."};if(reason.length<8)return{error:"Enter a reason of at least 8 characters."};
+  const rows=await sql`SELECT certified_at,record_revision FROM fstd_sessions WHERE id=${id} AND user_id=${userId} LIMIT 1` as Array<Record<string,unknown>>;const current=rows[0];if(!current)return{error:"This FSTD session was not found."};
+  const revision=Number(current.record_revision)||1;if(!current.certified_at||formVersion(form,"recordRevision")!==String(revision))return staleRecord("FSTD session");
   await sql.transaction([
     sql`INSERT INTO fstd_certified_revisions(fstd_session_id,user_id,revision_number,snapshot_data,certification_hash,certification_version,certified_at,certified_by_user_id,superseded_at,superseded_by_user_id,correction_reason)
       SELECT s.id,s.user_id,COALESCE(s.record_revision,1),to_jsonb(s),COALESCE(s.certification_hash,''),COALESCE(s.certification_version,1),s.certified_at,s.certified_by_user_id,NOW(),${userId},${reason}
-      FROM fstd_sessions s WHERE s.id=${id} AND s.user_id=${userId} AND s.certified_at IS NOT NULL
+      FROM fstd_sessions s WHERE s.id=${id} AND s.user_id=${userId} AND s.certified_at IS NOT NULL AND COALESCE(s.record_revision,1)=${revision}
       ON CONFLICT(user_id,fstd_session_id,revision_number) DO NOTHING`,
-    sql`UPDATE fstd_sessions SET record_revision=COALESCE(record_revision,1)+1,correction_reason=${reason},correction_opened_at=NOW(),correction_opened_by_user_id=${userId},certified_at=NULL,certified_by_user_id=NULL,certification_hash='' WHERE id=${id} AND user_id=${userId} AND certified_at IS NOT NULL`,
+    sql`UPDATE fstd_sessions SET record_revision=COALESCE(record_revision,1)+1,correction_reason=${reason},correction_opened_at=NOW(),correction_opened_by_user_id=${userId},certified_at=NULL,certified_by_user_id=NULL,certification_hash='' WHERE id=${id} AND user_id=${userId} AND certified_at IS NOT NULL AND COALESCE(record_revision,1)=${revision}`,
   ]);
-  revalidateFstd();
+  revalidateFstd();return{success:`Correction R${revision+1} is open.`};
 }

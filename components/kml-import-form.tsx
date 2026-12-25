@@ -13,6 +13,9 @@ import { BLOCK_ESTIMATE_TAXI_MINUTES,flightEnvelope,inspectTrackFile,overview,sp
 import { trackTimeBasis,utcParts,type TrackTimeBasis } from "@/lib/track-time";
 import { BILLING_SHARES,parseOptionalBilling } from "@/lib/billing";
 import { useUnsavedFormGuard } from "@/components/use-unsaved-form-guard";
+import { useFormDraft } from "@/components/form-draft";
+import type { FormDraft } from "@/lib/form-draft";
+import { describeFlight } from "@/lib/flight-draft-summary";
 import { PendingActionButton } from "@/components/pending-action-button";
 import { GPS_IMPORT_ROLES,gpsImportRequiresOperationEngine,gpsImportSourceRequirements,resolveGpsImportAircraftContext } from "@/lib/gps-import-integrity";
 import { FLIGHT_NOTE_MAX,LAUNCH_METHODS } from "@/lib/flight-input";
@@ -30,6 +33,8 @@ import { type CivilTwilightNightTimeSuggestion } from "@/lib/civil-twilight";
 
 const GpsImportReviewPlayer=dynamic(()=>import("@/components/gps-import-review-player").then(module=>module.GpsImportReviewPlayer),{ssr:false,loading:()=> <div className="track-map-loading">Loading visual GPS review…</div>});
 
+/** What a kept review needs besides its fields: its file, the splits and the crew overrides. */
+type KeptReview={file:string;points:number;cuts:number[];overrides:PartRoleCrewOverride[]};
 type Action=(state:FlightActionState,data:FormData)=>Promise<FlightActionState>;
 type AirportAction=(requests:AirportDetectionRequest[])=>Promise<AirportDetectionResult>;
 type Analysis={name:string;/** Why no flight can be made from this file; "" when it can. */problem:string;points:KmlPoint[];suggested:number[];details:SplitSuggestion[];registration:string;timeBasis:TrackTimeBasis;format:TrackFileFormat;source:TrackSource;quality:TrackQuality};
@@ -145,9 +150,14 @@ function SafetyPilotFields({namePrefix="",mode,commander,connectedPicUserId,picC
 }
 
 export function KmlImportForm({action,airportAction,aircraft,picConnections}:{action:Action;airportAction:AirportAction;aircraft:AircraftOption[];picConnections:ConnectedPicOption[]}){
-  const [state,formAction]=useActionState(action,{}),[analysis,setAnalysis]=useState<Analysis|null>(null),[sourceError,setSourceError]=useState(""),[readingSource,setReadingSource]=useState(false),[cuts,setCuts]=useState<number[]>([]),[reviews,setReviews]=useState<Review[]>([]),[roleCrewOverrides,setRoleCrewOverrides]=useState<PartRoleCrewOverride[]>([]),[overrideResetNotice,setOverrideResetNotice]=useState(""),[registration,setRegistration]=useState(""),[regulatoryCategory,setRegulatoryCategory]=useState(""),[role,setRole]=useState<(typeof GPS_IMPORT_ROLES)[number]>("PIC"),[commonInstructor,setCommonInstructor]=useState(""),[commonCommander,setCommonCommander]=useState(""),[commonActualPicMode,setCommonActualPicMode]=useState<SafetyPilotMode>("manual"),[commonConnectedPicUserId,setCommonConnectedPicUserId]=useState(""),[billing,setBilling]=useState<ImportBillingChoice>(""),[billingShare,setBillingShare]=useState(1),[balloonOperation,setBalloonOperation]=useState(""),[operationType,setOperationType]=useState(""),[engineType,setEngineType]=useState(""),[airportCount,setAirportCount]=useState<number|null>(null),[airportOptions,setAirportOptions]=useState<AirportOptions[]>([]),[detecting,setDetecting]=useState(false),[gpsWarningAcknowledged,setGpsWarningAcknowledged]=useState(false);
+  // The track file itself is never kept. The review fits only the same file, so that has to be chosen again first.
+  const keptReview=useRef<KeptReview|null>(null),restoreReview=useRef<(kept:KeptReview)=>void>(()=>{});
+  const missingTrack=(draft:FormDraft)=>{const kept=draft.extra as KeptReview|undefined,open=keptReview.current;return !kept||kept.file!==open?.file||kept.points!==open.points?`Choose the track file ${kept?.file??""} again first. FlyTally does not keep GPS files on this device. Then restore your review.`:""};
+  const{formRef,notice,send}=useFormDraft({form:"gps-import",describe:describeFlight,extra:()=>keptReview.current,restoreExtra:extra=>restoreReview.current(extra as KeptReview),blocked:missingTrack});
+  const [state,formAction]=useActionState((previous:FlightActionState,data:FormData)=>send(()=>action(previous,data)) as Promise<FlightActionState>,{}),[analysis,setAnalysis]=useState<Analysis|null>(null),[sourceError,setSourceError]=useState(""),[readingSource,setReadingSource]=useState(false),[cuts,setCuts]=useState<number[]>([]),[reviews,setReviews]=useState<Review[]>([]),[roleCrewOverrides,setRoleCrewOverrides]=useState<PartRoleCrewOverride[]>([]),[overrideResetNotice,setOverrideResetNotice]=useState(""),[registration,setRegistration]=useState(""),[regulatoryCategory,setRegulatoryCategory]=useState(""),[role,setRole]=useState<(typeof GPS_IMPORT_ROLES)[number]>("PIC"),[commonInstructor,setCommonInstructor]=useState(""),[commonCommander,setCommonCommander]=useState(""),[commonActualPicMode,setCommonActualPicMode]=useState<SafetyPilotMode>("manual"),[commonConnectedPicUserId,setCommonConnectedPicUserId]=useState(""),[billing,setBilling]=useState<ImportBillingChoice>(""),[billingShare,setBillingShare]=useState(1),[balloonOperation,setBalloonOperation]=useState(""),[operationType,setOperationType]=useState(""),[engineType,setEngineType]=useState(""),[airportCount,setAirportCount]=useState<number|null>(null),[airportOptions,setAirportOptions]=useState<AirportOptions[]>([]),[detecting,setDetecting]=useState(false),[gpsWarningAcknowledged,setGpsWarningAcknowledged]=useState(false);
   const{dirty,markDirty,beginSubmit}=useUnsavedFormGuard(),errorRef=useRef<HTMLParagraphElement>(null),fileEpoch=useRef(0),acceptedFile=useRef<File|null>(null),sourceInputRef=useRef<HTMLInputElement>(null);
   const parts=useMemo(()=>analysis&&!analysis.problem?splitPoints(analysis.points,cuts):[],[analysis,cuts]),facts=useMemo(()=>parts.map(partFacts),[parts]);
+  keptReview.current=analysis&&!analysis.problem?{file:analysis.name,points:analysis.points.length,cuts,overrides:roleCrewOverrides}:null;
   const visualTrack=useMemo(()=>analysis?mapTrack(analysis.points,-1,registration,undefined,1800):null,[analysis,registration]);
   const visualEvents=useMemo(()=>analysis?importReviewEvents(analysis,cuts):[],[analysis,cuts]);
 
@@ -232,7 +242,7 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
   const singleLandingSummary=singleReview?(sourceRequirements?.landingMode==="DAY_NIGHT"?`${singleReview.landingsDay||"—"} day · ${singleReview.landingsNight||"—"} night`:singleReview.landingsDay||singleReview.starts||"—"):"—";
   const addCut=()=>{if(!analysis||parts.length>=20)return;const boundaries=[0,...cuts.map(value=>value+1),analysis.points.length],segments=boundaries.slice(0,-1).map((start,index)=>({start,end:boundaries[index+1]-1})),largest=segments.sort((a,b)=>(b.end-b.start)-(a.end-a.start))[0];if(largest.end-largest.start<6)return;resetParts([...cuts,Math.floor((largest.start+largest.end)/2)])};
 
-  useEffect(()=>{if(state.error){markDirty();errorRef.current?.focus()}},[state.error,markDirty]);
+  useEffect(()=>{if(state.error){markDirty();errorRef.current?.focus()}},[state,markDirty]);
   const focusEntryIssue=(selector:string,detailsSelector?:string,partIndex?:number)=>{
     if(detailsSelector){
       const details=document.querySelector<HTMLDetailsElement>(detailsSelector);
@@ -306,7 +316,9 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
     target?.scrollIntoView({behavior:"smooth",block:"start"});
     target?.focus({preventScroll:true});
   };
-  return <form action={formAction} className="flight-form kml-wizard" onChangeCapture={markDirty} onReset={event=>event.preventDefault()} onSubmitCapture={()=>{setSourceError("");beginSubmit()}}>
+  restoreReview.current=kept=>{resetParts(kept.cuts);setRoleCrewOverrides(kept.overrides);setOverrideResetNotice("")};
+  return <form ref={formRef} action={formAction} className="flight-form kml-wizard" onChangeCapture={markDirty} onReset={event=>event.preventDefault()} onSubmitCapture={()=>{setSourceError("");beginSubmit()}}>
+    {notice}
     <EntryReviewSummary
       mode="gps"
       title={readingSource?"Reading GPS track…":!analysis?"Upload a GPS track":parts.length===0?"Choose a GPS source with usable flight data":gpsReviewItems.length?`${gpsReviewItems.length} ${gpsReviewItems.length===1?"item needs":"items need"} review`:"No outstanding form checks"}
@@ -316,7 +328,7 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
     />
     <input ref={sourceInputRef} className="gps-track-file-native" name="kml" type="file" aria-label="GPS track file" tabIndex={-1} accept=".kml,.gpx,.csv,application/vnd.google-earth.kml+xml,application/xml,text/xml,text/csv" required onChange={event=>{void chooseTrack(event.target)}}/>
     {readingSource?<p className="gps-track-source-status" role="status">Reading GPS track… You can choose another file.</p>:null}
-    {sourceError||analysis?.problem||state.error?<p ref={errorRef} className="form-error" role="alert" tabIndex={-1}>{sourceError||analysis?.problem||state.error}</p>:null}
+    {sourceError||analysis?.problem||state.error?<p ref={errorRef} className="form-error" role="alert" tabIndex={-1}>{sourceError||analysis?.problem||state.error}{!sourceError&&!analysis?.problem&&state.existingFlightId?<> <Link href={`/flights/${state.existingFlightId}`}>Open the saved flight</Link></>:null}</p>:null}
     {analysis?<p className="gps-track-source-status" role="status">{analysis.problem?"⚠":"✓"} {analysis.name} · {analysis.points.length} GPS points · {analysis.format.toUpperCase()} · {sourceLabel(analysis.source)}{analysis.problem?null:` · ${analysis.suggested.length+1} suggested ${analysis.suggested.length?"flights":"flight"}`} · {analysis.timeBasis==="none"?"no times":analysis.timeBasis==="utc"?"UTC timestamps":analysis.timeBasis==="offset"?"offset timestamps → UTC":"timezone not explicit"}</p>:null}
     {analysis&&!analysis.problem&&analysis.quality.status!=="good"?<p className="track-time-warning"><b>GPS track needs review.</b> {analysis.quality.warnings.join(" ")}</p>:null}
     {analysis&&!analysis.problem&&analysis.timeBasis==="ambiguous"?<p className="track-time-warning"><b>Time zone is missing in this track.</b> FlyTally will not guess from the iPad or computer clock. Review and enter UTC times manually before saving.</p>:null}

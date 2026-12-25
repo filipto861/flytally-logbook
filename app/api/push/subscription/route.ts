@@ -3,17 +3,14 @@ import { requireUser } from "@/lib/auth/require-user";
 import { removePushSubscription,savePushSubscription } from "@/lib/push-notifications";
 import { ensurePushSchema } from "@/lib/push-schema";
 import { sql } from "@/lib/db";
-import { parsePilotPreferences } from "@/lib/logbook-print";
+import { updatePreferences } from "@/lib/data/user-preferences";
 import { parseRecencyNotificationDays } from "@/lib/recency-service";
 
 type SubscriptionBody={endpoint?:unknown;keys?:{p256dh?:unknown;auth?:unknown}};
 const text=(value:unknown)=>String(value??"").trim();
 
 async function ensureDefaultComplianceWindow(userId:number){
-  const rows=await sql`SELECT preferences_json FROM user_settings WHERE user_id=${userId} LIMIT 1` as Array<Record<string,unknown>>;
-  const preferences=parsePilotPreferences(rows[0]?.preferences_json);
-  if(parseRecencyNotificationDays(preferences.recency_notification_days)>0)return;
-  await sql`UPDATE user_settings SET preferences_json=${JSON.stringify({...preferences,recency_notification_days:30})},updated_at=NOW() WHERE user_id=${userId}`;
+  await updatePreferences(userId,preferences=>parseRecencyNotificationDays(preferences.recency_notification_days)>0?null:{...preferences,recency_notification_days:30});
 }
 
 export async function POST(request:NextRequest){

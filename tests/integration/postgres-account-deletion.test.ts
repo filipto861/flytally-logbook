@@ -62,7 +62,7 @@ describe("account deletion",{skip:!enabled},()=>{
   test("a pilot without Training is deleted without calling it",async()=>{
     assert.equal(await deleteAccount("delete"),undefined);
     assert.ok(active(),"the confirmation text is required");
-    assert.equal(await deleteAccount(),"/login");
+    assert.equal(await deleteAccount(),"/login?signedOut=1");
     assert.deepEqual(calls,[]);
     assert.ok(!active());
   });
@@ -75,7 +75,7 @@ describe("account deletion",{skip:!enabled},()=>{
       assert.ok(active());assert.equal(count(`user_credentials WHERE user_id=${PILOT}`),1);
     }
     training(()=>new Response("{}"));
-    assert.equal(await deleteAccount(),"/login");
+    assert.equal(await deleteAccount(),"/login?signedOut=1");
     assert.deepEqual(calls,["https://training.example/api/internal/privacy/erase"]);
     assert.ok(!active());
   });
@@ -116,7 +116,7 @@ describe("account deletion",{skip:!enabled},()=>{
     const evidence=()=>sql(`SELECT to_jsonb(f)::text FROM flights f WHERE id=9901;SELECT to_jsonb(v)::text FROM flight_verifications v;SELECT to_jsonb(q)::text FROM pilot_qualifications q WHERE id=9921;SELECT to_jsonb(a)::text FROM instructor_flight_approvals a`),before=evidence();
     assert.ok(tablesMentioning(EMAIL).includes("auth_invites"));
 
-    assert.equal(await deleteAccount(),"/login");
+    assert.equal(await deleteAccount(),"/login?signedOut=1");
     assert.deepEqual(tablesMentioning(EMAIL),[]);
     assert.deepEqual(tablesMentioning("LICENCE-1"),[]);
     // The pilot's signature and name on another pilot's records, and in the history of those records, stay as they were.
@@ -162,7 +162,7 @@ describe("account deletion",{skip:!enabled},()=>{
     const evidence=()=>sql("SELECT to_jsonb(v)::text FROM flight_verifications v ORDER BY id;SELECT to_jsonb(f)::text FROM flights f WHERE id IN (9931,9932) ORDER BY id;SELECT to_jsonb(q)::text FROM pilot_qualifications q ORDER BY id"),before=evidence();
     assert.equal(count("flight_verifications WHERE status='signed' AND flight_id IN (9931,9932)"),2);
 
-    assert.equal(await deleteAccount(),"/login");
+    assert.equal(await deleteAccount(),"/login?signedOut=1");
     assert.deepEqual(named(),[]);
     assert.deepEqual(sql(`SELECT body FROM user_notifications WHERE user_id=${OTHER} AND body LIKE 'Deleted pilot%' ORDER BY body`).split("\n"),[
       "Deleted pilot shared an aircraft profile with you. Review what you want to add to your logbook.",

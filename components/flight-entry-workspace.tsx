@@ -3,6 +3,8 @@
 import { useEffect,useMemo,useRef,useState,type ReactNode } from "react";
 import { QuickAircraftForm } from "@/components/quick-aircraft-form";
 import { addedAircraftNotice,AddedAircraftContext,type AddedAircraft } from "@/components/added-aircraft";
+import { keptDrafts,useDraftUser } from "@/components/form-draft";
+import { draftForm } from "@/lib/form-draft";
 import { NavIcon } from "@/components/nav-icon";
 import type { SaveableCalendarDefault } from "@/lib/data/user-calendar";
 
@@ -13,6 +15,9 @@ type AircraftAction=(form:FormData)=>Promise<AircraftSaveResult>;
 export function FlightEntryWorkspace({gps,manual,aircraftAction,aircraftCount,calendarDefault,initialMode="manual"}:{gps:ReactNode;manual:ReactNode;aircraftAction:AircraftAction;aircraftCount:number;calendarDefault:SaveableCalendarDefault;initialMode?:Mode}){
   const[mode,setMode]=useState<Mode>(initialMode),[aircraftOpen,setAircraftOpen]=useState(false),[gpsTrackLoaded,setGpsTrackLoaded]=useState(false),[added,setAdded]=useState<AddedAircraft>(null);
   const aircraftNotice=addedAircraftNotice(added,gpsTrackLoaded),addedAircraft=useMemo(()=>({added,setGpsTrackLoaded}),[added]);
+  // Show the way of adding a flight that has an entry which was not saved.
+  const userId=useDraftUser();
+  useEffect(()=>{const newest=keptDrafts(userId).map(draftForm).find(form=>form==="flight-new"||form==="gps-import");if(newest)setMode(newest==="gps-import"?"gps":"manual")},[userId]);
   const closeButton=useRef<HTMLButtonElement>(null),dialog=useRef<HTMLElement>(null),opener=useRef<HTMLButtonElement|null>(null);
   const openAircraft=(button:HTMLButtonElement)=>{opener.current=button;setAircraftOpen(true)};
   const closeAircraft=()=>{setAircraftOpen(false);requestAnimationFrame(()=>opener.current?.focus())};

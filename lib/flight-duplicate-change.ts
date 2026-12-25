@@ -1,7 +1,12 @@
 import "server-only";
 import { sql } from "@/lib/db";
+import { canonicalAirportIdent } from "@/lib/airport-catalog";
+import type { FlightIdentity } from "@/lib/flight-dedup";
 
 export const DUPLICATE_FLIGHT="This flight already exists. The change was not saved.";
+/** Also the answer to a save that is sent again after its first answer was lost, so it says what to check. */
+export const ALREADY_SAVED_FLIGHT="This flight is already in your logbook, so it was not added again. If you were not sure whether an earlier save worked, it did. Open the saved flight to check it.";
+export const ALREADY_SAVED_IMPORT="A flight from this import is already in your logbook, so nothing was added again. If you were not sure whether an earlier save worked, it did. Open the saved flight to check it.";
 type IdentityChange={date?:string;registration?:string;offBlock?:string;takeoff?:string;departure?:string;arrival?:string};
 
 /**
@@ -22,4 +27,11 @@ export async function becomesDuplicateFlight(userId:number,flightId:number,chang
     WHERE (own.date,own.registration,own.off_block,CASE WHEN own.off_block='' THEN own.takeoff ELSE '' END,own.departure,own.arrival)
       IS DISTINCT FROM (next.date,next.registration,next.off_block,CASE WHEN next.off_block='' THEN next.takeoff ELSE '' END,next.departure,next.arrival) LIMIT 1` as Array<unknown>;
   return Boolean(rows[0]);
+}
+
+/** The flight that already has this identity (lib/flight-dedup.ts), if there is one. */
+export async function existingFlightId(userId:number,flight:FlightIdentity):Promise<number|undefined>{
+  const rows=await sql`SELECT id FROM flights WHERE user_id=${userId} AND date::text=${String(flight.date)} AND UPPER(TRIM(registration))=${String(flight.registration)} AND COALESCE(off_block,'')=${String(flight.offBlock)} AND (COALESCE(off_block,'')<>'' OR COALESCE(takeoff,'')=${String(flight.takeoff)})
+    AND UPPER(TRIM(COALESCE(departure,'')))=${canonicalAirportIdent(String(flight.departure))} AND UPPER(TRIM(COALESCE(arrival,'')))=${canonicalAirportIdent(String(flight.arrival))} ORDER BY id LIMIT 1` as Array<{id:number|string}>;
+  return rows[0]?Number(rows[0].id):undefined;
 }

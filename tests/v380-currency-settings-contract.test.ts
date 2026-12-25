@@ -20,8 +20,7 @@ test("3.8 account currency selector offers all source-backed active ISO monetary
 });
 
 test("the account settings mutation refuses unsupported or missing monetary ISO choice",()=>{
-  const guards=[...settingsActions.matchAll(/const currency=supportedIsoCurrency\(pick\(f,"currency",row.currency\)\)\?\.code;if\(!currency\)redirect\("\/profile\?settingsError=currency"\)/g)];
-  assert.equal(guards.length,1);
+  assert.match(settingsActions,/const currency=supportedIsoCurrency\(s\(f,"currency"\)\)\?\.code;if\(!currency\)return\{error:"Select a valid currency before saving\. Existing prices are not converted\."\}/);
   assert.match(settingsPage,/name="currency"[^>]*required/);
   assert.match(settingsPage,/Select a valid currency before saving/);
   assert.match(settingsPage,/Existing prices are never converted/);

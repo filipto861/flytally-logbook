@@ -2,7 +2,7 @@
 import { EntryReviewSummary } from "@/components/entry-review-summary";
 import { UtcTimeInput } from "@/components/utc-time-input";
 
-import { useActionState,useEffect,useMemo,useRef,useState,type SyntheticEvent } from "react";
+import { useActionState,useCallback,useEffect,useMemo,useRef,useState,type SyntheticEvent } from "react";
 import Link from "next/link";
 import type { AircraftOption } from "@/lib/data/aircraft";
 import type { FlightRow } from "@/lib/data/flights";
@@ -25,6 +25,8 @@ import { FlightPurposePicker } from "@/components/flight-purpose-picker";
 import { PendingActionButton } from "@/components/pending-action-button";
 import { useUnsavedFormGuard } from "@/components/use-unsaved-form-guard";
 import { useFlightEditState } from "@/components/flight-detail-workspace";
+import { StaleReload,useFormDraft } from "@/components/form-draft";
+import { describeFlight } from "@/lib/flight-draft-summary";
 import { FlightExpensesEditor } from "@/components/flight-expenses-editor";
 import { ProfessionalContextFields } from "@/components/professional-context-fields";
 import type { FlightExpenseRecord } from "@/lib/flight-expenses";
@@ -55,10 +57,25 @@ function Submit({editing=false,certifyDisabled=false,onAttempt}:{editing?:boolea
   </>;
 }
 
-export function FlightForm({defaultCurrency="",action,aircraft,initial={},calendarDefault,instructors=[],picConnections=[],connectedPic=null,expenses=[],formId,pilotName=""}:{defaultCurrency?:string;action:Action;aircraft:AircraftOption[];initial?:Initial;calendarDefault?:SaveableCalendarDefault;instructors?:Array<{name:string}>;picConnections?:PicConnection[];connectedPic?:ConnectedPicInitial;expenses?:FlightExpenseRecord[];formId?:string;pilotName?:string}){
-  const[state,formAction]=useActionState(action,{}),field=(name:string,fallback="")=>String(initial[name]??fallback),editing=Boolean(initial.id);
+type FlightFormProps={defaultCurrency?:string;action:Action;aircraft:AircraftOption[];initial?:Initial;calendarDefault?:SaveableCalendarDefault;instructors?:Array<{name:string}>;picConnections?:PicConnection[];connectedPic?:ConnectedPicInitial;expenses?:FlightExpenseRecord[];formId?:string;pilotName?:string};
+/** An open form that has no changes of its own starts again from the record when that changes. */
+export function FlightForm(props:FlightFormProps){
+  const[copy,setCopy]=useState(0),startAgain=useCallback(()=>setCopy(value=>value+1),[]);
+  return <OpenFlightForm key={copy} {...props} onRecordChanged={startAgain}/>;
+}
+function OpenFlightForm({defaultCurrency="",action,aircraft,initial={},calendarDefault,instructors=[],picConnections=[],connectedPic=null,expenses=[],formId,pilotName="",onRecordChanged}:FlightFormProps&{onRecordChanged:()=>void}){
+  const field=(name:string,fallback="")=>String(initial[name]??fallback),editing=Boolean(initial.id);
+  // The copy this form was opened with. A refresh of the page around it must not make an older entry look current.
+  const stored={row:field("row_xmin"),expenses:expenses.map(item=>Number(item.id)).sort((a,b)=>a-b).join(",")},held=useRef(stored),version=held.current;
+  const{formRef,notice,send,changed,reload}=useFormDraft({form:editing?`flight:${initial.id}`:"flight-new",version:editing?`${version.row}/${version.expenses}`:"",describe:describeFlight});
+  const[state,formAction]=useActionState(async(previous:FlightActionState,data:FormData)=>{
+    const answer=await send(()=>action(previous,data)) as FlightActionState;
+    if(answer?.rowVersion!==undefined&&answer.expensesVersion!==undefined)held.current={row:answer.rowVersion,expenses:answer.expensesVersion};
+    return answer;
+  },{});
+  useEffect(()=>{if(editing&&(stored.row!==held.current.row||stored.expenses!==held.current.expenses)&&!changed())onRecordChanged()},[editing,stored.row,stored.expenses,changed,onRecordChanged]);
   const flightEdit=useFlightEditState();
-  const{dirty,markDirty,beginSubmit}=useUnsavedFormGuard(),errorRef=useRef<HTMLParagraphElement>(null),formRef=useRef<HTMLFormElement>(null),[submitAttempted,setSubmitAttempted]=useState(false);
+  const{dirty,markDirty,beginSubmit}=useUnsavedFormGuard(),errorRef=useRef<HTMLParagraphElement>(null),[submitAttempted,setSubmitAttempted]=useState(false);
   const normalizedAircraft=useMemo(()=>aircraft.map(item=>({...item,registration:normalizeRegistration(item.registration)})),[aircraft]);
   const initialRegistration=normalizeRegistration(field("registration"));
   const resolvedCalendarDate=!editing&&calendarDefault?.status==="resolved"?calendarDefault.date:"";
@@ -137,6 +154,8 @@ export function FlightForm({defaultCurrency="",action,aircraft,initial={},calend
   const revealInvalid=(event:SyntheticEvent)=>{for(let section=(event.target as HTMLElement).closest("details");section;section=section.parentElement?.closest("details")??null)section.open=true};
   const beginFormSubmit=()=>{beginSubmit();flightEdit?.setUnsaved(false);flightEdit?.setSubmitting(true)};
   return <form ref={formRef} id={formId} action={formAction} className="flight-form" data-entry-flow={editing?"edit":"new"} data-aircraft-category={entryProfile.selected?entryProfile.category:"unselected"} onChangeCapture={markFormDirty} onInvalidCapture={revealInvalid} onReset={event=>event.preventDefault()} onSubmitCapture={beginFormSubmit}>
+    {notice}
+    {editing?<><input type="hidden" name="rowVersion" value={version.row}/><input type="hidden" name="expensesVersion" value={version.expenses}/></>:null}
     {!editing?<EntryReviewSummary
       mode="manual"
       title={missing.length?`${missing.length} ${missing.length===1?"detail needs":"details need"} review`:"No items flagged in quick review"}
@@ -213,7 +232,7 @@ export function FlightForm({defaultCurrency="",action,aircraft,initial={},calend
   <section className="optional-detail-group optional-costs"><div className="optional-detail-heading"><strong>Costs</strong><small className={billing==="INVALID"?"field-message-error":undefined}>{billing==="INVALID"?"Needs configuration":billingTracked?`${billing} · 1/${billingShare}`:expenses.length?`${expenses.length} expense${expenses.length===1?"":"s"}`:"Not tracked"}</small></div><div className="form-grid secondary-entry-grid"><label>Billing time<select name="billingBasis" value={billing} onChange={e=>setBilling(e.target.value as FlightBillingChoice)}>{billing==="INVALID"?<option value="INVALID" disabled>Needs configuration</option>:null}<option value="">Not tracked</option>{BILLING.map(x=><option key={x}>{x}</option>)}</select>{billing==="INVALID"?<small className="field-message-error">Stored billing is invalid. Choose Not tracked, BLOCK or AIR before saving.</small>:null}</label><label>My share<select name="billingShare" value={billingShare} onChange={e=>setBillingShare(Number(e.target.value))} disabled={!billingTracked}>{BILLING_SHARES.map(value=><option key={value} value={value}>{value===1?"1/1 · full price":`1/${value}`}</option>)}</select></label></div><section className="price-preview compact-price" aria-live="polite"><div><span>Aircraft cost</span><strong>{hourlyRate>0&&billableMinutes>0&&billingTracked?`${Math.round(flightPrice).toLocaleString("en-GB")} · currency unverified`:"—"}</strong></div><small>{billing==="INVALID"?"Resolve the stored billing setting.":hourlyRate>0&&billingTracked?`${hourlyRate.toLocaleString("en-GB")} (currency unverified)/h · ${billing} ${billing==="AIR"?`${Math.floor(airMinutes/60)}:${String(airMinutes%60).padStart(2,"0")}`:`${Math.floor(blockMinutes/60)}:${String(blockMinutes%60).padStart(2,"0")}`} · 1/${billingShare}`:billingTracked?"Hourly rate missing":"Aircraft cost not tracked"}</small></section><FlightExpensesEditor initial={expenses} aircraftCost={billingTracked?flightPrice:0} defaultCurrency={defaultCurrency}/></section>
   <section className="optional-detail-group optional-notes"><div className="optional-detail-heading"><strong>Notes</strong><small>{storedNote?"Added":"Not added"}</small></div><label className="notes-field">Notes<textarea name="note" rows={3} maxLength={FLIGHT_NOTE_MAX} defaultValue={field("note")}/></label></section>
 </div></details>
-    {state.error?<p ref={errorRef} className="form-error" role="alert" tabIndex={-1}>{state.error}</p>:null}{state.success?<p className="form-success" role="status">{state.success}</p>:null}
+    {state.error?<p ref={errorRef} className="form-error" role="alert" tabIndex={-1}>{state.error}{state.existingFlightId?<> <Link href={`/flights/${state.existingFlightId}`}>Open the saved flight</Link></>:null}</p>:null}<StaleReload stale={state.stale} reload={reload}/>{state.success?<p className="form-success" role="status">{state.success}</p>:null}
     {!editing?<section className="entry-certification-summary" aria-label="Certification summary"><div className="section-heading"><div><p className="eyebrow">COMPLETION</p><h2>Review &amp; finish</h2></div></div><div className="entry-certification-grid">
       <div><span>Flight</span><strong>{date||"—"} · {certificationRouteSummary}</strong></div>
       <div><span>Aircraft / role</span><strong>{certificationContextSummary} · {certificationCrewSummary}</strong><small>{certificationOperationSummary}</small></div>

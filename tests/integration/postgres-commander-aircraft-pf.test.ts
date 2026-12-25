@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { before,beforeEach,test } from "node:test";
 import { flightCertificationHash } from "../../lib/certification-integrity.ts";
 import { actAs,actionResult,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
+import { correctOpenedNow,editOpenedNow } from "./opened-record.ts";
 
 // The real server actions on the production-like schema: who is named as PIC, whether the pilot
 // answered "were you the pilot flying?", aircraft of class OTHER, and adding an aircraft.
@@ -13,6 +14,7 @@ const PILOT=9001,OTHER=9002,OWN="Browser Smoke Pilot";
 type State={error?:string;success?:string;saved?:boolean;redirectTo?:string};
 type Saved={ok:boolean;message:string;registration?:string};
 let flights:{createFlight:(state:State,form:FormData)=>Promise<State>;updateFlight:(id:number,state:State,form:FormData)=>Promise<State>;importKmlFlight:(state:State,form:FormData)=>Promise<State>};
+let aircraftVersion:(id:string)=>Promise<string>;
 let certification:{certifyFlight:(id:number,form:FormData)=>Promise<void>;startCertifiedCorrection:(id:number,form:FormData)=>Promise<void>};
 let addAircraft:(form:FormData)=>Promise<Saved>;
 let sharing:{inviteCrewMember:(id:number,form:FormData)=>Promise<void>;inviteConnectedPic:(id:number)=>Promise<void>;acceptSharedFlight:(id:number)=>Promise<void>};
@@ -51,7 +53,9 @@ before(async()=>{
   // The stored type of the fixture aircraft is what a flight form submits.
   psql("UPDATE aircraft SET aircraft_type='Bristell B23' WHERE registration='OK-E2E'");
   flights=await importServerModule<typeof flights>("app/(protected)/flights/actions.ts");
+  flights={...flights,updateFlight:editOpenedNow(flights.updateFlight)};
   certification=await importServerModule<typeof certification>("app/(protected)/flights/certification-actions.ts");
+  certification={...certification,startCertifiedCorrection:correctOpenedNow(certification.startCertifiedCorrection)};
   sharing=await importServerModule<typeof sharing>("app/(protected)/flights/shared-actions.ts");
   // The two fixture pilots are connected, so flights can be shared between them.
   psql("UPDATE pilot_connections SET status='accepted' WHERE id=7001");
@@ -59,6 +63,8 @@ before(async()=>{
   psql(`INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,evidence,default_role,billing_basis,default_price_per_hour,active) VALUES
     (${OTHER},'OK-E2E','Bristell B23','BRM Aero','Bristell B23','SEP','AEROPLANE','EASA','PIC','',0,1),(${OTHER},'OK-1234','L-13','LET','L-13','GLIDER','SAILPLANE','EASA','PIC','',0,1)`);
   ({saveAircraftWithResult:addAircraft}=await importServerModule<{saveAircraftWithResult:typeof addAircraft}>("app/(protected)/database/actions.ts"));
+  const {getDatabaseData}=await importServerModule<{getDatabaseData:(userId:number)=>Promise<{aircraft:Array<Record<string,unknown>>}>}>("lib/data/database.ts");
+  aircraftVersion=async id=>String((await getDatabaseData(PILOT)).aircraft.find(item=>String(item.id)===id)?.row_version??"");
   ({getManualEntryDefaults:entryDefaults}=await importServerModule<{getManualEntryDefaults:typeof entryDefaults}>("lib/data/flights.ts"));
 });
 beforeEach(()=>{if(enabled)actAs(PILOT)});
@@ -299,7 +305,7 @@ test("adding an aircraft that is already listed changes nothing",{skip:!enabled}
   // Another pilot's list is separate, and the edit form still saves.
   actAs(OTHER);assert.equal((await addAircraft(fields(NEW_AIRCRAFT))).ok,true);actAs(PILOT);
   const id=psql(`SELECT id FROM aircraft WHERE registration='OK-NEW' AND user_id=${PILOT}`);
-  assert.equal((await addAircraft(fields({...NEW_AIRCRAFT,id,aircraft_variant:"JC"}))).ok,true);
+  assert.equal((await addAircraft(fields({...NEW_AIRCRAFT,id,rowVersion:await aircraftVersion(id),aircraft_variant:"JC"}))).ok,true);
   assert.equal(psql(`SELECT aircraft_variant FROM aircraft WHERE id=${id}`),"JC");
 });
 

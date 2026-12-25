@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { registerHooks } from "node:module";
 import { before,beforeEach,test } from "node:test";
 import { actAs,actionResult,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
+import { correctOpenedNow,editOpenedNow } from "./opened-record.ts";
 import { flightFingerprint } from "../../lib/flight-dedup.ts";
 import { portableBackupDigest } from "../../lib/portable-backup.ts";
 import { renderPage } from "./render-page.ts";
@@ -47,9 +48,11 @@ before(async()=>{
     INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,evidence,default_role,billing_basis,default_price_per_hour,active) VALUES
     (${PILOT},'OK-1234','L-13','LET','L-13','GLIDER','SAILPLANE','EASA','PIC','',0,1),(${OTHER},'OK-1234','L-13','LET','L-13','GLIDER','SAILPLANE','EASA','PIC','',0,1)`);
   flights=await importServerModule<typeof flights>("app/(protected)/flights/actions.ts");
+  flights={...flights,updateFlight:editOpenedNow(flights.updateFlight)};
   sharing=await importServerModule<typeof sharing>("app/(protected)/flights/shared-actions.ts");
   trash=await importServerModule<typeof trash>("lib/flight-trash.ts");
   certification=await importServerModule<typeof certification>("app/(protected)/flights/certification-actions.ts");
+  certification={...certification,startCertifiedCorrection:correctOpenedNow(certification.startCertifiedCorrection)};
   backups=await importServerModule<typeof backups>("app/(protected)/export/actions.ts");
   ({getDatabaseData:health}=await importServerModule<{getDatabaseData:typeof health}>("lib/data/database.ts"));
   ({getFlightOverlaps:overlaps}=await importServerModule<{getFlightOverlaps:typeof overlaps}>("lib/data/flight-overlaps.ts"));
@@ -67,16 +70,16 @@ test("a second glider flight of the day is saved and an exact repeat is refused"
   await create(glider("10:00","10:20"));
   await create(glider("11:30","11:55"));
   assert.equal(count(),2);
-  assert.match((await run(flights.createFlight({},glider("11:30","11:55")))).error??"",/already exists/);
+  assert.match((await run(flights.createFlight({},glider("11:30","11:55")))).error??"",/already in your logbook/);
   // Without any time nothing tells two records apart, so the second one is still refused.
   await create(glider("",""));
-  assert.match((await run(flights.createFlight({},glider("","")))).error??"",/already exists/);
+  assert.match((await run(flights.createFlight({},glider("","")))).error??"",/already in your logbook/);
   assert.equal(count(),3);
 });
 
 test("with block times the identity is unchanged",{skip:!enabled},async()=>{
   await create(glider("10:05","10:20",{offBlock:"10:00",onBlock:"10:25"}));
-  assert.match((await run(flights.createFlight({},glider("10:07","10:20",{offBlock:"10:00",onBlock:"10:25"})))).error??"",/already exists/);
+  assert.match((await run(flights.createFlight({},glider("10:07","10:20",{offBlock:"10:00",onBlock:"10:25"})))).error??"",/already in your logbook/);
   await create(glider("10:00","10:20"));
   assert.equal(count(),2,"take-off 10:00 is not off-block 10:00");
 });
@@ -100,7 +103,7 @@ test("GPS import uses the same identity",{skip:!enabled},async()=>{
   const second=await run(flights.importKmlFlight({},importForm("11:30","11:50")));
   assert.ok(second.redirectTo,JSON.stringify(second));
   assert.equal(count(),2);
-  for(const takeoff of ["10:00","11:30"])assert.match((await run(flights.importKmlFlight({},importForm(takeoff,takeoff.replace(/..$/,"45"))))).error??"",/already exists/,takeoff);
+  for(const takeoff of ["10:00","11:30"])assert.match((await run(flights.importKmlFlight({},importForm(takeoff,takeoff.replace(/..$/,"45"))))).error??"",/already in your logbook/,takeoff);
   assert.equal(count(),2);
 });
 
@@ -205,7 +208,7 @@ test("an old backup of recorded glider flights previews them as present",{skip:!
 
 test("data health counts and lists the pairs that entry refuses",{skip:!enabled},async()=>{
   const full=await create(glider("10:05","10:20",{offBlock:"10:00",onBlock:"10:25"})),before=Number((await health(PILOT)).quality.duplicate_flights);
-  assert.match((await run(flights.createFlight({},glider("","",{offBlock:"10:00",onBlock:"10:25"})))).error??"",/already exists/);
+  assert.match((await run(flights.createFlight({},glider("","",{offBlock:"10:00",onBlock:"10:25"})))).error??"",/already in your logbook/);
   const second=Number(psql(`INSERT INTO flights(user_id,date,registration,evidence,off_block,on_block,departure,arrival,role) SELECT user_id,date,registration,evidence,off_block,on_block,departure,arrival,role FROM flights WHERE id=${full} RETURNING id`));
   await create(glider("15:00","15:20"));await create(glider("16:00","16:20"));
   const after=await health(PILOT),listed=after.issues.filter(issue=>issue.code==="exact_duplicate").map(issue=>Number(issue.id));

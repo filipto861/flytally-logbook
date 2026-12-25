@@ -155,8 +155,8 @@ test("AC-01/03/04/05/06/26 full certified workflow stays consistent across curre
   const correctionReason="Correct destination after post-flight review";
   const archiveInsert=sqlBlock(correctionActions,"INSERT INTO flight_certified_revisions(flight_id,user_id,revision_number,snapshot_data");
   const correctionUpdate=sqlBlock(correctionActions,"UPDATE flights SET record_revision=COALESCE(record_revision,1)+1");
-  run(render(archiveInsert,{flightId:401,userId:41,reason:correctionReason}));
-  run(render(correctionUpdate,{reason:correctionReason,flightId:401,userId:41}));
+  run(render(archiveInsert,{flightId:401,userId:41,reason:correctionReason,revision:1}));
+  run(render(correctionUpdate,{reason:correctionReason,flightId:401,userId:41,revision:1}));
 
   const detailVerification=sqlBlock(detail,"SELECT v.id,v.signer_user_id,v.signed_at,v.credential_snapshot");
   assert.equal(rows(render(detailVerification,{id:401,userId:41})).length,0,"R1 signature must not appear as current after opening R2");

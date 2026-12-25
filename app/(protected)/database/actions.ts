@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/require-user";
 import { sql } from "@/lib/db";
 import { listedAircraft,lockAircraftAdds } from "@/lib/aircraft-list";
+import { formVersion,staleRecord,type FormResult } from "@/lib/form-result";
 import { serializeOptionalBilling } from "@/lib/billing";
 import { supportedIsoCurrency } from "@/lib/iso4217-currency-registry";
 import { initialRateDateError,validIsoDate } from "@/lib/rate-history";
@@ -18,7 +19,7 @@ import { ensureV300AircraftSharingSchema } from "@/lib/v300-aircraft-sharing-sch
 const s=(f:FormData,k:string)=>String(f.get(k)??"").trim(); const n=(f:FormData,k:string)=>{const v=Number(s(f,k));return Number.isFinite(v)?v:null};
 const hourlyDecimal=(raw:string,requirePositive:boolean):string|null=>{const value=raw.trim().replace(",",".");if(!/^(?:0|[1-9]\d{0,14})(?:\.\d{1,12})?$/.test(value))return null;return requirePositive&&!/[1-9]/.test(value)?null:value};
 function refreshPricing(){revalidatePath("/database");revalidatePath("/flights/new");revalidatePath("/flights");revalidatePath("/dashboard");revalidatePath("/print");}
-export type AircraftSaveResult={ok:boolean;message:string;registration?:string};
+export type AircraftSaveResult={ok:boolean;message:string;registration?:string;stale?:boolean;version?:string};
 export type AircraftDeleteResult={ok:boolean;message:string};
 const alreadyInList=(registration:string,active:boolean):AircraftSaveResult=>({ok:false,message:active?`${registration} is already in your aircraft list. Edit it there. Nothing was changed.`:`${registration} is already in your aircraft list, but it is deactivated. Activate or edit it there. Nothing was changed.`});
 async function persistAircraft(form:FormData):Promise<AircraftSaveResult>{
@@ -29,8 +30,14 @@ async function persistAircraft(form:FormData):Promise<AircraftSaveResult>{
   });
   if(!validated.profile)return{ok:false,message:validated.error};
   const{evidence,aircraftClass,regulatoryCategory,balloonClass,balloonGroup,partFclCreditClass:creditClass,partFclCreditBasis:creditBasis,partFclCreditFrom:creditFrom}=validated.profile;
+  let version:string|undefined;
   if(id){
-    await sql`UPDATE aircraft SET aircraft_type=${displayType},aircraft_make=${make},aircraft_model=${model},aircraft_variant=${variant},icao_type=${s(form,"icao_type")},aircraft_class=${aircraftClass},regulatory_category=${regulatoryCategory},balloon_class=${balloonClass},balloon_group=${balloonGroup},evidence=${evidence},default_role=${s(form,"default_role")||"PIC"},default_operation_type=${defaultOperationType},default_engine_type=${defaultEngineType},billing_basis=${billing},part_fcl_credit_class=${creditClass},part_fcl_credit_basis=${creditBasis},part_fcl_credit_from=${creditFrom},note=${s(form,"note")},updated_at=NOW() WHERE id=${id} AND user_id=${userId} AND UPPER(TRIM(registration))=${reg}`;
+    // Activating or deactivating the aircraft is not a change of the profile this form shows.
+    const updated=await sql`UPDATE aircraft SET aircraft_type=${displayType},aircraft_make=${make},aircraft_model=${model},aircraft_variant=${variant},icao_type=${s(form,"icao_type")},aircraft_class=${aircraftClass},regulatory_category=${regulatoryCategory},balloon_class=${balloonClass},balloon_group=${balloonGroup},evidence=${evidence},default_role=${s(form,"default_role")||"PIC"},default_operation_type=${defaultOperationType},default_engine_type=${defaultEngineType},billing_basis=${billing},part_fcl_credit_class=${creditClass},part_fcl_credit_basis=${creditBasis},part_fcl_credit_from=${creditFrom},note=${s(form,"note")},updated_at=NOW() WHERE id=${id} AND user_id=${userId} AND UPPER(TRIM(registration))=${reg}
+      AND md5((to_jsonb(aircraft)-'active'-'updated_at')::text)=${formVersion(form)}
+      RETURNING md5((to_jsonb(aircraft)-'active'-'updated_at')::text) row_version` as Array<{row_version:string}>;
+    if(!updated[0]){const{error,stale}=staleRecord("aircraft profile");return{ok:false,message:error,stale}}
+    version=updated[0].row_version;
   }else{
     const initialRaw=s(form,"initial_price_per_hour"),initialDecimal=initialRaw?hourlyDecimal(initialRaw,true):null,initialCurrency=initialRaw?supportedIsoCurrency(s(form,"initial_currency")):null,initialPrice=initialDecimal===null?null:Number(initialDecimal),validFrom=s(form,"initial_valid_from");if(initialRaw&&(!initialDecimal||!initialCurrency))return{ok:false,message:"Choose a supported currency and a positive exact hourly rate."};const initialRateError=initialRateDateError(initialPrice,validFrom);
     if(initialRateError)return{ok:false,message:initialRateError};
@@ -49,7 +56,7 @@ async function persistAircraft(form:FormData):Promise<AircraftSaveResult>{
   const saved=persisted[0];
   if(!saved||saved.evidence.toUpperCase()!==evidence||saved.aircraft_class.toUpperCase()!==aircraftClass||saved.regulatory_category.toUpperCase()!==regulatoryCategory||saved.balloon_class.toUpperCase()!==balloonClass||saved.balloon_group.toUpperCase()!==balloonGroup||saved.default_operation_type.toUpperCase()!==(defaultOperationType||"")||saved.default_engine_type.toUpperCase()!==(defaultEngineType||"")){console.error("aircraft-profile-persistence-mismatch",{userId,reg,expected:{evidence,aircraftClass,regulatoryCategory,balloonClass,balloonGroup,defaultOperationType:defaultOperationType||"",defaultEngineType:defaultEngineType||""},saved});return{ok:false,message:"Aircraft profile could not be verified after save. Please try again."};}
   refreshPricing();
-  return{ok:true,message:id?"Aircraft profile saved.":"Aircraft added.",registration:reg};
+  return{ok:true,message:id?"Aircraft profile saved.":"Aircraft added.",registration:reg,...(version?{version}:{})};
 }
 export async function saveAircraftWithResult(form:FormData){return persistAircraft(form);}
 export async function toggleAircraft(form:FormData){const {userId}=await requireUser();await sql`UPDATE aircraft SET active=CASE WHEN active=1 THEN 0 ELSE 1 END,updated_at=NOW() WHERE id=${n(form,"id")} AND user_id=${userId}`;revalidatePath("/database");revalidatePath("/flights/new");revalidatePath("/flights");}
@@ -67,7 +74,7 @@ export async function deleteAircraftWithResult(form:FormData):Promise<AircraftDe
   refreshPricing();revalidatePath("/connections");
   return{ok:true,message:"Aircraft permanently deleted."};
 }
-export async function saveRate(form:FormData){const {userId}=await requireUser();const reg=s(form,"registration").toUpperCase(),valid=s(form,"valid_from"),currency=supportedIsoCurrency(s(form,"currency")),raw=s(form,"price_per_hour"),decimal=hourlyDecimal(raw,true),dryRaw=s(form,"dry_price_per_hour"),dryDecimal=dryRaw?hourlyDecimal(dryRaw,false):null;if(!reg||!validIsoDate(valid)||!currency||!decimal||(dryRaw&&!dryDecimal))return;const price=Number(decimal),dryPrice=dryDecimal===null?null:Number(dryDecimal);await sql`INSERT INTO rates(user_id,registration,aircraft_type,valid_from,price_per_hour,dry_price_per_hour,source,currency_code,currency_minor_units,price_per_hour_decimal,dry_price_per_hour_decimal) VALUES(${userId},${reg},${s(form,"aircraft_type")},${valid},${price},${dryPrice},${s(form,"source")||"Aircraft rate change"},${currency.code},${currency.minorUnits},${decimal},${dryDecimal}) ON CONFLICT(user_id,registration,valid_from) DO UPDATE SET aircraft_type=EXCLUDED.aircraft_type,price_per_hour=EXCLUDED.price_per_hour,dry_price_per_hour=EXCLUDED.dry_price_per_hour,source=EXCLUDED.source,currency_code=EXCLUDED.currency_code,currency_minor_units=EXCLUDED.currency_minor_units,price_per_hour_decimal=EXCLUDED.price_per_hour_decimal,dry_price_per_hour_decimal=EXCLUDED.dry_price_per_hour_decimal`;refreshPricing();}
+export async function saveRate(form:FormData):Promise<FormResult>{const {userId}=await requireUser();const reg=s(form,"registration").toUpperCase(),valid=s(form,"valid_from"),currency=supportedIsoCurrency(s(form,"currency")),raw=s(form,"price_per_hour"),decimal=hourlyDecimal(raw,true),dryRaw=s(form,"dry_price_per_hour"),dryDecimal=dryRaw?hourlyDecimal(dryRaw,false):null;if(!reg)return{error:"Aircraft could not be identified."};if(!validIsoDate(valid))return{error:"Enter the date this rate is valid from."};if(!currency)return{error:"Choose a supported currency."};if(!decimal||(dryRaw&&!dryDecimal))return{error:"Enter a positive hourly rate, for example 4500 or 4500.50."};const price=Number(decimal),dryPrice=dryDecimal===null?null:Number(dryDecimal);await sql`INSERT INTO rates(user_id,registration,aircraft_type,valid_from,price_per_hour,dry_price_per_hour,source,currency_code,currency_minor_units,price_per_hour_decimal,dry_price_per_hour_decimal) VALUES(${userId},${reg},${s(form,"aircraft_type")},${valid},${price},${dryPrice},${s(form,"source")||"Aircraft rate change"},${currency.code},${currency.minorUnits},${decimal},${dryDecimal}) ON CONFLICT(user_id,registration,valid_from) DO UPDATE SET aircraft_type=EXCLUDED.aircraft_type,price_per_hour=EXCLUDED.price_per_hour,dry_price_per_hour=EXCLUDED.dry_price_per_hour,source=EXCLUDED.source,currency_code=EXCLUDED.currency_code,currency_minor_units=EXCLUDED.currency_minor_units,price_per_hour_decimal=EXCLUDED.price_per_hour_decimal,dry_price_per_hour_decimal=EXCLUDED.dry_price_per_hour_decimal`;refreshPricing();return{success:"Rate saved."};}
 export async function deleteRate(form:FormData){const {userId}=await requireUser();await sql`DELETE FROM rates WHERE id=${n(form,"id")} AND user_id=${userId}`;refreshPricing();}
 function finishAirportSave(status:string):never{
   revalidatePath("/database");
