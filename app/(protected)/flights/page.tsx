@@ -5,6 +5,7 @@ import { aircraftCategoryCapabilities } from "@/lib/aircraft-category";
 import { FlightWorkspaceNav } from "@/components/flight-workspace-nav";
 import { getFlightFilterOptionsFast as getFlightFilterOptions,getFlightsPageFast as getFlightsPage,type FlightListRow } from "@/lib/data/flights-fast";
 import { formatDateOnly } from "@/lib/display-format";
+import { RecencyRefreshNote } from "@/components/recency-refresh-note";
 import { getCatalogAirport } from "@/lib/airport-catalog";
 import { parseOptionalBilling } from "@/lib/billing";
 import { calculateSupportedCurrencyFlightCost,supportedIsoCurrency } from "@/lib/iso4217-currency-registry";
@@ -13,7 +14,7 @@ import { presentFlightCostSummary } from "@/lib/flight-cost-summary";
 
 export const metadata={title:"Flights | FlyTally"};
 
-type Params={page?:string;size?:string;q?:string;category?:string;evidence?:string;role?:string;registration?:string;aircraftClass?:string;airport?:string;route?:string;routePair?:string;gps?:string;year?:string;sort?:string;from?:string;to?:string;status?:string;workflow?:string;voided?:string;audit?:string};
+type Params={page?:string;size?:string;q?:string;category?:string;evidence?:string;role?:string;registration?:string;aircraftClass?:string;airport?:string;route?:string;routePair?:string;gps?:string;year?:string;sort?:string;from?:string;to?:string;status?:string;workflow?:string;voided?:string;audit?:string;recency?:string};
 type FilterKey=keyof Params;
 
 // Display-only guards; keep the canonical persisted BLOCK/AIR calculations untouched.
@@ -47,7 +48,7 @@ function HiddenParams({params,exclude}:{params:Params;exclude:FilterKey[]}){retu
 
 const displayedFlightCost=(flight:FlightListRow):{value:string;description:string}=>{const billing=parseOptionalBilling(flight.billing_basis);if(billing.error)return{value:"Unavailable",description:"Billing needs configuration"};if(!billing.settings)return{value:"—",description:"Not tracked"};const code=flight.price_currency_code,units=flight.price_currency_minor_units,decimal=flight.price_per_hour_decimal,hasMetadata=[code,units,decimal].some(value=>value!==null&&value!==undefined&&value!=="");if(hasMetadata){const currency=supportedIsoCurrency(code);if(!currency||units===null||units===undefined||Number(units)!==currency.minorUnits||typeof decimal!=="string")return{value:"Unavailable",description:"Currency metadata needs configuration"};const minutes=billing.settings.basis==="AIR"?flight.air_minutes:flight.block_minutes,result=calculateSupportedCurrencyFlightCost(decimal,minutes,billing.settings.share,currency.code);return result.ok?{value:formatMoneyAmount(result.money)??"Unavailable",description:flight.billing_basis||""}:{value:"Unavailable",description:"Rate calculation needs review"}}return flight.price_per_hour&&flight.price_per_hour>0?{value:Math.round(flight.calculated_price).toLocaleString("en-GB"),description:"Currency unknown"}:{value:"—",description:"Rate unavailable"}};
 export default async function FlightsPage({searchParams}:{searchParams:Promise<Params>}){
-  const session=await requireUser(),rawParams=await searchParams,{voided,audit,...rawFilters}=rawParams,params=rawFilters.sort==="cost"?{...rawFilters,sort:"newest"}:rawFilters;
+  const session=await requireUser(),rawParams=await searchParams,{voided,audit,recency,...rawFilters}=rawParams,params=rawFilters.sort==="cost"?{...rawFilters,sort:"newest"}:rawFilters;
   const all=params.size==="all",filters={...params,page:Number(params.page||1),size:all?5000:Number(params.size||50)};
   const [result,options]=await Promise.all([getFlightsPage(session.userId,filters),getFlightFilterOptions(session.userId)]),pages=Math.max(1,Math.ceil(result.total/result.size));
   const activeFilters=(Object.entries(params) as Array<[FilterKey,string|undefined]>).filter(([key,value])=>Boolean(value)&&!(["page","size"] as FilterKey[]).includes(key)&&!(key==="sort"&&value==="newest"));
@@ -60,6 +61,7 @@ export default async function FlightsPage({searchParams}:{searchParams:Promise<P
     <FlightWorkspaceNav active="flights"/>
 
     {voided==="1"?<div className="form-success certified-void-success" role="status"><span>Certified flight removed from the active logbook. It no longer contributes to totals, statistics, exports or recency.</span>{Number(audit)>0?<Link href={`/audit/voided-flights/${Number(audit)}`}>View permanent audit record</Link>:null}</div>:null}
+    <RecencyRefreshNote recency={recency}/>
 
     <section className="flight-finder" aria-label="Find a flight">
       <form method="get" className="flight-search-form">

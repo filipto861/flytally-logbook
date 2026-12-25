@@ -9,12 +9,12 @@ import { ensureV166Schema } from "@/lib/v166-schema";
 import { blockingComplianceIssues,flightCertificationCompliance,entryCountCompliance,pilotFlyingCompliance,type ComplianceIssue } from "@/lib/fcl050-compliance";
 import type { PilotFlyingConfirmation } from "@/lib/pilot-flying";
 import { flightCertificationHash } from "@/lib/certification-integrity";
-import { refreshRecencySnapshot } from "@/lib/recency-service";
+import { refreshRecencyAfter } from "@/lib/recency-service";
 
 const text=(value:unknown)=>String(value??"").trim();
 
 export type StoredFlightCertificationResult=
-  |{status:"certified";flightId:number;recordRevision:number;certificationHash:string}
+  |{status:"certified";flightId:number;recordRevision:number;certificationHash:string;/** Certified, but the recency overview could not be refreshed yet. */recencyPending:boolean}
   |{status:"blocked";flightId:number;issues:ComplianceIssue[]}
   |{status:"already-certified";flightId:number}
   |{status:"locked";flightId:number}
@@ -88,11 +88,13 @@ export async function certifyStoredFlight(userId:number,flightId:number,expected
     return{status:"stale",flightId};
   }
 
-  await refreshRecencySnapshot(userId);
+  // The certification is committed, so a failed refresh must not be reported as a failed certification.
+  const recencyPending=!await refreshRecencyAfter("certification",userId);
   return{
     status:"certified",
     flightId:Number(updated.id),
     recordRevision:Math.max(1,Number(updated.record_revision)||1),
     certificationHash:String(updated.certification_hash||certificationHash),
+    recencyPending,
   };
 }
