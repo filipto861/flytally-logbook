@@ -15,6 +15,7 @@ type Saved={ok:boolean;message:string;registration?:string};
 let flights:{createFlight:(state:State,form:FormData)=>Promise<State>;updateFlight:(id:number,state:State,form:FormData)=>Promise<State>;importKmlFlight:(state:State,form:FormData)=>Promise<State>};
 let certification:{certifyFlight:(id:number,form:FormData)=>Promise<void>;startCertifiedCorrection:(id:number,form:FormData)=>Promise<void>};
 let addAircraft:(form:FormData)=>Promise<Saved>;
+let sharing:{inviteCrewMember:(id:number,form:FormData)=>Promise<void>;inviteConnectedPic:(id:number)=>Promise<void>;acceptSharedFlight:(id:number)=>Promise<void>};
 let entryDefaults:(userId:number)=>Promise<Record<string,unknown>>;
 
 function psql(statement:string){
@@ -51,6 +52,12 @@ before(async()=>{
   psql("UPDATE aircraft SET aircraft_type='Bristell B23' WHERE registration='OK-E2E'");
   flights=await importServerModule<typeof flights>("app/(protected)/flights/actions.ts");
   certification=await importServerModule<typeof certification>("app/(protected)/flights/certification-actions.ts");
+  sharing=await importServerModule<typeof sharing>("app/(protected)/flights/shared-actions.ts");
+  // The two fixture pilots are connected, so flights can be shared between them.
+  psql("UPDATE pilot_connections SET status='accepted' WHERE id=7001");
+  // The other pilot already has the shared aircraft in the list.
+  psql(`INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,evidence,default_role,billing_basis,default_price_per_hour,active) VALUES
+    (${OTHER},'OK-E2E','Bristell B23','BRM Aero','Bristell B23','SEP','AEROPLANE','EASA','PIC','',0,1),(${OTHER},'OK-1234','L-13','LET','L-13','GLIDER','SAILPLANE','EASA','PIC','',0,1)`);
   ({saveAircraftWithResult:addAircraft}=await importServerModule<{saveAircraftWithResult:typeof addAircraft}>("app/(protected)/database/actions.ts"));
   ({getManualEntryDefaults:entryDefaults}=await importServerModule<{getManualEntryDefaults:typeof entryDefaults}>("lib/data/flights.ts"));
 });
@@ -124,6 +131,66 @@ test("a flight without PF evidence rules is certified without the question",{ski
   assert.ok(row(savedId(saved)).certified_at,JSON.stringify(saved));
 });
 
+const accept=async(sourceId:number)=>{
+  const invitation=Number(psql(`SELECT id FROM flight_participations WHERE source_flight_id=${sourceId} AND participant_user_id=${OTHER} AND status='pending'`));
+  assert.ok(invitation,"the invitation was created");
+  actAs(OTHER);
+  const redirected=await actionResult(sharing.acceptSharedFlight(invitation).then(()=>({})));
+  return Number(/\/flights\/(\d+)$/.exec(redirected.redirectTo??"")?.[1]);
+};
+const CONNECTED={role:"SAFETY PILOT",actualPicMode:"connected",connectedPicUserId:String(OTHER)};
+test("a shared copy asks its own pilot who was flying",{skip:!enabled},async()=>{
+  for(const [source,participant,answer] of [["PIC","SAFETY PILOT","no"],["PIC","OBSERVER","no"],["SAFETY PILOT","PIC","yes"]]){
+    const label=`${source} to ${participant}`;
+    actAs(PILOT);
+    const saved=await run(flights.createFlight({},flightForm({...(source==="PIC"?{}:CONNECTED),movementEvidenceRecorded:"yes",intent:"certify"}))),sourceId=savedId(saved);
+    assert.ok(row(sourceId).certified_at,JSON.stringify(saved));
+    if(participant==="PIC")await sharing.inviteConnectedPic(sourceId);
+    else await sharing.inviteCrewMember(sourceId,fields({participant_id:String(OTHER),participant_role:participant}));
+    const id=await accept(sourceId),copy=row(id),counts=["movement_evidence_recorded","takeoffs_day","takeoffs_night","approaches_day","approaches_night"];
+    assert.deepEqual(counts.map(name=>copy[name]),[false,0,0,0,0],label);
+    assert.deepEqual([copy.role,copy.starts,copy.landings_day],[participant,1,1],"the landings of the flight itself are kept");
+    await certification.certifyFlight(id,confirm());
+    assert.equal(row(id).certified_at,null,`${label} is not certified without an answer`);
+    const text=(name:string)=>String(copy[name]??"");
+    const form=flightForm({date:text("date"),offBlock:text("off_block"),takeoff:text("takeoff"),landing:text("landing"),onBlock:text("on_block"),aircraftType:text("aircraft_type"),role:participant,commander:text("commander"),movementEvidenceRecorded:answer,intent:"certify"});
+    const certified=await run(flights.updateFlight(id,{},form));
+    assert.match(certified.redirectTo??"",/certified=1/,`${label}: ${JSON.stringify(certified)}`);
+    assert.deepEqual([row(id).movement_evidence_recorded,row(id).takeoffs_day],[answer==="yes",answer==="yes"?1:0]);
+  }
+});
+
+test("a shared sailplane copy keeps its launches and take-off counts",{skip:!enabled},async()=>{
+  const id=Number(psql(`SELECT id FROM flights WHERE registration='OK-1234' AND certified_at IS NOT NULL ORDER BY id DESC LIMIT 1`)),source=row(id);
+  await sharing.inviteCrewMember(id,fields({participant_id:String(OTHER),participant_role:"OBSERVER"}));
+  const copy=row(await accept(id));
+  for(const name of ["launch_method","launches","starts","movement_evidence_recorded","takeoffs_day","approaches_day"])assert.equal(copy[name],source[name],name);
+});
+
+test("a connected actual PIC with the same display name is another person",{skip:!enabled},async()=>{
+  const friend=psql(`SELECT display_name FROM users WHERE id=${OTHER}`);
+  psql(`UPDATE users SET display_name='${OWN}' WHERE id=${OTHER}`);
+  try{
+    const connected=savedId(await run(flights.createFlight({},flightForm({...CONNECTED,movementEvidenceRecorded:"no",intent:"certify"}))));
+    assert.equal(row(connected).commander,OWN);
+    assert.ok(row(connected).certified_at,"the user id says who the PIC was");
+    const typed=savedId(await run(flights.createFlight({},flightForm({role:"SAFETY PILOT",commander:OWN,movementEvidenceRecorded:"no",intent:"certify"}))));
+    assert.equal(row(typed).certified_at,null,"a typed own name is still refused");
+  }finally{psql(`UPDATE users SET display_name='${friend}' WHERE id=${OTHER}`)}
+});
+
+test("a PIC flight that names someone else as commander stays a draft",{skip:!enabled},async()=>{
+  for(const role of ["PIC","SOLO"]){
+    const form=flightForm({role,commander:"Eva Mala",movementEvidenceRecorded:"yes",intent:"certify"});
+    await run(flights.createFlight({},form));
+    const id=Number(psql("SELECT MAX(id) FROM flights"));
+    assert.deepEqual([row(id).commander,row(id).certified_at],["Eva Mala",null],"the typed name is kept in the draft");
+    form.set("commander",OWN);
+    const corrected=await run(flights.updateFlight(id,{},form));
+    assert.match(corrected.redirectTo??"",/certified=1/,JSON.stringify(corrected));
+  }
+});
+
 /** A 10-second GPS log: stationary, airborne for 40 minutes, stationary again. */
 function trackFile(day:string){
   const start=Date.parse(`${day}T12:05:00Z`),end=start+40*60_000,points:string[]=[];let lat=50;
@@ -186,6 +253,34 @@ test("an aircraft of class OTHER never becomes an aeroplane, and stored flights 
   assert.deepEqual([row(sealed).aircraft_class,row(sealed).regulatory_category],["OTHER","AEROPLANE"]);
 });
 
+test("a draft with class OTHER takes the aircraft's corrected class, a correction does not",{skip:!enabled},async()=>{
+  psql(`INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,evidence,default_role,billing_basis,default_price_per_hour,active) VALUES(${PILOT},'OK-FIX','Old type','Old make','Old type','OTHER','OTHER','EASA','PIC','',0,1)`);
+  const insert=(minute:string)=>Number(psql(`INSERT INTO flights(user_id,date,evidence,registration,aircraft_type,aircraft_class,regulatory_category,operation_type,engine_type,departure,arrival,off_block,on_block,role,pic_minutes,starts,landings_day,commander,task,movement_evidence_recorded,takeoffs_day,approaches_day)
+    VALUES(${PILOT},'2026-08-02','EASA','OK-FIX','Old type','OTHER','AEROPLANE','SP','SE','LKLT','LKPR','10:${minute}','11:${minute}','PIC',60,1,1,'${OWN}','Local',true,1,1) RETURNING id`));
+  const submit=(id:number,values:Record<string,string>)=>run(flights.updateFlight(id,{},flightForm({registration:"OK-FIX",date:"2026-08-02",offBlock:String(row(id).off_block),onBlock:String(row(id).on_block),takeoff:"",landing:"",commander:OWN,movementEvidenceRecorded:"yes",intent:"certify",...values})));
+  const OLD={aircraftType:"Old type",aircraftClass:"OTHER",regulatoryCategory:"AEROPLANE"},NEW={aircraftType:"P2008",aircraftClass:"SEP",regulatoryCategory:"AEROPLANE"};
+  const draft=insert("00"),sealed=insert("30");
+  const refused=await submit(draft,OLD);
+  assert.match(refused.error??"",/correct the class.*aircraft list.*save this flight again/i);
+  assert.ok((await submit(draft,NEW)).error,"the aircraft itself has to be corrected first");
+  assert.equal(row(draft).aircraft_class,"OTHER");
+
+  const hash=flightCertificationHash({...row(sealed),certification_version:8},PILOT,8);
+  psql(`UPDATE flights SET certified_at=NOW(),certified_by_user_id=${PILOT},certification_hash='${hash}',certification_version=8,locked_at=NOW(),locked_by_user_id=${PILOT} WHERE id=${sealed}`);
+  psql("UPDATE aircraft SET aircraft_class='SEP',regulatory_category='AEROPLANE',aircraft_type='P2008',aircraft_make='Tecnam',aircraft_model='P2008' WHERE registration='OK-FIX'");
+
+  assert.ok((await submit(draft,{...NEW,aircraftClass:"MEP"})).error,"only what the aircraft list says is accepted");
+  const repaired=await submit(draft,NEW);
+  assert.match(repaired.redirectTo??"",/certified=1/,JSON.stringify(repaired));
+  const stored=row(draft);
+  assert.deepEqual([stored.aircraft_class,stored.regulatory_category,stored.aircraft_type,stored.aircraft_make,stored.aircraft_model],["SEP","AEROPLANE","P2008","Tecnam","P2008"]);
+
+  assert.match((await submit(sealed,NEW)).error??"",/locked/);
+  await certification.startCertifiedCorrection(sealed,fields({reason:"Wrong arrival"}));
+  assert.match((await submit(sealed,NEW)).error??"",/stored aircraft context/);
+  assert.equal(row(sealed).aircraft_class,"OTHER");
+});
+
 const NEW_AIRCRAFT={registration:"OK-NEW",aircraft_make:"Tecnam",aircraft_model:"P2008",evidence:"EASA",aircraft_class:"SEP",regulatory_category:"AEROPLANE",default_operation_type:"SP",default_engine_type:"SE",billing_basis:"",billing_share:"1"};
 test("adding an aircraft that is already listed changes nothing",{skip:!enabled},async()=>{
   assert.deepEqual(await addAircraft(fields({...NEW_AIRCRAFT,registration:" ok-new "})),{ok:true,message:"Aircraft added.",registration:"OK-NEW"});
@@ -214,6 +309,25 @@ test("two simultaneous adds of one registration store one aircraft and one rate"
   assert.deepEqual(results.map(item=>item.ok).sort(),[false,true]);
   const winner=results[0].ok?"First|100":"Second|200";
   assert.equal(psql("SELECT a.aircraft_make||'|'||r.price_per_hour FROM aircraft a JOIN rates r USING(user_id,registration) WHERE a.registration='OK-RACE'"),winner);
+});
+
+test("simultaneous adds of two spellings store one aircraft",{skip:!enabled},async()=>{
+  for(const priced of [{},{initial_price_per_hour:"100",initial_currency:"EUR",initial_valid_from:"2026-10-01"}] as Array<Record<string,string>>){
+    psql("DELETE FROM rates WHERE registration IN ('OK-RRR','OKRRR'); DELETE FROM aircraft WHERE registration IN ('OK-RRR','OKRRR')");
+    const results=await Promise.all(["OK-RRR","OKRRR"].map(registration=>addAircraft(fields({...NEW_AIRCRAFT,registration,...priced}))));
+    assert.deepEqual(results.map(item=>item.ok).sort(),[false,true]);
+    const stored=psql("SELECT string_agg(registration,',') FROM aircraft WHERE registration IN ('OK-RRR','OKRRR')");
+    assert.equal(results.find(item=>item.ok)?.registration,stored);
+    assert.ok(results.find(item=>!item.ok)?.message.startsWith(`${stored} is already in your aircraft list`));
+    assert.equal(count("rates WHERE registration IN ('OK-RRR','OKRRR')"),"initial_currency" in priced?1:0);
+  }
+});
+
+test("a refused spelling names the registration as it is stored",{skip:!enabled},async()=>{
+  assert.equal((await addAircraft(fields({...NEW_AIRCRAFT,registration:"D-MABC"}))).ok,true);
+  const refused=await addAircraft(fields({...NEW_AIRCRAFT,registration:"DM-ABC"}));
+  assert.equal(refused.ok,false);
+  assert.match(refused.message,/^D-MABC is already in your aircraft list/);
 });
 
 test("a rate needs its currency and a valid date, and is optional",{skip:!enabled},async()=>{

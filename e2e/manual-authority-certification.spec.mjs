@@ -239,6 +239,58 @@ test("F3.5 Quick Add refreshes aircraft authority before immediate flight Save",
   expect(browserSqlScalar("SELECT evidence||'|'||aircraft_class||'|'||regulatory_category||'|'||aircraft_type FROM flights WHERE user_id=9001 AND registration='OK-F35Q' AND date='2026-10-02' ORDER BY id DESC LIMIT 1")).toBe("ULL|ULL|ULL|F35 Quick");
 });
 
+test("The notice for an aircraft added on the GPS tab says whether it is selected yet",async({page})=>{
+  test.skip(!authenticatedBrowser,"Adding an aircraft requires the isolated browser database.");
+  const cleanup="DELETE FROM aircraft WHERE user_id=9001 AND registration IN ('OK-GPSA','OK-GPSB');";
+  runBrowserSql(cleanup);
+  try{
+    await loginBrowserPilot(page,"/flights/new");
+    await page.getByRole("button",{name:"Import GPS track"}).click();
+    const add=async registration=>{
+      await page.getByRole("button",{name:"Add aircraft"}).click();
+      const quick=page.locator("form.quick-aircraft-form");
+      await quick.locator('input[name="registration"]').fill(registration);
+      await quick.locator('input[name="aircraft_model"]').fill("GPS notice");
+      await quick.locator('select[name="evidence"]').selectOption("ULL");
+      await quick.getByRole("button",{name:"Add aircraft"}).click();
+      await expect(page.locator("#quick-aircraft-dialog")).toBeHidden({timeout:15000});
+    };
+    const notice=page.locator(".aircraft-added-notice"),gpsForm=page.locator("form.kml-wizard");
+    await add("OK-GPSA");
+    await expect(notice).toHaveText("OK-GPSA added. It will be selected in the flight form once a track is loaded.");
+    const kml='<kml xmlns:gx="http://www.google.com/kml/ext/2.2"><gx:Track><when>2026-09-23T15:10:00Z</when><when>2026-09-23T15:11:00Z</when><gx:coord>14.1 50.1 300</gx:coord><gx:coord>14.2 50.2 500</gx:coord></gx:Track></kml>';
+    await gpsForm.locator('input[name="kml"]').setInputFiles({name:"notice.kml",mimeType:"application/vnd.google-earth.kml+xml",buffer:Buffer.from(kml)});
+    await expect(gpsForm.locator('select[name="registration"]')).toHaveValue("OK-GPSA");
+    await expect(notice).toHaveText("OK-GPSA added. It is selected in the flight form.");
+    await add("OK-GPSB");
+    await expect(notice).toHaveText("OK-GPSB added. It is selected in the flight form.");
+    await expect(gpsForm.locator('select[name="registration"]')).toHaveValue("OK-GPSB");
+  }finally{runBrowserSql(cleanup)}
+});
+
+test("A draft with class OTHER is repaired by correcting the aircraft and saving the flight",async({page})=>{
+  test.skip(!authenticatedBrowser,"Repairing a stored draft requires the isolated browser database.");
+  const cleanup="DELETE FROM flights WHERE user_id=9001 AND registration='OK-FIXE'; DELETE FROM aircraft WHERE user_id=9001 AND registration='OK-FIXE';";
+  runBrowserFlightFixtureCleanup(cleanup);
+  try{
+    runBrowserSql(`INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,evidence,default_role,billing_basis,default_price_per_hour,active) VALUES(9001,'OK-FIXE','P2008','Tecnam','P2008','OTHER','OTHER','EASA','PIC','',0,1);
+      INSERT INTO flights(user_id,date,evidence,registration,aircraft_type,aircraft_class,regulatory_category,operation_type,engine_type,departure,arrival,off_block,on_block,role,pic_minutes,starts,landings_day,commander,task,billing_basis,movement_evidence_recorded,takeoffs_day,approaches_day)
+      VALUES(9001,'2026-10-06','EASA','OK-FIXE','P2008','OTHER','OTHER','SP','SE','LKLT','LKPR','10:00','11:00','PIC',60,1,1,'Browser Smoke Pilot','Local','',true,1,1);`);
+    const id=browserSqlScalar("SELECT id FROM flights WHERE user_id=9001 AND registration='OK-FIXE'"),form=page.locator(".logbook-edit-panel form").first();
+    await loginBrowserPilot(page,`/flights/${id}?tab=logbook`);
+    await expect(form.locator('input[name="aircraftClass"]')).toHaveValue("OTHER");
+    await expect(page.getByText("Correct the class of this aircraft in the aircraft list, then open Logbook data and save this flight again.")).toHaveCount(1);
+    runBrowserSql("UPDATE aircraft SET aircraft_class='SEP',regulatory_category='AEROPLANE' WHERE user_id=9001 AND registration='OK-FIXE'");
+    await page.reload();
+    await expect(form.locator('input[name="aircraftClass"]')).toHaveValue("SEP");
+    await expect(form.locator('input[name="regulatoryCategory"]')).toHaveValue("AEROPLANE");
+    await expect(form.locator('input[name="landingsDay"]')).toHaveValue("1");
+    await form.getByRole("button",{name:"Save & certify"}).click();
+    await expect(page).toHaveURL(/certified=1/,{timeout:15000});
+    expect(browserSqlScalar(`SELECT aircraft_class||'|'||regulatory_category||'|'||(certified_at IS NOT NULL) FROM flights WHERE id=${id}`)).toBe("SEP|AEROPLANE|true");
+  }finally{runBrowserFlightFixtureCleanup(`DELETE FROM flight_certified_revisions WHERE user_id=9001 AND flight_id IN (SELECT id FROM flights WHERE user_id=9001 AND registration='OK-FIXE'); ${cleanup}`)}
+});
+
 test("3.4.0 Manual explicit Save & certify seals the persisted row while Enter remains draft-only",async({page})=>{
   test.skip(!authenticatedBrowser,"Authenticated 3.4.0 completion coverage requires the isolated browser database.");
   runBrowserFlightFixtureCleanup(`DELETE FROM flight_certified_revisions WHERE user_id=9001 AND flight_id IN (SELECT id FROM flights WHERE user_id=9001 AND registration='OK-E2E' AND date='2026-10-05' AND off_block IN ('12:00','13:00')); DELETE FROM flights WHERE user_id=9001 AND registration='OK-E2E' AND date='2026-10-05' AND off_block IN ('12:00','13:00');`);
