@@ -7,9 +7,9 @@ const authenticatedBrowser=process.env.FLYTALLY_AUTH_BROWSER==="1";
 const cleanup="DELETE FROM flight_tracks WHERE user_id=9001 AND flight_id IN (SELECT id FROM flights WHERE user_id=9001 AND date IN ('2026-07-08','2026-05-01')); DELETE FROM flights WHERE user_id=9001 AND date IN ('2026-07-08','2026-05-01');";
 
 /** 10-second log of one flight, 10:05-10:45 UTC, with two minutes on the ground at each end. */
-function track({timed=true}={}){
-  const start=Date.parse("2026-07-08T10:05:00Z"),end=start+40*60_000,points=[];let lat=50;
-  for(let time=start-120_000;time<=end+120_000;time+=10_000){
+function track({timed=true,takeoff="2026-07-08T10:05:00Z",before=2}={}){
+  const start=Date.parse(takeoff),end=start+40*60_000,points=[];let lat=50;
+  for(let time=start-before*60_000;time<=end+120_000;time+=10_000){
     const airborne=time>=start&&time<end;
     points.push(`<trkpt lat="${lat.toFixed(6)}" lon="14.0"><ele>${airborne?700:250}</ele>${timed?`<time>${new Date(time).toISOString()}</time>`:""}</trkpt>`);
     if(airborne)lat+=0.0045;
@@ -66,6 +66,7 @@ test("A track of another date is attached only on request and supplies no values
     await page.goto(`/flights/${id}?tab=gps`);
     const manager=page.locator("details.track-manager"),input=manager.locator('input[name="kml"]'),save=manager.getByRole("button",{name:"Save track"});
     await ensureDetailsOpen(manager);
+    expect((await save.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await input.setInputFiles(oversize);
     await expect(manager.getByRole("alert")).toContainText("up to 3.5 MB");
     await expect(save).toBeDisabled();
@@ -97,4 +98,53 @@ test("A new sailplane flight starts without a launch count",async({page})=>{
     await launches.fill("1");
     await expect(open.getByRole("button",{name:"Launches",exact:true})).toHaveCount(0);
   }finally{runBrowserSql(remove)}
+});
+
+test("GPS night time covers the flight, not a log that started long before Off-block",async({page})=>{
+  test.skip(!authenticatedBrowser,"GPS night time requires the isolated browser database.");
+  await loginBrowserPilot(page,"/flights/new");
+  await page.getByRole("button",{name:"Import GPS track"}).click();
+  const gps=page.locator("form.kml-wizard"),night=gps.locator('input[name="part_0_nightTime"]');
+  await gps.locator('input[name="kml"]').setInputFiles(track({takeoff:"2026-01-08T20:05:00Z",before:90}));
+  await gps.locator('select[name="registration"]').selectOption("OK-E2E");
+  await expect(night).toHaveValue("0:50");
+  await gps.locator('input[name="part_0_onBlock"]').fill("20:46");
+  await expect(night).toHaveValue("0:46");
+});
+
+test("Certification asks for blank PF counts of a manual flight",async({page})=>{
+  test.skip(!authenticatedBrowser,"The manual form requires the isolated browser database.");
+  await loginBrowserPilot(page,"/flights/new");
+  const form=page.locator("#new-flight-manual-form"),certify=form.getByRole("button",{name:"Save & certify flight"}),field=name=>form.locator(`input[name="${name}"]`);
+  await form.locator('select[name="registration"]').selectOption("OK-E2E");
+  await field("landingsDay").fill("1");
+  await field("landingsNight").fill("0");
+  await answerPilotFlying(form,"yes");
+  await expect(certify).toBeEnabled();
+  await ensureDetailsOpen(form.locator("details.movement-adjust"));
+  await field("approachesDay").fill("");
+  await expect(certify).toBeDisabled();
+  await form.locator("details.movement-adjust > summary").click();
+  await form.getByLabel("Missing required fields").getByRole("button",{name:"Take-offs & approaches"}).click();
+  await expect(field("approachesDay")).toBeFocused();
+  await field("approachesDay").fill("2");
+  await expect(certify).toBeEnabled();
+});
+
+test("A request that is too large for the server ends in a clear page",async({page})=>{
+  test.skip(!authenticatedBrowser,"The import form requires the isolated browser database.");
+  await loginBrowserPilot(page,"/flights/new");
+  const count=browserSqlScalar("SELECT COUNT(*) FROM flights WHERE user_id=9001");
+  await page.getByRole("button",{name:"Import GPS track"}).click();
+  // Swap the file without a change event, so the check in the browser does not see it.
+  await page.locator('form.kml-wizard input[name="kml"]').evaluate(input=>{
+    const files=new DataTransfer();files.items.add(new File([new Uint8Array(4.2*1024*1024)],"bypass.gpx"));input.files=files.files;
+    input.form.noValidate=true;input.form.requestSubmit();
+  });
+  await expect(page.getByRole("heading",{name:"This request was not completed"})).toBeVisible({timeout:15000});
+  await expect(page.getByText("up to 3.5 MB")).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole("button",{name:"Start again"}).click();
+  await expect(page.locator("#new-flight-manual-form")).toBeAttached();
+  expect(browserSqlScalar("SELECT COUNT(*) FROM flights WHERE user_id=9001")).toBe(count);
 });
