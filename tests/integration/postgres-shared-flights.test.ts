@@ -49,7 +49,8 @@ const flightIdOf=(outcome:{redirectTo?:string})=>Number(/\/flights\/(\d+)$/.exec
 /** Everything a pilot has gained from others: compared before and after an action that must not add anything. */
 const holdings=(userId:number)=>psql(`SELECT (SELECT COUNT(*) FROM flights WHERE user_id=${userId})||'/'||(SELECT COUNT(*) FROM aircraft WHERE user_id=${userId})||'/'||(SELECT COUNT(*) FROM flight_tracks WHERE user_id=${userId})||'/'||(SELECT COUNT(*) FROM flight_source_provenance WHERE participant_user_id=${userId})||'/'||(SELECT COUNT(*) FROM flight_verifications WHERE signer_user_id=${userId})`);
 
-function connection(state:string,labels:[string,string]=["friend","friend"]){
+/** FRIEND is the instructor of SHARER unless a test says otherwise: only an instructor can be asked for a signature. */
+function connection(state:string,labels:[string,string]=["instructor","student"]){
   psql(`DELETE FROM pilot_connections WHERE id=${LINK} OR LEAST(requester_user_id,recipient_user_id)=${SHARER} AND GREATEST(requester_user_id,recipient_user_id)=${FRIEND}`);
   if(state==="none")return;
   const relationship=labels[0]==="instructor"?"recipient_instructor":labels[0]==="student"?"requester_instructor":"pilot";

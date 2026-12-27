@@ -63,7 +63,7 @@ export async function approveInstructorFlight(approvalId:number,form:FormData){
       RETURNING a.flight_id,a.student_user_id,a.record_revision,a.flight_hash
     ),signature AS(INSERT INTO flight_verifications(flight_id,flight_user_id,signer_user_id,verification_role,record_revision,flight_hash,credential_snapshot,payload_hash,server_signature,status,signed_at)
       SELECT flight_id,student_user_id,${userId},${verificationRole},record_revision,flight_hash,${JSON.stringify(credentialSnapshot)}::jsonb,flight_hash,${signature},'signed',NOW() FROM decision
-      ON CONFLICT(flight_id,record_revision,signer_user_id,verification_role) DO UPDATE SET credential_snapshot=EXCLUDED.credential_snapshot,payload_hash=EXCLUDED.payload_hash,server_signature=EXCLUDED.server_signature,status='signed',signed_at=NOW(),revoked_at=NULL,revocation_reason=''
+      ON CONFLICT(flight_id,record_revision,signer_user_id,verification_role) DO UPDATE SET flight_hash=EXCLUDED.flight_hash,credential_snapshot=EXCLUDED.credential_snapshot,payload_hash=EXCLUDED.payload_hash,server_signature=EXCLUDED.server_signature,status='signed',signed_at=NOW(),revoked_at=NULL,revocation_reason=''
         WHERE flight_verifications.status<>'signed' OR flight_verifications.flight_hash<>EXCLUDED.flight_hash
     ) SELECT flight_id FROM decision`,
     sql`UPDATE flight_participations p SET status='accepted',responded_at=COALESCE(p.responded_at,NOW()),decision_note=${note} WHERE p.approval_id=${approvalId} AND p.participant_user_id=${userId} AND p.status IN ('pending','accepted')
