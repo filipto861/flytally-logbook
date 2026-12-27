@@ -12,7 +12,7 @@ Private multi-user electronic pilot logbook (EASA Part-FCL oriented). Next.js 16
 | Current state and backlog | [ROADMAP.md](ROADMAP.md) |
 | Regulatory rules ↔ code, claims the product must never make | [docs/REGULATORY.md](docs/REGULATORY.md) |
 | UI tokens, components, accessibility, CSS debt | [docs/DESIGN.md](docs/DESIGN.md) |
-| Applied production SQL migrations | [sql/migrations/](sql/migrations/README.md) |
+| Production SQL migrations, applied and prepared | [sql/migrations/](sql/migrations/README.md) |
 
 Code, schema and tests are the source of truth. If a document disagrees with the code, fix the document. History lives in git (`git log`), not in documents.
 
@@ -48,11 +48,11 @@ PostgreSQL and browser tests need `DATABASE_URL=postgresql://flytally@127.0.0.1:
 
 ## Deployment
 
-Vercel git auto-deploy is **disabled** (`vercel.json`). Production deploys are manual and owner-approved. Merging to `main` does not deploy. Production schema changes are applied **before** deploying code that needs them, using reviewed scripts in `sql/migrations/` (preflight, migrate, postflight). The runtime (`lib/db-optimization.ts`) never creates a registry schema version (v21, v22, v23) itself: outside a disposable local test database it refuses to start until the reviewed script has been applied. New schema versions must follow the same schema-first pattern.
+Vercel git auto-deploy is **disabled** (`vercel.json`). Production deploys are manual and owner-approved. Merging to `main` does not deploy. Production schema changes are applied **before** deploying code that needs them, using reviewed scripts in `sql/migrations/` (preflight, migrate, postflight). The runtime (`lib/db-optimization.ts`) never creates the registry schema versions v21, v22 and v23 in a real database: until the reviewed script has been applied, every request that needs the database fails. It creates v21 only in the disposable local browser-test database, and v22 and v23 nowhere. New schema versions must follow the same schema-first pattern.
 
 ## Known debt (don't spread it; reduce it when you're working nearby)
 
-- About 1,150 unit tests. Most still assert **source text by regex** rather than behaviour. Since the 2026-11-22 triage, the remaining ones guard real invariants: SQL scoping, security, regulatory rules, certification, money and fail-closed handling. Presentation-only locks (UI text, CSS, layout, versions) were removed, and the browser specs cover UI. When you touch one of these tests, prefer replacing it with a behavioural test (call the function, or use the PostgreSQL/browser suites; `tests/integration/server-modules.ts` loads real server modules against the full production-like schema), and do not add new presentation-only text locks.
-- 47 global stylesheets with version-named layers and override specificity. See the [DESIGN debt section](docs/DESIGN.md#11-known-structural-debt-input-for-css-consolidation).
+- About 1,230 unit tests in 254 files. 192 of the files still read **source text** and match it by regex, rather than checking only behaviour. Since the 2026-11-22 triage, the remaining ones guard real invariants: SQL scoping, security, regulatory rules, certification, money and fail-closed handling. Presentation-only locks (UI text, CSS, layout, versions) were removed, and the browser specs cover UI. When you touch one of these tests, prefer replacing it with a behavioural test (call the function, or use the PostgreSQL/browser suites; `tests/integration/server-modules.ts` loads real server modules against a schema built by the real migrations), and do not add new presentation-only text locks.
+- 45 global stylesheets (plus Leaflet's) with version-named layers and override specificity. See the [DESIGN debt section](docs/DESIGN.md#11-known-structural-debt-input-for-css-consolidation).
 - Runtime schema initialisation is spread over `lib/db-optimization.ts` and many `lib/v*-schema.ts` modules.
 - Test and file names carry historical version prefixes (`v140-…`, `v380-…`). New files use descriptive names without version prefixes.
