@@ -75,3 +75,18 @@ test("printed rows show DRAFT outside any clipping and a date range is an extrac
   await expect(page.locator("h1").first()).toHaveText("PILOT LOGBOOK");
   await expect(page.locator("[data-print-coverage]").filter({hasText:"Not the complete logbook"})).toHaveCount(0);
 });
+
+test("printed records leave out the site footer",async({page})=>{
+  await loginBrowserPilot(page,"/flights");
+  for(const path of ["/print?from=2027-03-01&to=2027-03-02","/flights/9971/audit","/flights/9971/verification-report"]){
+    await page.emulateMedia({media:"screen"});
+    await page.goto(path);
+    const footer=page.getByRole("link",{name:"Feedback"});
+    await expect(footer,path).toBeVisible();
+    await page.emulateMedia({media:"print"});
+    await expect(footer,path).toBeHidden();
+    await expect(page.getByRole("navigation",{name:"Legal"}),path).toBeHidden();
+    await expect(page.getByText(/^FlyTally v\d/),path).toBeHidden();
+    await expect(page.locator("main"),path).toContainText("OK-E2E");
+  }
+});

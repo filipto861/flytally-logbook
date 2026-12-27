@@ -18,7 +18,7 @@ type State={error?:string;success?:string};
 type Action=(state:State,data:FormData)=>Promise<State>;
 const OWNER={id:9001,email:"owner@sign-in.test"},OTHER={id:9002,email:"other@sign-in.test"};
 const PASSWORD="Correct horse battery",NEXT_PASSWORD="Another long password";
-const WRONG="Invalid email or password.",LIMITED=/temporarily unavailable/;
+const WRONG="Invalid email or password.",LIMITED=/^Too many sign-in attempts\. Wait 15 minutes, then try again\.$/;
 
 // Every scrypt run is recorded, so tests can compare the work done and not the time taken.
 const scryptRuns:Array<{N?:number;r?:number;p?:number}>=[];
