@@ -152,6 +152,18 @@ function hasImplausibleAltitudeJumpWithin(points:KmlPoint[],startIndex:number,en
   return false;
 }
 
+const GAP_CLIMB_MAX_RATE_MPS=10;
+const GAP_CLIMB_CONFIRMED_M=20;
+/**
+ * ADS-B often loses an aircraft on the runway and finds it again well into the climb, so there is no
+ * sample in between. The climb is still believed when its rate is possible and the next sample
+ * confirms the height. A single altitude spike fails one of the two.
+ */
+function climbAcrossGap(points:KmlPoint[],index:number,climbEvidence:number){
+  const altitude=points[index].alt!,duration=seconds(points[index],points[climbEvidence]),next=points[climbEvidence+1]?.alt??null;
+  return duration>0&&(points[climbEvidence].alt!-altitude)/duration<=GAP_CLIMB_MAX_RATE_MPS&&next!==null&&next-altitude>=GAP_CLIMB_CONFIRMED_M;
+}
+
 /**
  * Detect a rolling touch-and-go that never becomes slow enough to create a
  * ground event. GPS altitude is deliberately only a secondary signal: the
@@ -183,7 +195,7 @@ function altitudeTouchAndGoIndices(points:KmlPoint[]){
       const value=points[cursor].alt;
       if(value!==null&&Number.isFinite(value)&&value>altitude&&seconds(points[cursor-1],points[cursor])>0){sustainedClimb=true;break}
     }
-    if(!sustainedClimb)continue;
+    if(!sustainedClimb&&!climbAcrossGap(points,index,climbEvidence))continue;
     if(hasImplausibleAltitudeJumpWithin(points,descentEvidence,climbEvidence))continue;
     candidates.push({index,altitude});
   }
