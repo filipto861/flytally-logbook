@@ -7,6 +7,7 @@ import { flightCertificationHash } from "../../lib/certification-integrity.ts";
 import { allocatedFunctionTimes } from "../../lib/easa-logbook.ts";
 import { actAs,actionResult,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
 import { renderPage } from "./render-page.ts";
+import { certifyOpenedNow,correctOpenedNow } from "./opened-record.ts";
 
 export const enabled=process.env.FLYTALLY_POSTGRES_INTEGRATION==="1";
 export const PILOT=9001,FRIEND=9002,THIRD=9003;
@@ -50,7 +51,9 @@ export async function prepare(){
   connect();
   shared=await importServerModule("app/(protected)/flights/shared-actions.ts");
   instructor=await importServerModule("app/(protected)/flights/instructor-actions.ts");
-  certification=await importServerModule("app/(protected)/flights/certification-actions.ts");
+  // The actions need the version the pilot was shown; these tests act on the record as it is stored now.
+  const actions=await importServerModule("app/(protected)/flights/certification-actions.ts") as typeof certification;
+  certification={...actions,certifyFlight:certifyOpenedNow(actions.certifyFlight),startCertifiedCorrection:correctOpenedNow(actions.startCertifiedCorrection)};
   ({deleteFlight}=await importServerModule<{deleteFlight:IdAction}>("app/(protected)/flights/actions.ts"));
   ({restoreDeletedFlightRecord:restore}=await importServerModule<{restoreDeletedFlightRecord:typeof restore}>("lib/flight-trash.ts"));
 }
