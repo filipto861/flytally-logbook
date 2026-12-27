@@ -9,10 +9,11 @@ const DATE="2026-07-09";
 const cleanup=`DELETE FROM flight_tracks WHERE user_id=9001 AND flight_id IN (SELECT id FROM flights WHERE user_id=9001 AND date='${DATE}'); DELETE FROM flights WHERE user_id=9001 AND date='${DATE}';`;
 
 /** A generated log: it starts in the cruise, loses coverage for 400 s just above its airfield, flies on and lands. */
-function track(){
-  const legs=[[600,150,900],[120,110,270],[400,0,270,"gap"],[100,110,600],[600,150,900],[120,110,250],[20,50,250],[120,0,250]],points=[];
-  let time=Date.parse(`${DATE}T10:00:00Z`),along=0,altitude=900;
-  const record=()=>{const angle=along/.9;points.push(`<trkpt lat="${(50+.9*Math.sin(angle)/111.2).toFixed(6)}" lon="${(14+.9*(1-Math.cos(angle))/71.5).toFixed(6)}"><ele>${altitude.toFixed(1)}</ele><time>${new Date(time).toISOString()}</time></trkpt>`)};
+const FROM_THE_AIR=[[600,150,900],[120,110,270],[400,0,270,"gap"],[100,110,600],[600,150,900],[120,110,250],[20,50,250],[120,0,250]];
+function track({legs=FROM_THE_AIR,lat=50,lon=14}={}){
+  const points=[];
+  let time=Date.parse(`${DATE}T10:00:00Z`),along=0,altitude=legs[0][2];
+  const record=()=>{const angle=along/.9;points.push(`<trkpt lat="${(lat+.9*Math.sin(angle)/111.2).toFixed(6)}" lon="${(lon+.9*(1-Math.cos(angle))/71.5).toFixed(6)}"><ele>${altitude.toFixed(1)}</ele><time>${new Date(time).toISOString()}</time></trkpt>`)};
   record();
   for(const [seconds,kmh,target,gap] of legs){const climb=(target-altitude)/seconds;for(let done=5;done<=seconds;done+=5){time+=5000;along+=kmh*5/3600;altitude+=climb*5;if(!gap||done===seconds)record()}}
   return{name:"generated.gpx",mimeType:"application/gpx+xml",buffer:Buffer.from(`<gpx><trk><trkseg>${points.join("")}</trkseg></trk></gpx>`)};
@@ -79,11 +80,11 @@ test("A log that starts in flight leaves the take-off to the pilot and asks abou
 });
 
 const lookup=request=>request.method()==="POST"&&(request.postData()??"").includes("airfieldPoints");
-async function openImport(page){
+async function openImport(page,file=track()){
   await loginBrowserPilot(page,"/flights/new");
   await page.getByRole("button",{name:"Import GPS track"}).click();
   const gps=page.locator("form.kml-wizard");
-  await gps.locator('input[name="kml"]').setInputFiles(track());
+  await gps.locator('input[name="kml"]').setInputFiles(file);
   await gps.locator('select[name="registration"]').selectOption("OK-E2E");
   await gps.locator('select[name="operationType"]').selectOption("SP");
   await gps.locator('select[name="engineType"]').selectOption("SE");
@@ -143,4 +144,36 @@ test("A restored entry does not turn a suggested landing total into a typed one"
   // The answer still decides the total.
   await gps.locator("[data-possible-landing]").getByRole("radio",{name:"No"}).check();
   await expect(part("starts")).toHaveValue("1");
+});
+
+test("A landing total typed in an entry of the previous version stays the pilot's",async({page})=>{
+  test.skip(!authenticatedBrowser,"GPS import requires the isolated browser database.");
+  let{gps,part}=await openImport(page);
+  await expect(gps.locator('[data-possible-landing="unanswered"]')).toHaveCount(1);
+  await part("starts").fill("5");
+  const kept=()=>page.evaluate(()=>Object.values(localStorage).find(value=>value.includes('"edited"'))??"");
+  await expect.poll(kept).toContain('"starts"');
+  // That version kept what was typed, but not the list for each flight.
+  await page.evaluate(()=>{for(const[key,value] of Object.entries(localStorage))if(value.includes('"edited"')){const draft=JSON.parse(value);delete draft.extra.edited;localStorage.setItem(key,JSON.stringify(draft))}});
+  const old=await kept();expect(old).toBe("");
+  await page.reload();
+  gps=page.locator("form.kml-wizard");part=name=>gps.locator(`[name="part_0_${name}"]`);
+  if(!await gps.isVisible())await page.getByRole("button",{name:"Import GPS track"}).click();
+  await gps.locator('input[name="kml"]').setInputFiles(track());
+  await gps.getByRole("button",{name:"Restore unsaved entry"}).click();
+  await expect(gps.getByText("Your entry was restored.")).toBeVisible();
+  await expect(part("starts")).toHaveValue("5");
+  expect((await part("entered").inputValue()).split(",")).toEqual(["starts"]);
+  await expect(gps.locator('[data-possible-landing="unanswered"]')).toHaveCount(0);
+});
+
+test("A gap at the take-off leaves the time blank and keeps the airport where the aircraft stood",async({page})=>{
+  test.skip(!authenticatedBrowser,"GPS import requires the isolated browser database.");
+  const GROUND=277,legs=[[120,0,GROUND],[400,100,900,"gap"],[600,150,900],[120,110,GROUND],[20,50,GROUND],[120,0,GROUND]];
+  const{gps,part}=await openImport(page,track({legs,lat:50.1314,lon:14.5256}));
+  await expect(gps.locator('[data-time-unknown="takeoff"]')).toContainText("has a gap at the take-off");
+  await expect(part("takeoff")).toHaveValue("");
+  await expect(part("departure")).toHaveValue("LKLT");
+  await expect(part("arrival")).toHaveValue("LKLT");
+  await expect(gps.locator("[data-airport-unknown]")).toHaveCount(0);
 });

@@ -109,7 +109,7 @@ type Options={
   describe?:(fields:DraftField[])=>string;
   /** Values that are not fields. Null means that there is nothing worth keeping yet. */
   extra?:()=>unknown;
-  restoreExtra?:(extra:unknown)=>void;
+  restoreExtra?:(extra:unknown,/** The fields the pilot typed or chose, by fieldId(). */own:string[])=>void;
   /** Added when a save gets no answer, for example the file size limit. */
   hint?:string;
   /** Why this entry cannot be restored at the moment, for example because its track file is missing. */
@@ -225,7 +225,7 @@ export function useFormDraft(options:Options):FormDraftControl{
     // The form as it was opened is the record as it is saved now.
     if(!touched.current||!baseline.current)baseline.current=snapshot(element);
     const record=baseline.current,newer=draft.version!==(latest.current.version??""),plan=planRestore(draft,record.fields,newer),dependent=newer?read(element,latest.current.sets).filter(field=>field.set!==undefined):[];
-    if(draft.extra!==undefined)latest.current.restoreExtra?.(draft.extra);
+    if(draft.extra!==undefined)latest.current.restoreExtra?.(draft.extra,draft.own);
     if(plan.groups.length)element.dispatchEvent(new CustomEvent<DraftPlan>(RESTORE_ROWS,{detail:plan}));
     await pause(50);
     const missing=await refill(element,plan.fields);
