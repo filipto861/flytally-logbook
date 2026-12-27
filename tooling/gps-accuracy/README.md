@@ -1,6 +1,6 @@
 # GPS detection accuracy
 
-Measures how well the GPS import finds take-offs, landings, touch-and-goes, flights, airports and night time, and fails when a change makes it worse. It runs the real code (`lib/track-processing.ts`, `lib/civil-twilight.ts`, `lib/airport-catalog.ts`) without a database or network.
+Measures how well the GPS import finds take-offs, landings, touch-and-goes, flights, airports and night time, and fails when a change makes it worse. It runs the real code (`lib/track-processing.ts`, `lib/gps-flight-detection.ts`, `lib/civil-twilight.ts`, `lib/airport-catalog.ts`) without a database or network.
 
 **Rule: measure first, change second.** The baseline describes the detector as it is, including its faults.
 
@@ -69,4 +69,4 @@ Never change the simulator and the detector in the same commit. Nobody could tel
 - True night time comes from the same solar formula as the product, so an error in that formula would not show.
 - The scenarios say nothing about how often each case happens in practice.
 
-Real tracks with known landing counts are still needed. They are private pilot data: never commit one unless its position and time are shifted and everything that identifies the pilot, aircraft, device or file is removed. Until then, keep them outside the repository. To add a cleaned one, append it to `TRACKS` in `repository-tracks.mjs`.
+Real tracks are private pilot data: never commit one unless its position and time are shifted and everything that identifies the pilot, aircraft, device or file is removed. Otherwise keep them outside the repository. To add a cleaned one, append it to `TRACKS` in `repository-tracks.mjs`.
