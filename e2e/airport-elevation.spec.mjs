@@ -101,7 +101,7 @@ test("Airport elevation add edit and clear preserves nullable persisted MSL valu
   await expectNoHorizontalOverflow(page);
 });
 
-test("Airport elevation server action refuses a cross-user forged edit",async({page,browser})=>{
+test("Airport elevation server action refuses a cross-user forged edit",async({page,browser,baseURL})=>{
   test.skip(!authenticatedBrowser,"Requires an explicitly isolated authenticated localhost browser database.");
   test.setTimeout(60_000);
   resetElevationFixture();
@@ -126,14 +126,14 @@ test("Airport elevation server action refuses a cross-user forged edit",async({p
   await expect(ownerRow).toContainText("345 ft MSL");
 
   // A second authenticated user must not see the first user's airport.
-  const other=await browser.newContext({baseURL:"http://127.0.0.1:3000"});
+  const other=await browser.newContext({baseURL});
   try{
     const otherPage=await other.newPage();
     await otherPage.goto("/login?returnTo=%2Fdatabase");
     await otherPage.getByLabel("Email").fill("browser-friend@example.test");
     await otherPage.getByLabel("Password").fill(process.env.FLYTALLY_BROWSER_PASSWORD||"FlyTally-Browser-2026!");
     await otherPage.getByRole("button",{name:"Sign in"}).click();
-    await expect(otherPage).toHaveURL("http://127.0.0.1:3000/database");
+    await expect(otherPage).toHaveURL("/database");
     await otherPage.goto("/database?view=airports");
     const custom=otherPage.locator(".u31-airport-panel").first();
     await expect(custom.locator("tbody tr").filter({hasText:"ZZAE2"})).toHaveCount(0);

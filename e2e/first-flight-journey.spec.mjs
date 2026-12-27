@@ -38,6 +38,9 @@ test.describe("first flight of a new pilot",()=>{
     const hash=createHash("sha256").update(INVITE).digest("base64url");
     runBrowserSql(`INSERT INTO auth_invites(email,token_hash,expires_at,created_by_user_id) VALUES('${INVITED}','${hash}',NOW()+INTERVAL '1 day',9001);`);
     await page.goto(`/join?token=${INVITE}`);
+    // The browser suite has no Google configuration, so the page offers only the password form.
+    await expect(page.getByRole("button",{name:"Create account"})).toBeVisible();
+    await expect(page.locator("main")).not.toContainText(/google|or create a password/i);
     const name=page.getByLabel("Name"),password=page.locator('input[name="password"]'),confirm=page.locator('input[name="confirm"]');
     await name.fill("Jana Nová");
     await password.fill("First-Flight-2026");
@@ -58,6 +61,24 @@ test.describe("first flight of a new pilot",()=>{
     await page.getByLabel("Password").fill(process.env.FLYTALLY_BROWSER_PASSWORD||"FlyTally-Browser-2026!");
     await page.getByRole("button",{name:"Sign in"}).click();
     await expect(page).toHaveURL(/\/dashboard/);
+  });
+
+  test("account settings do not offer Google sign-in while it is not configured",async({page})=>{
+    await loginBrowserPilot(page,"/profile",EMAIL);
+    await page.goto("/profile?view=account");
+    await expect(page.getByRole("heading",{name:"Change password"})).toBeVisible();
+    await expect(page.locator("main.u33-settings-workspace")).not.toContainText(/google/i);
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("a helicopter pilot without a recorded type is led to the aircraft page",async({page})=>{
+    runBrowserSql(`INSERT INTO pilot_licences(user_id,licence_type,licence_number,validity_mode,active) VALUES(${PILOT},'PPL(H)','CZ-H-1','unlimited',TRUE);`);
+    await loginBrowserPilot(page,"/credentials",EMAIL);
+    await page.goto("/credentials?view=recency");
+    const item=page.getByRole("article").filter({hasText:"Helicopter type evidence"});
+    await item.getByRole("link").click();
+    await expect(page.getByRole("heading",{name:"Your aircraft"})).toBeVisible();
+    await expect(page).toHaveURL(/\/database$/);
   });
 
   test("the dashboard leads from nothing to the first flight and licence, and then the list is gone",async({page})=>{
