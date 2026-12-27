@@ -52,9 +52,8 @@ test("E1.2 aircraft default operation prefills Manual and GPS but remains flight
     await page.goto("/flights/new");
     const manual=page.locator("#new-flight-manual-form");
     await manual.locator('select[name="registration"]').selectOption("OK-E2E");
-    const context=manual.locator("details.aircraft-context-section");
-    if(!(await context.getAttribute("open")))await context.locator("summary").click();
-    const manualOperation=manual.locator('select[name="operationType"]');
+    const manualOperation=manual.locator('.entry-section-primary select[name="operationType"]');
+    await expect(manualOperation).toBeVisible();
     await expect(manualOperation).toHaveValue("MP");
     await expect(manualOperation.locator("xpath=following-sibling::small")).toContainText("Aircraft default");
     await manualOperation.selectOption("SP");
