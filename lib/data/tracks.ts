@@ -3,6 +3,7 @@ import { sql } from "@/lib/db";
 import { getCatalogAirport } from "@/lib/airport-catalog";
 import { routePairKey } from "@/lib/route-filter";
 import {optionalGpsNumber} from "@/lib/gps-track-number";
+import { trackLegKm } from "@/lib/track-player-math";
 
 export type TrackPoint = { lat: number; lon: number; alt?: number; time?: string };
 export type MapTrack = {
@@ -27,7 +28,7 @@ function decodePoints(payload: unknown, maxPoints: number): TrackPoint[] {
       valid.push(point);
     }
     const segments:TrackPoint[][]=[];let segment:TrackPoint[]=[];
-    for(const point of valid){if(segment.length&&pointGap(segment.at(-1)!,point)>250){if(segment.length>=2)segments.push(segment);segment=[]}segment.push(point)}
+    for(const point of valid){if(segment.length&&trackLegKm(segment.at(-1)!,point)>250){if(segment.length>=2)segments.push(segment);segment=[]}segment.push(point)}
     if(segment.length>=2)segments.push(segment);
     const clean=(segments.sort((a,b)=>b.length-a.length)[0]??valid);
     if (clean.length <= maxPoints) return clean;
@@ -37,7 +38,6 @@ function decodePoints(payload: unknown, maxPoints: number): TrackPoint[] {
   } catch { return []; }
 }
 
-function pointGap(a:TrackPoint,b:TrackPoint){const p=Math.PI/180,dLat=(b.lat-a.lat)*p,dLon=(b.lon-a.lon)*p,q=Math.sin(dLat/2)**2+Math.cos(a.lat*p)*Math.cos(b.lat*p)*Math.sin(dLon/2)**2;return 12742.0176*Math.asin(Math.sqrt(q))}
 
 export type MapFilters={registration?:string;evidence?:string;airport?:string;route?:string;year?:string};
 export async function getOverviewTracks(userId: number, limit = 100,filters:MapFilters={}) {
