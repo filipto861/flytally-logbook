@@ -169,6 +169,31 @@ test.describe("first flight of a new pilot",()=>{
     await expect(profile.locator('select[name="aircraft_class"]')).toHaveValue("SEP");
   });
 
+  test("a licence form asks only for the date its validity stores, and stores it",async({page})=>{
+    await loginBrowserPilot(page,"/credentials",EMAIL);
+    await page.goto("/credentials?view=licences");
+    const create=page.locator("details.credential-create").filter({has:page.locator('input[name="licence_number"]')}),validity=create.getByLabel("Validity"),until=create.getByLabel("Valid until"),recency=create.getByLabel("Recency until");
+    await create.locator("summary").click();
+    await expect(validity).toHaveValue("unlimited");
+    await expect(until).toHaveCount(0);
+    await expect(recency).toHaveCount(0);
+    await validity.selectOption("recency");
+    await expect(recency).toBeVisible();
+    await expect(until).toHaveCount(0);
+    await validity.selectOption("date");
+    await expect(recency).toHaveCount(0);
+    await until.fill("2099-05-31");
+    await create.locator('input[name="licence_type"]').fill("PPL(A)");
+    await create.locator('input[name="licence_number"]').fill("TEST-DATE-1");
+    await expectNoHorizontalOverflow(page);
+    await create.getByRole("button",{name:"Add licence"}).click();
+    const card=page.locator("details.credential-card").filter({hasText:"TEST-DATE-1"});
+    await expect(card).toContainText("Valid until 2099-05-31");
+    await card.locator("summary").first().click();
+    await expect(card.getByLabel("Valid until").first()).toHaveValue("2099-05-31");
+    expect(browserSqlScalar(`SELECT validity_mode||'|'||valid_until FROM pilot_licences WHERE user_id=${PILOT}`)).toBe("date|2099-05-31");
+  });
+
   test("Operation is asked beside the role, starts empty and is saved as chosen",async({page})=>{
     addAircraft();
     await loginBrowserPilot(page,"/flights/new",EMAIL);

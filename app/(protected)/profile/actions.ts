@@ -25,7 +25,10 @@ const refresh=()=>{revalidatePath("/profile");revalidatePath("/credentials");rev
 const validityMode=(f:FormData)=>{const mode=s(f,"validity_mode");return mode==="unlimited"||mode==="recency"?mode:"date"};
 const licenceError=(f:FormData,type:string,number:string,mode:string)=>!type?"Enter the licence type.":!number?"Enter the licence number.":dateError(f,mode);
 const ratingError=(f:FormData,type:string,mode:string)=>!type?"Enter the rating or certificate type.":dateError(f,mode);
-const dateError=(f:FormData,mode:string)=>{const name=mode==="date"?"valid_until":mode==="recency"?"recency_until":"",value=name?s(f,name):"";return value&&!validIsoDate(value)?"Enter a valid date.":""};
+const VALIDITY_NAMES:Record<string,string>={unlimited:"Unlimited",date:"Expiry date",recency:"Recency"};
+/** A date that the chosen validity would not store is refused, never dropped. */
+const contradictingDate=(f:FormData,mode:string)=>{for(const[name,label,owner]of[["valid_until","Valid until","date"],["recency_until","Recency until","recency"]])if(mode!==owner&&s(f,name))return`You entered a “${label}” date, but Validity is set to “${VALIDITY_NAMES[mode]}”. Set Validity to “${VALIDITY_NAMES[owner]}” to save the date, or clear it. Nothing was saved.`;return""};
+const dateError=(f:FormData,mode:string)=>{const contradiction=contradictingDate(f,mode);if(contradiction)return contradiction;const name=mode==="date"?"valid_until":mode==="recency"?"recency_until":"",value=name?s(f,name):"";return value&&!validIsoDate(value)?"Enter a valid date.":""};
 const pilotMarker=(id:number)=>`FLYTALLY-PILOT-LICENCE:${id}`;
 
 async function syncPilotLicenceIdentity(userId:number,licenceId:number,input:{type:string;number:string;scope:string;address:string;mode:string;validUntil:string;recencyUntil:string}){
@@ -92,7 +95,7 @@ export async function archivePilotCredential(f:FormData){const{userId}=await req
 
 function documentPayload(f:FormData,mode:string){return JSON.stringify({kind:"flytally_document",number:s(f,"document_number").slice(0,100),authority:s(f,"authority").slice(0,120),issuedDate:s(f,"issued_date").slice(0,10),detail:s(f,"detail").slice(0,120),validityMode:mode,note:s(f,"document_note").slice(0,1000)})}
 export async function addDocumentCredential(f:FormData):Promise<FormResult>{
-  const{userId}=await requireUser(),preset=s(f,"document_type").slice(0,100),custom=s(f,"custom_label").slice(0,100),label=(custom||preset||"Document"),mode=validityMode(f),expiry=mode==="unlimited"?"9999-12-31":s(f,"valid_until");if(!expiry)return{error:"Enter the date this document is valid until, or mark it as unlimited."};
+  const{userId}=await requireUser(),preset=s(f,"document_type").slice(0,100),custom=s(f,"custom_label").slice(0,100),label=(custom||preset||"Document"),mode=validityMode(f),expiry=mode==="unlimited"?"9999-12-31":s(f,"valid_until"),contradiction=contradictingDate(f,mode);if(contradiction)return{error:contradiction};if(!expiry)return{error:"Enter the date this document is valid until, or mark it as unlimited."};
   const warningDays=Math.max(1,Number(s(f,"warning_days"))||30),note=documentPayload(f,mode);
   const added=await addOnce(userId,sql`WITH added AS(
       INSERT INTO user_expiries(user_id,category,label,expiry_date,warning_days,note,active,created_at,updated_at)
@@ -103,7 +106,7 @@ export async function addDocumentCredential(f:FormData):Promise<FormResult>{
   refresh();return added?{success:"Document saved."}:alreadySaved("/credentials?view=documents","documents");
 }
 export async function saveDocumentCredential(f:FormData):Promise<FormResult>{
-  const{userId}=await requireUser(),id=Number(s(f,"id")),label=s(f,"label").slice(0,100),mode=validityMode(f),expiry=mode==="unlimited"?"9999-12-31":s(f,"valid_until"),version=formVersion(f);if(!id)return{error:"Invalid document."};if(!label)return{error:"Enter the document name."};if(!expiry)return{error:"Enter the date this document is valid until, or mark it as unlimited."};
+  const{userId}=await requireUser(),id=Number(s(f,"id")),label=s(f,"label").slice(0,100),mode=validityMode(f),expiry=mode==="unlimited"?"9999-12-31":s(f,"valid_until"),version=formVersion(f);if(!id)return{error:"Invalid document."};if(!label)return{error:"Enter the document name."};const contradiction=contradictingDate(f,mode);if(contradiction)return{error:contradiction};if(!expiry)return{error:"Enter the date this document is valid until, or mark it as unlimited."};
   const rows=await sql`UPDATE user_expiries SET category='Document',label=${label},expiry_date=${expiry||"9999-12-31"},warning_days=${Math.max(1,Number(s(f,"warning_days"))||30)},note=${documentPayload(f,mode)},active=1,updated_at=NOW() WHERE id=${id} AND user_id=${userId} AND xmin::text=${version} RETURNING xmin::text row_xmin` as Array<{row_xmin:string}>;if(!rows[0])return staleRecord("document");refresh();return{success:"Document saved.",version:rows[0].row_xmin};
 }
 
