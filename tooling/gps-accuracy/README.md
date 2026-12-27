@@ -46,11 +46,27 @@ run --quiet --perturb --seeds=8 --noise-position=6 --noise-altitude=12 --out=too
 | Metric | May get worse by |
 |---|---|
 | touch-and-go precision, recall and "shown", exact landing count, number of flights, departure and arrival airport | 0.02 |
+| share of logs with too many landings, share of logs without a take-off or landing time | 0.02 |
 | 95th percentile error of take-off and landing time | 5 s |
 | 95th percentile error of air time | 0.5 min |
 | invented take-offs and landings (a time for something that is not in the log) | 0 |
 
 It also fails when the detector throws or gets a repository track wrong that it used to get right. When a time or precision becomes unknown for a whole sampling, it only prints a note, because not guessing can be the right answer. It does not check the other single scenarios, block time, night time or wrongly chosen airports. Compare those in the tables.
+
+## Known weak points
+
+Exact landing count of single scenarios over all samplings, for the detector before the work on real tracks (2026-12) and for the current baseline. The gate does not check these scenarios one by one, except `stop_in_gap_c172`.
+
+| Scenario | Before | Now | Why |
+|---|---|---|---|
+| `stop_in_gap_c172` | 0.46 | 0.09 | A stop that nobody saw is always a question. "Shown" is 0.81. |
+| `heli_3_offairport` | 0.64 | 0.49 | Landings away from every airfield are questions. "Shown" is 0.58, because a landing that ends a split part and has no time cannot be matched and counts as missed here. |
+| `two_flights` | 0.90 | 0.86 | With coverage gaps the stop between the flights becomes a question. |
+| `lowpass_5m_slow_ul` | 0.51 | 0.49 | A low pass at touchdown height is told from a touch-and-go only by its speed, and only with a sample at least every 8 s. With sparser samples it is counted as a landing. |
+
+- `goaround_15m` (0.47 to 0.66), `goaround_15m_ul` (0.51 to 0.57) and `taxi_back2_c172` (0.74 to 0.84) got better, but every third go-around at 15 m is still counted as a landing. The baseline of commit c38aef8 was worse than "before" for all of these scenarios; its message names only `stop_in_gap_c172`.
+- **Unknown times.** Of the complete aeroplane logs, `adsb_typ` leaves the take-off unknown in 46 % and the landing in 52 %, `adsb_low` in 92 % and 98 %. In all of them the simulated receiver never sees the aircraft on the ground. Where it does, no complete aeroplane log loses its times.
+- A helicopter that lands away from every airfield, higher than anywhere else in the log, gets no landing time (`heli_1_offairport`: 44 % unknown, 17 % in the baseline before): without an elevation a landing cannot be told from a hover.
 
 ## Change the baseline
 

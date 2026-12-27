@@ -60,6 +60,8 @@ What a track suggests is stored only after the pilot reviewed it (`lib/gps-impor
 
 `lib/track-processing.ts` finds movement patterns in the points alone; `detectGpsFlight()` (`lib/gps-flight-detection.ts`) decides what they mean. A touch-and-go counts only within 2.5 km of an airfield or of the flight's own take-off or landing place, and only down at ground level. A take-off or landing that the track does not contain has no time. A stop hidden in a coverage gap is a question to the pilot, never a counted landing. The browser does not hold the airport catalogue: the review sends the few positions that matter to `detectTrackAirports()`, which returns the airfields near them, including the pilot's own (`lib/track-airfields.ts`). When that lookup fails, nothing that depends on it is counted.
 
+The import form cannot save before the airfield lookup has ended, and `importKmlFlight()` runs the same detection again: it refuses an unanswered possible landing and a time that the track does not contain, unless the pilot entered it (`detectionProblem()` in `lib/gps-import-review.ts`). No airport is filled in for a take-off or landing that the track does not contain.
+
 Judge every change to GPS detection with `npm run test:gps-accuracy`. It measures the real detector on simulated flights with known landings and fails when the result is worse than the committed baseline. It is not a real-world accuracy figure. See [tooling/gps-accuracy](tooling/gps-accuracy/README.md).
 
 ## Collaboration
