@@ -112,7 +112,9 @@ test("3.5.1 preserves a genuine flat-altitude stop-and-go speed event as HIGH",(
   assert.equal(events[0].confidence,"high");
 });
 
-test("3.5.1 intentionally does not auto-recover the confirmed +11-point missed T&G shape",()=>{
-  assert.deepEqual(touchAndGoEvents(knownMissedWindowShape),[]);
-  assert.equal(landingCount(knownMissedWindowShape),1);
+// Until detection looked 60 seconds instead of ten samples ahead, this real touch-and-go shape was a known miss.
+test("detects a touch-and-go whose climb only shows eleven points later",()=>{
+  const events=touchAndGoEvents(knownMissedWindowShape);
+  assert.deepEqual(events.map(event=>[event.index,event.signal]),[[11,"altitude"]]);
+  assert.equal(landingCount(knownMissedWindowShape),2);
 });

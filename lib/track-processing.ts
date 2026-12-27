@@ -171,7 +171,42 @@ export function groundFlags(points:KmlPoint[],speed:number[]){
   return flagged;
 }
 
-function groundEvents(points:KmlPoint[]){const speed=speeds(points),events:Array<{start:number;end:number;duration:number}>=[];let start=-1;for(let i=2;i<speed.length-2;i++){const slow=speed[i]<20;if(slow&&start<0&&speed.slice(Math.max(0,i-10),i).some(value=>value>42))start=i;if(start>=0&&!slow&&speed.slice(i,Math.min(speed.length,i+10)).some(value=>value>42)){const duration=seconds(points[start],points[i]);if(duration>0)events.push({start,end:i,duration});start=-1}}return events}
+/** A long gap in which the aircraft hardly moved. It may have stood on the ground, or flown a circuit unseen. */
+const STILL_GAP_MIN_SECONDS=90;
+const STILL_GAP_MAX_KMH=25;
+export function isStillGap(points:KmlPoint[],index:number){
+  if(index<1)return false;
+  const duration=seconds(points[index-1],points[index]);
+  return duration>=STILL_GAP_MIN_SECONDS&&haversineKm(points[index-1],points[index])/duration*3600<=STILL_GAP_MAX_KMH;
+}
+/**
+ * How far to look around a point. A phone logs every second and ADS-B every 5 to 30 s, so the window is
+ * measured in time, with a few samples at least. A gap in which the aircraft stood still takes no
+ * window time: the descent before it and the climb after it belong together. A sample without a time
+ * counts as six seconds.
+ */
+const EVIDENCE_WINDOW_SECONDS=60;
+const EVIDENCE_MIN_SAMPLES=3;
+/** Two patterns this close are one touchdown seen twice, for example when a noisy log moves during a stop. */
+const SAME_TOUCHDOWN_SECONDS=60;
+const UNTIMED_SAMPLE_SECONDS=6;
+function evidenceClock(points:KmlPoint[]){
+  let clock=0;
+  return points.map((point,index)=>{
+    if(index&&!isStillGap(points,index))clock+=hasUsableTime(point)&&hasUsableTime(points[index-1])?seconds(points[index-1],point):UNTIMED_SAMPLE_SECONDS;
+    return clock;
+  });
+}
+function evidenceWindow(clock:number[],index:number){
+  let start=index,end=index;
+  while(start>0&&(index-start<EVIDENCE_MIN_SAMPLES||clock[index]-clock[start-1]<=EVIDENCE_WINDOW_SECONDS))start--;
+  while(end<clock.length-1&&(end-index<EVIDENCE_MIN_SAMPLES||clock[end+1]-clock[index]<=EVIDENCE_WINDOW_SECONDS))end++;
+  return{start,end};
+}
+
+/** Flight splitting looks ten samples around a stop, touch-and-go detection looks the evidence window around it. */
+const splitWindow=(points:KmlPoint[],index:number)=>({start:Math.max(0,index-10),end:Math.min(points.length,index+10)-1});
+function groundEvents(points:KmlPoint[],window:(index:number)=>{start:number;end:number}){const speed=speeds(points),events:Array<{start:number;end:number;duration:number}>=[];let start=-1;for(let i=2;i<speed.length-2;i++){const slow=speed[i]<20;if(slow&&start<0&&speed.slice(window(i).start,i).some(value=>value>42))start=i;if(start>=0&&!slow&&speed.slice(i,window(i).end+1).some(value=>value>42)){const duration=seconds(points[start],points[i]);if(duration>0)events.push({start,end:i,duration});start=-1}}return events}
 
 /**
  * Rolling T&G validation must only use altitude continuity from the physical
@@ -209,11 +244,11 @@ function climbAcrossGap(points:KmlPoint[],index:number,climbEvidence:number){
  */
 function altitudeTouchAndGoIndices(points:KmlPoint[]){
   if(points.length<10||points.filter(point=>point.alt!==null&&Number.isFinite(point.alt)).length<8)return[];
-  const speed=speeds(points),candidates:Array<{index:number;altitude:number}>=[];
+  const speed=speeds(points),clock=evidenceClock(points),candidates:Array<{index:number;altitude:number}>=[];
   for(let index=4;index<points.length-4;index++){
     const altitude=points[index].alt,rollingSpeed=speed[index];
     if(altitude===null||!Number.isFinite(altitude)||rollingSpeed<TOUCH_AND_GO_MIN_SPEED_KMH||rollingSpeed>TOUCH_AND_GO_MAX_SPEED_KMH)continue;
-    const leftStart=Math.max(0,index-10),rightEnd=Math.min(points.length-1,index+10);
+    const {start:leftStart,end:rightEnd}=evidenceWindow(clock,index);
     const left=points.slice(leftStart,index).map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value));
     const right=points.slice(index+1,rightEnd+1).map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value));
     if(left.length<3||right.length<3)continue;
@@ -238,7 +273,7 @@ function altitudeTouchAndGoIndices(points:KmlPoint[]){
   const events:number[]=[];
   for(const candidate of candidates){
     const previous=events.at(-1);
-    if(previous!==undefined&&candidate.index-previous<8){if(candidate.altitude<(points[previous].alt??Infinity))events[events.length-1]=candidate.index}
+    if(previous!==undefined&&clock[candidate.index]-clock[previous]<=SAME_TOUCHDOWN_SECONDS){if(candidate.altitude<(points[previous].alt??Infinity))events[events.length-1]=candidate.index}
     else events.push(candidate.index);
   }
   return events;
@@ -299,7 +334,7 @@ export function suggestedSplits(points:KmlPoint[]){
     // endpoints close enough to be compatible with a ground turnaround.
     if((gap>=5400&&endpoint<=50)||(gap>=3600&&endpoint<=12)||(gap>=1200&&endpoint<=3))out.push(i-1);
   }
-  for(const event of groundEvents(points))if(event.duration>=90)out.push(Math.round((event.start+event.end)/2));
+  for(const event of groundEvents(points,index=>splitWindow(points,index)))if(event.duration>=90)out.push(Math.round((event.start+event.end)/2));
   return consolidateGroundCuts(points,out);
 }
 export type SplitSuggestion={index:number;reason:string;gapMinutes:number|null;endpointKm:number|null};
@@ -321,9 +356,15 @@ function credibleTouchAndGoGroundEvent(points:KmlPoint[],event:{start:number;end
 }
 
 export function touchAndGoEvents(track:KmlPoint[]):TouchAndGoEvent[]{
-  const points=withoutGroundFlags(track);
-  const events=groundEvents(points).filter(event=>event.duration>5&&event.duration<90&&credibleTouchAndGoGroundEvent(points,event)).map<TouchAndGoEvent>(event=>{const index=Math.round((event.start+event.end)/2);return{index,time:points[index]?.time||null,signal:"speed",confidence:"high"}});
-  for(const index of altitudeTouchAndGoIndices(points))if(!events.some(event=>Math.abs(event.index-index)<=10))events.push({index,time:points[index]?.time||null,signal:"altitude",confidence:"medium"});
+  const points=withoutGroundFlags(track),clock=evidenceClock(points);
+  const sameTouchdown=(a:number,b:number)=>Math.abs(clock[a]-clock[b])<=SAME_TOUCHDOWN_SECONDS;
+  const events:TouchAndGoEvent[]=[];
+  for(const event of groundEvents(points,index=>evidenceWindow(clock,index))){
+    if(event.duration<=5||event.duration>=90||!credibleTouchAndGoGroundEvent(points,event))continue;
+    const index=Math.round((event.start+event.end)/2);
+    if(!events.some(other=>sameTouchdown(other.index,index)))events.push({index,time:points[index]?.time||null,signal:"speed",confidence:"high"});
+  }
+  for(const index of altitudeTouchAndGoIndices(points))if(!events.some(event=>sameTouchdown(event.index,index)))events.push({index,time:points[index]?.time||null,signal:"altitude",confidence:"medium"});
   return events.sort((a,b)=>a.index-b.index);
 }
 export function landingCount(points:KmlPoint[]){return Math.max(1,1+touchAndGoEvents(points).length)}

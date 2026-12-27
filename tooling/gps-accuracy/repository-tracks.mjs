@@ -55,7 +55,7 @@ const TRACKS = [
   ["flat-altitude stop-and-go", reliability.genuineFlatAltitudeStopAndGo(), 1, "synthetic"],
   ["circuit", processing.circuitTrack(), 1, "synthetic"],
   ["fast low pass, 170 km/h", processing.circuitTrack(170), 0, "synthetic"],
-  // The unit test asserts that today's detector misses this one; it was a real touch-and-go shape.
+  // Missed until detection measured its window in seconds; it was a real touch-and-go shape.
   ["known missed +11 points", reliability.knownMissedWindowShape, 1, "test shape, known miss"],
 ];
 

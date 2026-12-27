@@ -39,7 +39,7 @@ run --quiet --perturb --seeds=8 --noise-position=6 --noise-altitude=12 --out=too
 - Ten of the scenarios (`REAL_PATTERNS`) rebuild what goes wrong in real ADS-B exports: a coverage gap around the touchdown, altitude 0 used as an "on the ground" flag, height changes and low approaches far from any airfield, a full stop hidden in a gap, and a log that starts or ends in flight. They are generated, not traced.
 - A *possible* landing, which the review only asks the pilot about, counts neither as found nor as false. It is reported as "asked", and "shown" is the recall including such questions.
 - "Complete aeroplane logs" are the 43 scenarios of powered aeroplanes flying between airfields. Gliders, helicopters, a balloon, truncated logs and a log that continues in a car are only in "all scenarios".
-- 12 short tracks from the repository's unit tests (`repository-tracks.mjs`). One is a known miss.
+- 12 short tracks from the repository's unit tests (`repository-tracks.mjs`).
 
 `gate.mjs` compares each sampling, for both groups, and each of the `REAL_PATTERNS` scenarios:
 

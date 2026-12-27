@@ -1,4 +1,4 @@
-import { flightEnvelope,groundFlags,haversineKm,speeds,touchAndGoEvents,withoutGroundFlags,type FlightEnvelope,type KmlPoint,type TouchAndGoEvent } from "./track-processing.ts";
+import { flightEnvelope,groundFlags,haversineKm,isStillGap,speeds,touchAndGoEvents,withoutGroundFlags,type FlightEnvelope,type KmlPoint,type TouchAndGoEvent } from "./track-processing.ts";
 
 // Decides what a track says about one flight: which take-off and landing it contains and which
 // landing-like patterns are landings. track-processing.ts finds movement patterns in the track alone.
@@ -126,11 +126,8 @@ function touchdownLevel(points:KmlPoint[],event:TouchAndGoEvent,own:KmlPoint[],g
   return room(event.index)||room(event.index+1)?"hidden":"above";
 }
 
-const HIDDEN_STOP_MIN_SECONDS=90;
-const HIDDEN_STOP_MAX_KMH=25;
 const HIDDEN_STOP_MAX_HEIGHT_M=45;
 const FLYING_KMH=70,FLYING_MIN_SECONDS=30;
-const nearlyStationaryGap=(points:KmlPoint[],index:number)=>gapSeconds(points,index)>=HIDDEN_STOP_MIN_SECONDS&&legSpeed(points,index)!<=HIDDEN_STOP_MAX_KMH;
 /**
  * Coverage gaps in which the aircraft may have landed, stopped and taken off again: it hardly moved
  * for a while, was low on both sides and flew before and after. The number is the index after the gap.
@@ -140,7 +137,7 @@ function hiddenStops(points:KmlPoint[],groundAt:GroundReference,flagged:boolean[
   let before=0,after=flying.reduce((a,b)=>a+b,0);const stops:number[]=[];
   for(let index=1;index<points.length;index++){
     before+=flying[index-1];after-=flying[index-1];
-    if(!nearlyStationaryGap(points,index)||before<FLYING_MIN_SECONDS||after<FLYING_MIN_SECONDS)continue;
+    if(!isStillGap(points,index)||before<FLYING_MIN_SECONDS||after<FLYING_MIN_SECONDS)continue;
     const down=[index-1,index].every(at=>{
       if(flagged[at])return true;
       const ground=groundAt(points[at]),altitude=points[at].alt;
@@ -154,7 +151,7 @@ function hiddenStops(points:KmlPoint[],groundAt:GroundReference,flagged:boolean[
 /** Positions for which the airfields must be known before detectGpsFlight() can decide. */
 export function airfieldLookupPoints(points:KmlPoint[]):Position[]{
   if(!points.length)return[];
-  const {takeoffIndex,landingIndex}=flightEnvelope(points),gaps=points.flatMap((_,index)=>index&&nearlyStationaryGap(points,index)?[index-1,index]:[]);
+  const {takeoffIndex,landingIndex}=flightEnvelope(points),gaps=points.flatMap((_,index)=>isStillGap(points,index)?[index-1,index]:[]);
   const indices=[0,points.length-1,takeoffIndex,landingIndex,...touchAndGoEvents(points).map(event=>event.index),...gaps];
   return[...new Set(indices)].map(index=>({lat:points[index].lat,lon:points[index].lon}));
 }
@@ -171,7 +168,10 @@ export function detectGpsFlight(points:KmlPoint[],airfields:Airfield[]|null):Gps
   const takeoffMissing=missingEdge(points,movement.takeoffIndex,true,groundAt,speed,flagged),landingMissing=missingEdge(points,movement.landingIndex,false,groundAt,speed,flagged);
   const envelope={...movement,...takeoffMissing?{takeoffUtc:null,offBlockUtc:null}:{},...landingMissing?{landingUtc:null,onBlockUtc:null}:{}};
   const own=[...takeoffMissing?[]:[points[movement.takeoffIndex]],...landingMissing?[]:[points[movement.landingIndex]]];
+  const firstTouch=takeoffMissing?0:movement.takeoffIndex+1,lastTouch=landingMissing?points.length-1:movement.landingIndex-1;
   for(const event of touchAndGoEvents(points)){
+    // Altitude noise while taxiing looks like a small circuit.
+    if(event.index<firstTouch||event.index>lastTouch)continue;
     const place=points[event.index],ask=(reason:PossibleLandingReason)=>possible.push({index:event.index,time:event.time,reason});
     const level=touchdownLevel(points,event,own,groundAt);
     if(level==="above"){ignored++;continue}
