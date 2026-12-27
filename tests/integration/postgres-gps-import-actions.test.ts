@@ -13,7 +13,7 @@ const PILOT=9001;
 type State={error?:string;success?:string;redirectTo?:string;trackDateMismatch?:boolean};
 type Action=(state:State,form:FormData)=>Promise<State>;
 type FlightAction=(id:number,state:State,form:FormData)=>Promise<State>;
-let flights:{createFlight:Action;updateFlight:FlightAction;importKmlFlight:Action;attachKmlTrack:FlightAction;applyGpsTimes:FlightAction;redetectFlightAirports:FlightAction};
+let flights:{createFlight:Action;updateFlight:FlightAction;importKmlFlight:Action;attachKmlTrack:FlightAction;applyGpsTimes:FlightAction;redetectFlightAirports:FlightAction;detectTrackAirports:(requests:unknown[])=>Promise<{parts:Array<{airfields:Array<{lat:number;lon:number;elevationM:number|null}>|null}>}>};
 let certifyFlight:(id:number,form:FormData)=>Promise<void>;
 
 function psql(statement:string){
@@ -38,13 +38,13 @@ function draft(columns:Record<string,string|number>={}){
   return id;
 }
 
-type Track={takeoff?:string;landing?:string;date?:string;timed?:boolean;route?:string;after?:number};
+type Track={takeoff?:string;landing?:string;date?:string;timed?:boolean;route?:string;after?:number;/** Minutes after the take-off (before the landing) when the log starts (ends). */fromAir?:number;toAir?:number};
 /** A 10-second GPX log that ends near LKLT-like coordinates: standing, airborne, standing again. */
-function gpx({takeoff="12:05",landing="12:55",date="2026-10-20",timed=true,route="",after=2}:Track={}){
+function gpx({takeoff="12:05",landing="12:55",date="2026-10-20",timed=true,route="",after=2,fromAir=0,toAir=0}:Track={}){
   const at=(time:string)=>Date.parse(`${date}T${time}:00Z`),start=at(takeoff),end=at(landing),points:string[]=[];let lat=50;
   for(let time=start-120_000;time<=end+after*60_000;time+=10_000){
     const airborne=time>=start&&time<end;
-    points.push(`<trkpt lat="${lat.toFixed(6)}" lon="14.0"><ele>${airborne?700:250}</ele>${timed?`<time>${new Date(time).toISOString()}</time>`:""}</trkpt>`);
+    if((!fromAir||time>=start+fromAir*60_000)&&(!toAir||time<=end-toAir*60_000))points.push(`<trkpt lat="${lat.toFixed(6)}" lon="14.0"><ele>${airborne?700:250}</ele>${timed?`<time>${new Date(time).toISOString()}</time>`:""}</trkpt>`);
     if(airborne)lat+=0.0045;
   }
   return new File([`<gpx version="1.1">${route}<trk><trkseg>${points.join("")}</trkseg></trk></gpx>`],"track.gpx",{type:"application/gpx+xml"});
@@ -266,4 +266,33 @@ test("airports are detected only from a track of the flight's date",{skip:!enabl
   await run(flights.attachKmlTrack(route,{},attachForm(gpx({timed:false}))));
   assert.match((await detect(route)).error??"",/no usable UTC times/);
   assert.deepEqual([row(other),row(route)],[before,routeBefore]);
+});
+
+test("times that the track does not contain stay blank",{skip:!enabled},async()=>{
+  const apply=(id:number)=>run(flights.applyGpsTimes(id,{},new FormData())),times=(id:number)=>[row(id).off_block,row(id).takeoff,row(id).landing,row(id).on_block];
+  const late=draft();
+  const filled=await run(flights.attachKmlTrack(late,{},attachForm(gpx({fromAir:10}),"fillBlank")));
+  assert.match(filled.success??"",/starts in flight, so it does not contain the take-off\. The times it cannot give were left blank/);
+  assert.deepEqual(times(late),["","","12:55","13:00"]);
+  assert.match((await apply(late)).error??"",/not applied\. The track starts in flight/);
+  assert.deepEqual(times(late),["","","12:55","13:00"]);
+
+  const early=draft({off_block:"11:58",takeoff:"12:04"});
+  await run(flights.attachKmlTrack(early,{},attachForm(gpx({toAir:10}),"fillBlank")));
+  assert.deepEqual(times(early),["11:58","12:04","",""]);
+  assert.match((await apply(early)).error??"",/ends in flight, so it does not contain the landing/);
+  assert.deepEqual(times(early),["11:58","12:04","",""]);
+});
+
+test("the browser gets the airfields near its positions, with the pilot's own and nobody else's",{skip:!enabled},async()=>{
+  const place={lat:-48.2,lon:-120.4},ask=async(airfieldPoints:unknown)=>(await flights.detectTrackAirports([{departureCandidates:[],arrivalCandidates:[],airfieldPoints}])).parts[0].airfields;
+  assert.deepEqual(await ask([place]),[],"open ocean");
+  const other=Number(psql("SELECT MIN(id) FROM users WHERE id<>9001"));assert.ok(other,"the fixture has a second user");
+  const add=(user:number,ident:string,lat:number,columns="",values="")=>psql(`INSERT INTO airports(user_id,ident,name,latitude_deg,longitude_deg,elevation_ft,source,active${columns}) VALUES(${user},'${ident}','Strip',${lat},${place.lon},1000,'custom',1${values})`);
+  try{
+    add(PILOT,"ZZOWN",place.lat+.01);add(PILOT,"ZZFAR",place.lat+.05);add(PILOT,"ZZCLO",place.lat,",closed",",1");add(other,"ZZOTH",place.lat);
+    const found=await ask([place]);
+    assert.deepEqual(found?.map(({lat,elevationM})=>[lat,Math.round(elevationM??0)]),[[place.lat+.01,305]]);
+  }finally{psql("DELETE FROM airports WHERE ident IN ('ZZOWN','ZZFAR','ZZCLO','ZZOTH')")}
+  for(const broken of [undefined,[{lat:91,lon:0}],[null],Array.from({length:501},()=>place)])assert.equal(await ask(broken),null,"unknown is not the same as none");
 });

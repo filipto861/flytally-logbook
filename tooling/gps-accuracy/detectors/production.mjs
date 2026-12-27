@@ -23,9 +23,10 @@ export function detect(points, { fixture = false } = {}) {
     importable: parts.every(track.hasAirborneMovement),
     quality: track.trackQuality(points),
     parts: parts.map((part) => {
-      const { envelope, touches, possible } = fixture
+      const found = fixture
         ? { envelope: track.flightEnvelope(part), touches: track.touchAndGoEvents(part), possible: [] }
         : flight.detectGpsFlight(part, airfieldsFor(part));
+      const { envelope, touches, possible } = found;
       return {
         takeoffUtc: envelope.takeoffUtc,
         landingUtc: envelope.landingUtc,
@@ -37,7 +38,7 @@ export function detect(points, { fixture = false } = {}) {
         date: utcParts(envelope.offBlockUtc)?.date ?? null,
         depCandidates: envelope.departureCandidates,
         arrCandidates: envelope.arrivalCandidates,
-        dayNight: twilight.gpsLandingDayNightSuggestion(part),
+        dayNight: twilight.gpsLandingDayNightSuggestion(part, found),
         night: twilight.gpsNightMinutesSuggestion(part),
       };
     }),

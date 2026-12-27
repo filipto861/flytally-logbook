@@ -1,0 +1,79 @@
+import { test,expect } from "@playwright/test";
+import { answerPilotFlying,expectNoHorizontalOverflow,loginBrowserPilot } from "./browser-actions.mjs";
+import { browserSqlScalar,runBrowserFlightFixtureCleanup } from "./browser-db.mjs";
+import { openGpsTrackReview } from "./gps-actions.mjs";
+
+// What a GPS log does not show is asked, not filled in.
+const authenticatedBrowser=process.env.FLYTALLY_AUTH_BROWSER==="1";
+const DATE="2026-07-09";
+const cleanup=`DELETE FROM flight_tracks WHERE user_id=9001 AND flight_id IN (SELECT id FROM flights WHERE user_id=9001 AND date='${DATE}'); DELETE FROM flights WHERE user_id=9001 AND date='${DATE}';`;
+
+/** A generated log: it starts in the cruise, loses coverage for 400 s just above its airfield, flies on and lands. */
+function track(){
+  const legs=[[600,150,900],[120,110,270],[400,0,270,"gap"],[100,110,600],[600,150,900],[120,110,250],[20,50,250],[120,0,250]],points=[];
+  let time=Date.parse(`${DATE}T10:00:00Z`),along=0,altitude=900;
+  const record=()=>{const angle=along/.9;points.push(`<trkpt lat="${(50+.9*Math.sin(angle)/111.2).toFixed(6)}" lon="${(14+.9*(1-Math.cos(angle))/71.5).toFixed(6)}"><ele>${altitude.toFixed(1)}</ele><time>${new Date(time).toISOString()}</time></trkpt>`)};
+  record();
+  for(const [seconds,kmh,target,gap] of legs){const climb=(target-altitude)/seconds;for(let done=5;done<=seconds;done+=5){time+=5000;along+=kmh*5/3600;altitude+=climb*5;if(!gap||done===seconds)record()}}
+  return{name:"generated.gpx",mimeType:"application/gpx+xml",buffer:Buffer.from(`<gpx><trk><trkseg>${points.join("")}</trkseg></trk></gpx>`)};
+}
+
+test("A log that starts in flight leaves the take-off to the pilot and asks about a hidden stop",async({page})=>{
+  test.skip(!authenticatedBrowser,"GPS import requires the isolated browser database.");
+  runBrowserFlightFixtureCleanup(cleanup);
+  try{
+    await loginBrowserPilot(page,"/flights/new");
+    await page.getByRole("button",{name:"Import GPS track"}).click();
+    const gps=page.locator("form.kml-wizard"),part=name=>gps.locator(`[name="part_0_${name}"]`),summary=gps.getByRole("region",{name:"GPS import review"});
+    await gps.locator('input[name="kml"]').setInputFiles(track());
+    await gps.locator('select[name="registration"]').selectOption("OK-E2E");
+    await gps.locator('select[name="operationType"]').selectOption("SP");
+    await gps.locator('select[name="engineType"]').selectOption("SE");
+
+    await expect(gps.locator('[data-time-unknown="takeoff"]')).toContainText("The track starts in flight");
+    await expect(part("takeoff")).toHaveValue("");
+    await expect(part("offBlock")).toHaveValue("");
+    await expect(part("landing")).toHaveValue(/^10:\d\d$/);
+    await expect(part("onBlock")).toHaveValue(/^10:\d\d$/);
+    await expect(gps.locator('[data-time-unknown="landing"]')).toHaveCount(0);
+    await openGpsTrackReview(gps);
+    const markers=gps.locator(".import-event-strip");
+    await expect(markers.getByRole("button",{name:/Possible/})).toBeVisible();
+    await expect(markers.getByRole("button",{name:/Landing/})).toHaveCount(1);
+    await expect(markers.getByRole("button",{name:/Takeoff/})).toHaveCount(0);
+
+    // The question is not preselected and the landing is not counted before the answer.
+    const question=gps.getByRole("group",{name:/Possible landing at 10:\d\d UTC: did you land\?/}),answer=name=>question.getByRole("radio",{name});
+    await expect(question).toContainText("long enough for a landing");
+    await expect(answer("Yes")).not.toBeChecked();
+    await expect(answer("No")).not.toBeChecked();
+    await expect(part("starts")).toHaveValue("1");
+    for(const option of await question.locator("label").all())expect((await option.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await part("departure").fill("LKLT");
+    await part("arrival").fill("LKPR");
+    await part("blockTimesConfirmed").check();
+    await answerPilotFlying(gps,"no","part_0_movementEvidenceRecorded");
+    await expect(gps.getByRole("button",{name:"Save draft"})).toHaveCount(0);
+    await summary.getByRole("button",{name:/possible landing \(Yes \/ No\)/}).click();
+    await expect(answer("Yes")).toBeFocused();
+
+    await answer("No").check();
+    await expect(part("starts")).toHaveValue("1");
+    await expect(part("landingsDay")).toHaveValue("1");
+    await answer("Yes").check();
+    await expect(part("starts")).toHaveValue("2");
+    await expect(part("landingsDay")).toHaveValue("");
+    await part("landingsDay").fill("2");
+    await part("landingsNight").fill("0");
+
+    await summary.getByRole("button",{name:/Takeoff time is not in the track/}).click();
+    await expect(part("takeoff")).toBeFocused();
+    await part("takeoff").fill("09:41");
+    await part("offBlock").fill("09:33");
+    await expect(summary.getByRole("button",{name:/Takeoff time/})).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
+    await gps.getByRole("button",{name:"Save draft"}).click();
+    await expect(page).toHaveURL(/\/flights\/\d+\?tab=logbook(?:&saved=1)?$/,{timeout:15000});
+    expect(browserSqlScalar(`SELECT concat_ws('|',off_block,takeoff,starts,landings_day) FROM flights WHERE user_id=9001 AND date='${DATE}'`)).toBe("09:33|09:41|2|2");
+  }finally{runBrowserFlightFixtureCleanup(cleanup)}
+});

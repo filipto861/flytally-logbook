@@ -11,7 +11,7 @@ const FlightTrackPlayer = dynamic(
 
 type CurrentValues={offBlock:string;takeoff:string;landing:string;onBlock:string;landings:number};
 const cache=new Map<number,FlightTrackReview>();
-const pair=(from:string,to:string)=>from&&to?`${from}–${to}`:"—";
+const pair=(from:string,to:string)=>from||to?`${from||"?"}–${to||"?"}`:"—";
 
 export function LazyFlightTrackReview({flightId,current}:{flightId:number;current:CurrentValues}){
   const[state,setState]=useState<{loading:boolean;error:string;data:FlightTrackReview|null}>(()=>({loading:!cache.has(flightId),error:"",data:cache.get(flightId)??null}));
@@ -33,11 +33,11 @@ export function LazyFlightTrackReview({flightId,current}:{flightId:number;curren
   return <>
     <section className="panel gps-review-panel">
       <div className="section-heading"><div><p className="eyebrow">GPS REVIEW</p><h2>Saved values vs GPS suggestion</h2></div><span className="gps-demand-badge">Loaded on demand</span></div>
-      {suggestion?<div className="gps-review-grid">
+      {suggestion?<><div className="gps-review-grid">
         <article><span>BLOCK</span><strong>{pair(current.offBlock,current.onBlock)}</strong><small>Saved logbook value</small><b>{pair(suggestion.offBlock,suggestion.onBlock)}</b><small>Estimate: Takeoff −5 min, Landing +5 min</small></article>
         <article><span>AIR</span><strong>{pair(current.takeoff,current.landing)}</strong><small>Saved logbook value</small><b>{pair(suggestion.takeoff,suggestion.landing)}</b><small>GPS-derived suggestion</small></article>
-        <article><span>Landings</span><strong>{current.landings}</strong><small>Saved logbook value</small><b>{suggestion.landings}</b><small>GPS detection · advisory only</small></article>
-      </div>:<p className="muted">The track can be displayed, but FlyTally could not produce a complete time suggestion from it.</p>}
+        <article><span>Landings</span><strong>{current.landings}</strong><small>Saved logbook value</small><b>{suggestion.landings}</b><small>GPS detection · advisory only{suggestion.possibleLandings?` · ${suggestion.possibleLandings} more possible`:""}</small></article>
+      </div>{suggestion.notes.length?<p className="muted">{suggestion.notes.join(" ")}</p>:null}</>:<p className="muted">The track can be displayed, but FlyTally could not produce a complete time suggestion from it.</p>}
       <p className="gps-provenance-note">GPS suggestions are derived from the uploaded track. They never become logbook values automatically: review them first, then use <strong>Apply GPS time suggestions</strong> below if you want to replace BLOCK and AIR times. Detected landings remain advisory and are not applied by that action.</p>
     </section>
     <FlightTrackPlayer tracks={data.tracks}/>

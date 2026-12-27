@@ -2,8 +2,9 @@ import { LAUNCH_METHODS } from "./flight-input.ts";
 import { gpsFlightNightMinutesSuggestion,gpsLandingDayNightSuggestion,gpsPfMovementDayNightSuggestion,type CivilTwilightLandingSuggestion,type CivilTwilightNightTimeSuggestion } from "./civil-twilight.ts";
 import { formatEasaDuration } from "./easa-logbook.ts";
 import type { GpsImportSourceRequirements } from "./gps-import-integrity.ts";
-import { initialPilotFlyingAnswer,pilotFlyingCountError } from "./pilot-flying.ts";
-import { flightEnvelope,hasAirborneMovement,landingCount,touchAndGoEvents,trackQuality,trackStats,type KmlPoint } from "./track-processing.ts";
+import { initialPilotFlyingAnswer,pilotFlyingCountError,reviewWithLandingTotal } from "./pilot-flying.ts";
+import { detectGpsFlight,type Airfield,type GpsFlight } from "./gps-flight-detection.ts";
+import { flightEnvelope,hasAirborneMovement,trackQuality,trackStats,type KmlPoint } from "./track-processing.ts";
 import { utcParts } from "./track-time.ts";
 
 // The review a pilot completes for each detected flight before a GPS import is saved. The server
@@ -12,12 +13,46 @@ import { utcParts } from "./track-time.ts";
 export type LandingSplitSource="UNSET"|"SUGGESTED"|"MANUAL";
 export type NightTimeSource="UNSET"|"SUGGESTED"|"MANUAL";
 export type BlockTimeSource="ESTIMATED"|"MANUAL";
-export type GpsFlightReview={date:string;offBlock:string;offBlockSource:BlockTimeSource;takeoff:string;landing:string;onBlock:string;onBlockSource:BlockTimeSource;blockTimesConfirmed:boolean;departure:string;arrival:string;starts:string;takeoffs:string;landingsDay:string;landingsNight:string;landingSplitSource:LandingSplitSource;pfMovement:""|"yes"|"no";takeoffsDay:string;takeoffsNight:string;approachesDay:string;approachesNight:string;launchMethod:string;launches:string;nightTime:string;nightTimeSource:NightTimeSource;ifrTime:string;note:string};
+export type GpsFlightReview={date:string;offBlock:string;offBlockSource:BlockTimeSource;takeoff:string;landing:string;onBlock:string;onBlockSource:BlockTimeSource;blockTimesConfirmed:boolean;departure:string;arrival:string;starts:string;takeoffs:string;landingsDay:string;landingsNight:string;landingSplitSource:LandingSplitSource;pfMovement:""|"yes"|"no";takeoffsDay:string;takeoffsNight:string;approachesDay:string;approachesNight:string;launchMethod:string;launches:string;nightTime:string;nightTimeSource:NightTimeSource;ifrTime:string;note:string;
+  /** Fields the pilot changed. A later detection result must not replace them. */
+  edited:string[];
+  /** Answers about possible landings, by their point in the track. */
+  possible:Record<number,"yes"|"no">};
 
-export function reviewFor(part:KmlPoint[]):GpsFlightReview{
-  const envelope=flightEnvelope(part),stats=trackStats(part),fallbackStart=utcParts(stats.startUtc),off=utcParts(envelope.offBlockUtc),takeoff=utcParts(envelope.takeoffUtc),landing=utcParts(envelope.landingUtc),on=utcParts(envelope.onBlockUtc),movements=String(landingCount(part));
-  return{date:off?.date||takeoff?.date||fallbackStart?.date||"",offBlock:off?.time||"",offBlockSource:"ESTIMATED",takeoff:takeoff?.time||"",landing:landing?.time||"",onBlock:on?.time||"",onBlockSource:"ESTIMATED",blockTimesConfirmed:false,departure:"",arrival:"",starts:movements,takeoffs:movements,landingsDay:"",landingsNight:"",landingSplitSource:"UNSET",pfMovement:initialPilotFlyingAnswer({editing:false}),takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:"",launchMethod:"",launches:"",nightTime:"",nightTimeSource:"UNSET",ifrTime:"",note:""};
+/** Landings the log supports: the final one, the counted touch-and-goes and those the pilot confirmed. */
+const suggestedLandings=(flight:GpsFlight,possible:GpsFlightReview["possible"])=>String(1+flight.touches.length+flight.possible.filter(event=>possible[event.index]==="yes").length);
+
+export function reviewFor(part:KmlPoint[],flight=detectGpsFlight(part,null)):GpsFlightReview{
+  const envelope=flight.envelope,stats=trackStats(part),fallbackStart=utcParts(stats.startUtc),off=utcParts(envelope.offBlockUtc),takeoff=utcParts(envelope.takeoffUtc),landing=utcParts(envelope.landingUtc),on=utcParts(envelope.onBlockUtc),movements=suggestedLandings(flight,{});
+  return{date:off?.date||takeoff?.date||fallbackStart?.date||"",offBlock:off?.time||"",offBlockSource:"ESTIMATED",takeoff:takeoff?.time||"",landing:landing?.time||"",onBlock:on?.time||"",onBlockSource:"ESTIMATED",blockTimesConfirmed:false,departure:"",arrival:"",starts:movements,takeoffs:movements,landingsDay:"",landingsNight:"",landingSplitSource:"UNSET",pfMovement:initialPilotFlyingAnswer({editing:false}),takeoffsDay:"",takeoffsNight:"",approachesDay:"",approachesNight:"",launchMethod:"",launches:"",nightTime:"",nightTimeSource:"UNSET",ifrTime:"",note:"",edited:[],possible:{}};
 }
+
+/** A change made by the pilot. */
+export const withPilotEdit=(review:GpsFlightReview,patch:Partial<GpsFlightReview>):GpsFlightReview=>({...review,...patch,edited:[...new Set([...review.edited,...Object.keys(patch)])]});
+
+function withSuggestedLandings(review:GpsFlightReview,flight:GpsFlight):GpsFlightReview{
+  const total=suggestedLandings(flight,review.possible);
+  const next=review.edited.includes("takeoffs")?review:{...review,takeoffs:total};
+  return review.edited.includes("starts")||review.starts===total?next:reviewWithLandingTotal(next,total);
+}
+
+/** Applies a detection result that came later, once the airfields are known. What the pilot changed stays. */
+export function withDetection(review:GpsFlightReview,part:KmlPoint[],flight:GpsFlight):GpsFlightReview{
+  const detected=reviewFor(part,flight),next={...review};
+  for(const field of ["date","offBlock","takeoff","landing","onBlock"] as const)if(!review.edited.includes(field))next[field]=detected[field];
+  // The pilot confirmed other estimates than these.
+  if(next.offBlock!==review.offBlock||next.onBlock!==review.onBlock)next.blockTimesConfirmed=false;
+  // The split was made from other landings. It is offered again from these.
+  if(review.landingSplitSource==="SUGGESTED")Object.assign(next,{landingsDay:"",landingsNight:"",landingSplitSource:"UNSET"});
+  return withSuggestedLandings(next,flight);
+}
+
+export function withPossibleLanding(review:GpsFlightReview,flight:GpsFlight,index:number,answer:"yes"|"no"):GpsFlightReview{
+  return withSuggestedLandings({...review,possible:{...review.possible,[index]:answer}},flight);
+}
+/** A total the pilot entered already answers the question. */
+export const landingTotalEntered=(review:GpsFlightReview)=>review.edited.includes("starts");
+export const possibleLandingsOpen=(review:GpsFlightReview,flight:GpsFlight)=>!landingTotalEntered(review)&&flight.possible.some(event=>!review.possible[event.index]);
 
 function explicitCount(value:string){return /^\d{1,2}$/.test(value)&&Number(value)>=0&&Number(value)<=99}
 export function gpsSourceReviewReady(review:GpsFlightReview,requirements:GpsImportSourceRequirements){
@@ -39,9 +74,10 @@ export function gpsSourceReviewReady(review:GpsFlightReview,requirements:GpsImpo
 export const blockEstimateUsed=(review:GpsFlightReview)=>review.offBlockSource==="ESTIMATED"&&Boolean(review.offBlock)||review.onBlockSource==="ESTIMATED"&&Boolean(review.onBlock);
 export const blockTimesReady=(review:GpsFlightReview)=>!blockEstimateUsed(review)||review.blockTimesConfirmed;
 
-/** What the detector says about one flight. It depends only on the points, so it is not repeated on every keystroke. */
-export function partFacts(part:KmlPoint[]){
-  return{stats:trackStats(part),detected:flightEnvelope(part),touches:touchAndGoEvents(part),credible:hasAirborneMovement(part),quality:trackQuality(part),landing:gpsLandingDayNightSuggestion(part),pf:gpsPfMovementDayNightSuggestion(part)};
+/** What the detector says about one flight. `airfields` is null until they are known. It does not depend on the form, so it is not repeated on every keystroke. */
+export function partFacts(part:KmlPoint[],airfields:Airfield[]|null=null){
+  const flight=detectGpsFlight(part,airfields);
+  return{stats:trackStats(part),detected:flightEnvelope(part),flight,credible:hasAirborneMovement(part),quality:trackQuality(part),landing:gpsLandingDayNightSuggestion(part,flight),pf:gpsPfMovementDayNightSuggestion(part,flight)};
 }
 
 /**
