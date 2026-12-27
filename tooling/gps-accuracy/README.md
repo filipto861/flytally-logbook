@@ -34,11 +34,11 @@ run --quiet --perturb --seeds=8 --noise-position=6 --noise-altitude=12 --out=too
 
 ## What is measured
 
-- 55 labelled scenarios (`scenarios.mjs`) × 12 ways of recording them (`sampling.mjs`) × seeds 1 to 12 = 7,920 runs. The seeds are fixed, so the same code always gives the same result.
+- 56 labelled scenarios (`scenarios.mjs`) × 12 ways of recording them (`sampling.mjs`) × seeds 1 to 12 = 8,064 runs. The seeds are fixed, so the same code always gives the same result.
 - The simulator (`sim.mjs`) knows the true lift-off and touchdown times. An intermediate landing (touch-and-go, stop-and-go, taxi-back) counts as found when a detected one lies within 60 s or three sampling intervals, whichever is longer. Go-arounds and low passes are not landings.
-- Ten of the scenarios (`REAL_PATTERNS`) rebuild what goes wrong in real ADS-B exports: a coverage gap around the touchdown, altitude 0 used as an "on the ground" flag, height changes and low approaches far from any airfield, a full stop hidden in a gap, and a log that starts or ends in flight. They are generated, not traced.
+- Eleven of the scenarios (`REAL_PATTERNS`) rebuild what goes wrong in real ADS-B exports: a coverage gap around the touchdown, altitude 0 used as an "on the ground" flag, height changes and low approaches far from any airfield, a full stop hidden in a gap, a lone "on the ground" sample long after the coverage was lost at the landing, and a log that starts or ends in flight. They are generated, not traced.
 - A *possible* landing, which the review only asks the pilot about, counts neither as found nor as false. It is reported as "asked", and "shown" is the recall including such questions.
-- "Complete aeroplane logs" are the 43 scenarios of powered aeroplanes flying between airfields. Gliders, helicopters, a balloon, truncated logs and a log that continues in a car are only in "all scenarios".
+- "Complete aeroplane logs" are the 44 scenarios of powered aeroplanes flying between airfields. Gliders, helicopters, a balloon, truncated logs and a log that continues in a car are only in "all scenarios".
 - 12 short tracks from the repository's unit tests (`repository-tracks.mjs`).
 
 `gate.mjs` compares each sampling, for both groups, and each of the `REAL_PATTERNS` scenarios:

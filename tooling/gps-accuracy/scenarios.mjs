@@ -410,6 +410,13 @@ const stopInGap = (r) => {
   S.land(f, T, r);
   return f;
 };
+// coverage ends around the last touchdown and returns only for the last moments of the log, on the stand
+const landingThenGap = (r) => {
+  const f = circuits(1, "tg", "C172")(r);
+  f.wait(r.u(60, 700));
+  f.holes = [[f.truth.touchdowns.at(-1).t + r.u(-20, 5), f.now() - r.u(2, 12)]];
+  return f;
+};
 // local flight, then circuits; the log starts in the cruise or ends in the last circuit's downwind
 const airborneEdge = (mode) => (r) => {
   const T = TYPES.C172,
@@ -447,6 +454,7 @@ export const REAL_PATTERNS = {
   airwork_away_ul: awayFromFields("UL", airwork),
   low_approach_away_ul: awayFromFields("UL", lowApproach),
   stop_in_gap_c172: stopInGap,
+  ground_zero_after_gap_c172: groundZero(landingThenGap),
   airborne_start_tg2: airborneEdge("start"),
   airborne_end_tg2: airborneEdge("end"),
 };
