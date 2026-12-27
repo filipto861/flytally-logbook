@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth/require-user";
+import { googleConfigured } from "@/lib/auth/google";
 import { EASA_ROLES } from "@/lib/easa-logbook";
 import { accountSettingsVersion } from "@/lib/data/user-preferences";
 import { ResilientForm } from "@/components/resilient-form";
@@ -67,17 +68,17 @@ export default async function ProfilePage({searchParams}:{searchParams:Promise<{
       resolveAccountEntitlementSnapshot(userId,session.role),
       getUserTimezone(userId),
     ]);
-    const googleLinked=Boolean(auth[0]?.google_linked),hasPassword=Boolean(auth[0]?.has_password),stageLabel=access.stage==="external-validation"?"External commercial validation":access.stage==="commercial"?"Commercial":"Private beta",logbookAccess=access.grants.find(item=>item.key==="logbook.access"),trainingAccess=access.grants.find(item=>item.key==="training.access");
+    const googleLinked=Boolean(auth[0]?.google_linked),hasPassword=Boolean(auth[0]?.has_password),showGoogle=googleLinked||googleConfigured(),stageLabel=access.stage==="external-validation"?"External commercial validation":access.stage==="commercial"?"Commercial":"Private beta",logbookAccess=access.grants.find(item=>item.key==="logbook.access"),trainingAccess=access.grants.find(item=>item.key==="training.access");
     return <div className="ui-page-stack">
       <Header view={view}/>
       <main className="u33-settings-workspace">
         <section className="u33-workspace-heading"><div><p className="eyebrow">ACCOUNT & SECURITY</p><h2>Sign-in and devices</h2><p className="muted">Manage how you sign in and revoke sessions you no longer use.</p></div></section>
-        <section className="panel u33-security-panel">
+        {showGoogle||hasPassword?<section className="panel u33-security-panel">
           <div className="security-grid">
-            <section><p className="eyebrow">SIGN-IN METHOD</p><h3>Google account</h3><p className="muted">{googleLinked?"Connected. You can use Google to sign in.":"Connect Google after signing in once with your existing password."}</p>{googleLinked?<form action={disconnectGoogle}><PendingActionButton className="secondary-button" disabled={!hasPassword} pendingLabel="Disconnecting…">Disconnect Google</PendingActionButton>{!hasPassword?<small>Add a password before disconnecting your only sign-in method.</small>:null}</form>:<a className="google-button compact" href="/api/auth/google/start?intent=link"><span aria-hidden="true">G</span>Connect Google</a>}</section>
+            {showGoogle?<section><p className="eyebrow">SIGN-IN METHOD</p><h3>Google account</h3><p className="muted">{googleLinked?"Connected. You can use Google to sign in.":"Connect Google after signing in once with your existing password."}</p>{googleLinked?<form action={disconnectGoogle}><PendingActionButton className="secondary-button" disabled={!hasPassword} pendingLabel="Disconnecting…">Disconnect Google</PendingActionButton>{!hasPassword?<small>Add a password before disconnecting your only sign-in method.</small>:null}</form>:<a className="google-button compact" href="/api/auth/google/start?intent=link"><span aria-hidden="true">G</span>Connect Google</a>}</section>:null}
             {hasPassword?<section><p className="eyebrow">PASSWORD</p><h3>Change password</h3><ChangePasswordForm/></section>:null}
           </div>
-        </section>
+        </section>:null}
 
         <section className="panel session-section u33-session-panel"><div className="section-heading"><div><p className="eyebrow">DEVICES</p><h2>Active sessions</h2><p className="muted">Sign out devices you no longer use.</p></div>{sessions.length>1?<form action={logoutOtherDevices}><PendingActionButton className="secondary-button" pendingLabel="Signing out…">Sign out other devices</PendingActionButton></form>:null}</div><div className="session-list">{sessions.map(item=><div key={t(item.id)}><span><strong>{t(item.id)===session.sessionId?"This device":"Signed-in device"}</strong><small>{t(item.user_agent)||"Unknown browser"}</small><small>Last active {formatLocalDateTime(t(item.last_seen_at),timeZone)}</small></span>{t(item.id)!==session.sessionId?<form action={revokeDevice}><input type="hidden" name="session_id" value={t(item.id)}/><PendingActionButton className="icon-danger" pendingLabel="Signing out…">Sign out</PendingActionButton></form>:<span className="status-on">Current</span>}</div>)}</div></section>
 
