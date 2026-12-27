@@ -72,7 +72,8 @@ export function score(flight, sampling, detected, nightTruth) {
     quality: detected.quality.status,
     flightsTruth: truth.flights,
     flights: parts.length,
-    landTruth: intermediate.length + (truth.noLanding ? 0 : 1),
+    // The logbook total. A flight whose log ends in the air has landed too.
+    landTruth: intermediate.length + 1,
     land: sum(parts.map((p) => p.landings)),
     tgTruth: intermediate.length,
     tgDet: found.length,
