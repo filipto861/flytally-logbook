@@ -3,7 +3,7 @@ import { gpsFlightNightMinutesSuggestion,gpsLandingDayNightSuggestion,gpsPfMovem
 import { formatEasaDuration } from "./easa-logbook.ts";
 import type { GpsImportSourceRequirements } from "./gps-import-integrity.ts";
 import { initialPilotFlyingAnswer,pilotFlyingCountError,reviewWithLandingTotal } from "./pilot-flying.ts";
-import { detectGpsFlight,type Airfield,type GpsFlight } from "./gps-flight-detection.ts";
+import { detectGpsFlight,missingTimeText,type Airfield,type GpsFlight } from "./gps-flight-detection.ts";
 import { flightEnvelope,hasAirborneMovement,trackQuality,trackStats,type KmlPoint } from "./track-processing.ts";
 import { utcParts } from "./track-time.ts";
 
@@ -20,7 +20,7 @@ export type GpsFlightReview={date:string;offBlock:string;offBlockSource:BlockTim
   possible:Record<number,"yes"|"no">};
 
 /** Landings the log supports: the final one, the counted touch-and-goes and those the pilot confirmed. */
-const suggestedLandings=(flight:GpsFlight,possible:GpsFlightReview["possible"])=>String(1+flight.touches.length+flight.possible.filter(event=>possible[event.index]==="yes").length);
+export const suggestedLandings=(flight:GpsFlight,possible:GpsFlightReview["possible"])=>String(1+flight.touches.length+flight.possible.filter(event=>possible[event.index]==="yes").length);
 
 export function reviewFor(part:KmlPoint[],flight=detectGpsFlight(part,null)):GpsFlightReview{
   const envelope=flight.envelope,stats=trackStats(part),fallbackStart=utcParts(stats.startUtc),off=utcParts(envelope.offBlockUtc),takeoff=utcParts(envelope.takeoffUtc),landing=utcParts(envelope.landingUtc),on=utcParts(envelope.onBlockUtc),movements=suggestedLandings(flight,{});
@@ -53,6 +53,25 @@ export function withPossibleLanding(review:GpsFlightReview,flight:GpsFlight,inde
 /** A total the pilot entered already answers the question. */
 export const landingTotalEntered=(review:GpsFlightReview)=>review.edited.includes("starts");
 export const possibleLandingsOpen=(review:GpsFlightReview,flight:GpsFlight)=>!landingTotalEntered(review)&&flight.possible.some(event=>!review.possible[event.index]);
+
+/** Tells the server which values the pilot entered: `part_N_entered`, the names separated by commas. */
+export const enteredField=(review:GpsFlightReview)=>review.edited.join(",");
+/**
+ * Why an imported flight may not be saved as submitted, or "". The server calls this with its own
+ * detection: a possible landing needs an answer or a total from the pilot, and a time that the track
+ * does not contain is accepted only when the pilot entered it.
+ */
+export function detectionProblem(part:KmlPoint[],flight:GpsFlight,submitted:{entered:string;value:(field:"offBlock"|"takeoff"|"landing"|"onBlock")=>string;answer:(index:number)=>string}){
+  const entered=new Set(submitted.entered.split(",")),movement=flightEnvelope(part);
+  const open=entered.has("starts")?undefined:flight.possible.find(event=>!["yes","no"].includes(submitted.answer(event.index)));
+  if(open){const at=utcParts(open.time);return`the track shows a possible landing${at?` at ${at.time} UTC`:""} that was not reviewed. Answer Yes or No, or enter the landing total yourself.`}
+  const checks=[["takeoff",flight.takeoffMissing,movement.takeoffUtc,"take-off"],["offBlock",flight.takeoffMissing,movement.offBlockUtc,"take-off"],["landing",flight.landingMissing,movement.landingUtc,"landing"],["onBlock",flight.landingMissing,movement.onBlockUtc,"landing"]] as const;
+  for(const[field,missing,fromTrack,moment] of checks){
+    const value=submitted.value(field);
+    if(missing&&value&&!entered.has(field)&&value===utcParts(fromTrack)?.time)return`${missingTimeText(moment,missing)} Enter the ${field==="offBlock"?"Off-block":field==="onBlock"?"On-block":field==="takeoff"?"Takeoff":"Landing"} time yourself.`;
+  }
+  return"";
+}
 
 function explicitCount(value:string){return /^\d{1,2}$/.test(value)&&Number(value)>=0&&Number(value)<=99}
 export function gpsSourceReviewReady(review:GpsFlightReview,requirements:GpsImportSourceRequirements){

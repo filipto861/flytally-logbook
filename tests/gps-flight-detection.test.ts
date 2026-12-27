@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { airfieldLookupPoints,detectGpsFlight,type Airfield } from "../lib/gps-flight-detection.ts";
+import { airfieldLookupPoints,detectGpsFlight,missingTimeText,type Airfield } from "../lib/gps-flight-detection.ts";
 import { gpsLandingDayNightSuggestion,gpsPfMovementDayNightSuggestion } from "../lib/civil-twilight.ts";
-import { partFacts,possibleLandingsOpen,reviewFor,withDetection,withLandingSuggestion,withPilotEdit,withPossibleLanding } from "../lib/gps-import-review.ts";
-import { flightEnvelope,haversineKm,type KmlPoint } from "../lib/track-processing.ts";
+import { detectionProblem,partFacts,possibleLandingsOpen,reviewFor,withDetection,withLandingSuggestion,withPilotEdit,withPossibleLanding } from "../lib/gps-import-review.ts";
+import { utcParts } from "../lib/track-time.ts";
+import { flightEnvelope,haversineKm,parseTrackFile,type KmlPoint } from "../lib/track-processing.ts";
 
 const START=Date.parse("2026-07-10T10:00:00Z"),GROUND=250;
 const FIELD:Airfield={lat:50,lon:14,elevationM:GROUND};
@@ -131,4 +132,154 @@ test("a possible landing counts only after a Yes, and a total from the pilot set
   const total=withPilotEdit(review,{starts:"3"});
   assert.equal(possibleLandingsOpen(total,flight),false);
   assert.equal(withPossibleLanding(total,flight,event,"yes").starts,"3");
+});
+
+/** Continues a log at another place, `pause` seconds later. */
+function then(first:KmlPoint[],second:KmlPoint[],pause:number):KmlPoint[]{
+  const shift=Date.parse(first.at(-1)!.time!)+pause*1000-START;
+  return[...first,...second.map(point=>({...point,time:new Date(Date.parse(point.time!)+shift).toISOString()}))];
+}
+const AWAY=30,AWAY_FIELD={lat:50+AWAY/111.2,lon:14};
+
+test("a descent near an airfield of unknown elevation is a question, at any height",()=>{
+  for(const lowest of [GROUND+4,900]){
+    const points=then(fly([...TAKEOFF,CRUISE]),fly([[30,150,lowest+350],[90,110,lowest],[15,95,lowest],[90,110,lowest+350],[300,150,lowest+350]],{northKm:AWAY}),600);
+    const unknown=detectGpsFlight(points,[FIELD,{...AWAY_FIELD,elevationM:null}]);
+    assert.deepEqual([unknown.touches.length,unknown.possible.map(event=>event.reason)],[0,["ground-unknown"]],String(lowest));
+    const known=detectGpsFlight(points,[FIELD,{...AWAY_FIELD,elevationM:GROUND}]);
+    assert.deepEqual([known.touches.length,known.possible.length],lowest===900?[0,0]:[1,0],String(lowest));
+  }
+});
+
+test("missing altitudes written as 0 at the edge of a log are not the ground",()=>{
+  const toAir=fly([...TAKEOFF,CRUISE]),fromAir=fly([CRUISE,[60,110,600],...LANDING]);
+  for(const zeros of [1,3,6,10])for(const airfields of [[FIELD],[],null]){
+    const end=detectGpsFlight(toAir.map((point,index)=>index>=toAir.length-zeros?{...point,alt:0}:point),airfields);
+    assert.deepEqual([end.landingMissing,end.envelope.landingUtc,end.envelope.onBlockUtc],["in-flight",null,null],`last ${zeros}`);
+    const start=detectGpsFlight(fromAir.map((point,index)=>index<zeros?{...point,alt:0}:point),airfields);
+    assert.deepEqual([start.takeoffMissing,start.envelope.takeoffUtc],["in-flight",null],`first ${zeros}`);
+  }
+});
+
+test("a fast run of zeros longer than a minute is a missing altitude, a shorter one is the runway",()=>{
+  // The log begins on the runway: the zeros are fast, then the aircraft climbs away from the airfield.
+  const from=(roll:number)=>fly([[roll,100,GROUND],[100,110,600],CRUISE,...LANDING]).map((point,index)=>index*5<=roll?{...point,alt:0}:point);
+  assert.equal(detectGpsFlight(from(20),[FIELD]).takeoffMissing,null);
+  assert.equal(detectGpsFlight(from(20),[]).takeoffMissing,"in-flight","nothing shows that these zeros are the ground");
+  assert.notEqual(detectGpsFlight(from(300),[FIELD]).takeoffMissing,null);
+});
+
+test("slow flight at altitude is not the ground where the elevation is unknown",()=>{
+  const climb:Leg[]=[...TAKEOFF,[600,110,1400]];
+  for(const step of [20,30,35,40]){
+    // A glider circles with a radius of 100 m, 25 s per turn, until the log ends.
+    const base=fly(climb,{step}),last={...base.at(-1)!,lat:50+AWAY/111.2},end=Date.parse(last.time!)+900_000;
+    const circles=Array.from({length:Math.floor(600/step)},(_,index)=>{const angle=(index+1)*step/25*2*Math.PI;return{lat:last.lat+.1/111.2*Math.sin(angle),lon:last.lon+.1/71.5*(1-Math.cos(angle)),alt:1400,time:new Date(end+(index+1)*step*1000).toISOString()}});
+    for(const airfields of [[],null,[{...AWAY_FIELD,elevationM:null}]]){
+      const flight=detectGpsFlight([...base,...circles],airfields);
+      assert.ok(flight.landingMissing,`${step} s`);
+      assert.deepEqual([flight.envelope.landingUtc,flight.envelope.onBlockUtc],[null,null]);
+    }
+  }
+  const hover=detectGpsFlight(then(fly([...TAKEOFF,CRUISE]),fly([[60,150,900],[30,40,900],[600,0,900]],{northKm:AWAY}),900),[]);
+  assert.equal(hover.landingMissing,"ground-unknown");
+  assert.equal(hover.envelope.landingUtc,null);
+  const balloon=detectGpsFlight(then(fly([[120,0,GROUND],[600,15,900]]),fly([[600,15,GROUND+20],[600,14,GROUND+20]],{northKm:AWAY}),600),[]);
+  assert.equal(balloon.envelope.landingUtc,null,"a balloon that drifts low is not parked");
+  assert.match(missingTimeText("landing","ground-unknown"),/does not know the elevation where the track ends/);
+});
+
+test("an aircraft parked at an unlisted strip still shows its take-off and landing",()=>{
+  const flight=detectGpsFlight(fly([...TAKEOFF,CRUISE,...LANDING]),[]);
+  assert.deepEqual([flight.takeoffMissing,flight.landingMissing],[null,null]);
+});
+
+test("a log without a gap is never said to have one",()=>{
+  const slowClimb=fly([[120,0,GROUND],[600,15,GROUND+20],[600,20,GROUND+300],[600,60,GROUND+600],...LANDING]);
+  const flight=detectGpsFlight(slowClimb,[FIELD]);
+  assert.notEqual(flight.takeoffMissing,"coverage-gap");
+  assert.doesNotMatch(missingTimeText("take-off","not-visible"),/gap/);
+});
+
+test("a low pass that keeps its speed is a question, a touch-and-go that slows down is counted",()=>{
+  const circuit=(runway:number)=>detectGpsFlight(fly([...TAKEOFF,[60,110,600],[90,110,GROUND+4],[25,runway,GROUND+4],[90,110,600],...LANDING],{step:2}),[FIELD]);
+  assert.deepEqual([circuit(110).touches.length,circuit(110).possible.map(event=>event.reason)],[0,["no-slowdown"]]);
+  assert.deepEqual([circuit(75).touches.length,circuit(75).possible.length],[1,0]);
+});
+
+test("a touchdown inside a coverage gap is a question",()=>{
+  const flight=detectGpsFlight(fly([...TAKEOFF,[60,110,600],[60,110,GROUND+70],[60,100,GROUND+70,"gap"],[60,110,600],...LANDING]),[FIELD]);
+  assert.deepEqual([flight.touches.length,flight.possible.map(event=>event.reason)],[0,["coverage-gap"]]);
+});
+
+test("a stop away from every airfield is a question",()=>{
+  const points=then(fly([...TAKEOFF,CRUISE]),fly([[60,110,600],[60,110,GROUND],[40,0,GROUND],[60,110,600],[300,150,900]],{northKm:AWAY}),600);
+  const flight=detectGpsFlight(points,[FIELD]);
+  assert.deepEqual([flight.touches.length,flight.possible.map(event=>event.reason)],[0,["stop-away-from-airfield"]]);
+  assert.equal(detectGpsFlight(points,[FIELD,{...AWAY_FIELD,elevationM:GROUND}]).touches.length,1);
+});
+
+test("a full stop that the log shows is counted, however long it lasts",()=>{
+  for(const stop of [30,200])assert.equal(detectGpsFlight(fly([...TAKEOFF,[60,110,600],[100,110,GROUND],[20,50,GROUND],[stop,0,GROUND],[20,60,GROUND],[100,110,600],...LANDING]),[FIELD]).touches.length,1,`${stop} s`);
+});
+
+test("a stop hidden in a gap is asked about while the airfields are unchecked, and the text does not name an airfield",()=>{
+  const away=then(fly([...TAKEOFF,CRUISE]),fly([[60,110,600],[100,110,GROUND+20],[400,0,GROUND+20,"gap"],[100,110,600],[300,150,900]],{northKm:AWAY}),600);
+  assert.deepEqual(detectGpsFlight(away,null).possible.map(event=>event.reason),["stop-in-gap-unchecked"]);
+  assert.deepEqual(detectGpsFlight(away,[FIELD]).possible,[]);
+  assert.deepEqual(detectGpsFlight(away,[FIELD,{...AWAY_FIELD,elevationM:GROUND}]).possible.map(event=>event.reason),["stop-in-gap"]);
+});
+
+test("a long slow log is examined in linear time",()=>{
+  const points=Array.from({length:20_000},(_,index)=>({lat:50,lon:14+index*1e-6*(index<300?800:1),alt:index<100?GROUND:900,time:new Date(START+index*1000).toISOString()}));
+  const started=performance.now();detectGpsFlight(points,[FIELD]);
+  // It took more than 25 s when the ground was searched for every sample.
+  assert.ok(performance.now()-started<5_000);
+});
+
+test("the import writes the UTC clock time whatever zone the file uses, and nothing without a zone",()=>{
+  const points=fly([...TAKEOFF,CRUISE,...LANDING]),expected=reviewFor(points,detectGpsFlight(points,[FIELD]));
+  assert.deepEqual([expected.date,expected.offBlock,expected.takeoff],["2026-07-10","09:57","10:02"]);
+  const stamp=(time:string,offset:number,suffix:string)=>new Date(Date.parse(time)+offset*60_000).toISOString().slice(0,19)+suffix;
+  const files:Array<[string,(time:(point:KmlPoint)=>string)=>string]>=[
+    ["a.gpx",time=>`<gpx><trk><trkseg>${points.map(point=>`<trkpt lat="${point.lat}" lon="${point.lon}"><ele>${point.alt}</ele><time>${time(point)}</time></trkpt>`).join("")}</trkseg></trk></gpx>`],
+    ["a.kml",time=>`<kml><gx:Track>${points.map(point=>`<when>${time(point)}</when>`).join("")}${points.map(point=>`<gx:coord>${point.lon} ${point.lat} ${point.alt}</gx:coord>`).join("")}</gx:Track></kml>`],
+    ["a.csv",time=>`time,lat,lon,alt\n${points.map(point=>[time(point),point.lat,point.lon,point.alt].join()).join("\n")}`],
+  ];
+  const zone=process.env.TZ;
+  try{
+    for(const computer of ["UTC","Europe/Prague","America/Los_Angeles"]){
+      process.env.TZ=computer;
+      for(const [name,write] of files){
+        const review=(offset:number,suffix:string)=>{const parsed=parseTrackFile(write(point=>stamp(point.time!,offset,suffix)),name);assert.ok(parsed.length>100,name);const flight=detectGpsFlight(parsed,[FIELD]);return{...reviewFor(parsed,flight),raw:flight.envelope.offBlockUtc}};
+        for(const [offset,suffix] of [[0,"Z"],[120,"+02:00"],[-330,"-05:30"]] as const){
+          const read=review(offset,suffix);
+          assert.deepEqual([read.date,read.offBlock,read.takeoff,read.landing,read.onBlock],[expected.date,expected.offBlock,expected.takeoff,expected.landing,expected.onBlock],`${name} ${suffix} on a computer in ${computer}`);
+        }
+        const read=review(0,"");
+        assert.deepEqual([read.date,read.offBlock,read.takeoff,read.landing,read.onBlock,read.raw],["","","","","",null],`${name} without a zone on a computer in ${computer}`);
+      }
+    }
+  }finally{if(zone===undefined)delete process.env.TZ;else process.env.TZ=zone}
+});
+
+test("the server refuses an unanswered possible landing and a time that the track does not contain",()=>{
+  const points=fly([[300,150,900],CRUISE,[100,110,GROUND+20],[400,0,GROUND+20,"gap"],[100,110,600],CRUISE,...LANDING]),flight=detectGpsFlight(points,[FIELD]),index=flight.possible[0].index;
+  const fromTrack=utcParts(flightEnvelope(points).takeoffUtc)!.time;
+  const check=(entered:string,times:Partial<Record<"offBlock"|"takeoff"|"landing"|"onBlock",string>>,answers:Record<number,string>)=>detectionProblem(points,flight,{entered,value:field=>times[field]??"",answer:event=>answers[event]??""});
+  assert.match(check("",{},{}),/possible landing at \d\d:\d\d UTC that was not reviewed/);
+  assert.match(check("",{},{[index]:"maybe"}),/not reviewed/);
+  assert.match(check("",{},{[index+1]:"yes"}),/not reviewed/);
+  assert.equal(check("",{},{[index]:"yes"}),"");
+  assert.equal(check("",{},{[index]:"no"}),"");
+  assert.equal(check("starts",{},{}),"");
+  assert.match(check("starts",{takeoff:fromTrack},{}),/starts in flight, so it does not contain the take-off\. Enter the Takeoff time yourself/);
+  assert.equal(check("starts,takeoff",{takeoff:fromTrack},{}),"","the pilot may type the same minute");
+  assert.equal(check("starts",{takeoff:"01:23",landing:utcParts(flight.envelope.landingUtc)!.time},{}),"");
+});
+
+test("an altitude dip within a minute of the take-off is the take-off itself",()=>{
+  const dip=(cruise:number)=>detectGpsFlight(fly([[120,0,GROUND],[20,60,GROUND],[30,110,GROUND+45],[cruise,110,GROUND+45],[10,80,GROUND+5],[60,110,600],CRUISE,...LANDING]),[FIELD]);
+  assert.deepEqual([dip(5).touches.length,dip(5).possible.length],[0,0]);
+  assert.equal(dip(60).touches.length+dip(60).possible.length,1,"later it is another circuit");
 });

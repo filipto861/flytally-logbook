@@ -1,4 +1,5 @@
 import {optionalGpsNumber} from "./gps-track-number.ts";
+import {trackTimestampBasis} from "./track-time.ts";
 export type KmlPoint={lat:number;lon:number;alt:number|null;time:string|null};
 export type TrackFileFormat="kml"|"gpx"|"csv";
 export type TrackSource="adsbexchange"|"flightradar24"|"skydemon"|"generic";
@@ -142,7 +143,7 @@ const TOUCH_AND_GO_ALTITUDE_EVIDENCE_M=30;
  * differs little from its neighbours, so nothing is lost there.
  */
 const GROUND_FLAG_MIN_ELEVATION_M=60;
-function hasGroundFlags(points:KmlPoint[]){return points.some(point=>point.alt===0)&&points.some(point=>point.alt!==null&&point.alt>=GROUND_FLAG_MIN_ELEVATION_M)}
+export function hasGroundFlags(points:KmlPoint[]){return points.some(point=>point.alt===0)&&points.some(point=>point.alt!==null&&point.alt>=GROUND_FLAG_MIN_ELEVATION_M)}
 export function withoutGroundFlags(points:KmlPoint[]):KmlPoint[]{
   if(!hasGroundFlags(points))return points;
   const real=(point:KmlPoint|undefined)=>point!==undefined&&point.alt!==null&&point.alt!==0;
@@ -157,15 +158,36 @@ export function withoutGroundFlags(points:KmlPoint[]):KmlPoint[]{
 }
 
 const GROUND_FLAG_MAX_ROLL_SECONDS=60;
-/** Points the source marks as on the ground. No runway roll is fast for a whole minute: such zeros mean that the altitude is missing. */
-export function groundFlags(points:KmlPoint[],speed:number[]){
+/** Pressure altitude differs from elevation by up to about this much (25 hPa). */
+export const PRESSURE_ALTITUDE_ERROR_M=200;
+const GROUND_FLAG_MAX_CLIMB_MPS=10;
+/**
+ * Points the source marks as on the ground. A zero can also mean that the altitude is missing, so a run
+ * of zeros counts only when it fits a runway:
+ * - no roll is fast for a whole minute;
+ * - where `groundLevel` knows the ground, the nearest real altitude is one from which the aircraft can
+ *   have been there; where it does not, the aircraft was also slow during the run.
+ */
+export function groundFlags(points:KmlPoint[],speed:number[],groundLevel:(point:KmlPoint)=>number|null=()=>null){
   const flagged=points.map(point=>point.alt===0);
   if(!hasGroundFlags(points))return flagged.fill(false);
   for(let start=0;start<points.length;start++){
-    const fast=(index:number)=>index<points.length&&flagged[index]&&speed[index]>=50;
-    if(!fast(start))continue;
-    let end=start;while(fast(end+1))end++;
-    if(seconds(points[start],points[end])>GROUND_FLAG_MAX_ROLL_SECONDS)flagged.fill(false,start,end+1);
+    if(!flagged[start])continue;
+    let end=start,slow=false,fastSeconds=0,longestFast=0;
+    for(let index=start;index<points.length&&points[index].alt===0;index++){
+      end=index;
+      if(speed[index]<50){slow=true;fastSeconds=0}
+      else{if(index>start&&speed[index-1]>=50)fastSeconds+=seconds(points[index-1],points[index]);longestFast=Math.max(longestFast,fastSeconds)}
+    }
+    const beside=[[start-1,start],[end,end+1]].flatMap(([a,b])=>{
+      const real=points[a]?.alt===0?points[b]:points[a],zero=points[a]?.alt===0?points[a]:points[b];
+      if(!real||real.alt===null)return[];
+      const level=groundLevel(zero);
+      return[level===null?null:real.alt<=level+PRESSURE_ALTITUDE_ERROR_M+GROUND_FLAG_MAX_CLIMB_MPS*seconds(points[a],points[b])];
+    });
+    const fits=beside.every(value=>value!==false)&&(slow||beside.includes(true));
+    if(!fits)flagged.fill(false,start,end+1);
+    else if(longestFast>GROUND_FLAG_MAX_ROLL_SECONDS)for(let index=start;index<=end;index++)if(speed[index]>=50)flagged[index]=false;
     start=end;
   }
   return flagged;
@@ -178,8 +200,10 @@ export function groundFlags(points:KmlPoint[],speed:number[]){
 const EVIDENCE_WINDOW_SECONDS=60;
 const EVIDENCE_MIN_SAMPLES=3;
 /** Two patterns this close are one touchdown seen twice, for example when a noisy log moves during a stop. */
-const SAME_TOUCHDOWN_SECONDS=60;
+export const SAME_TOUCHDOWN_SECONDS=60;
 const UNTIMED_SAMPLE_SECONDS=6;
+export const UNSEEN_STOP_SECONDS=90;
+const LONG_STOP_SECONDS=90;
 function evidenceClock(points:KmlPoint[]){
   let clock=0;
   return points.map((point,index)=>{
@@ -350,8 +374,11 @@ export function touchAndGoEvents(track:KmlPoint[]):TouchAndGoEvent[]{
   const sameTouchdown=(a:number,b:number)=>Math.abs(clock[a]-clock[b])<=SAME_TOUCHDOWN_SECONDS;
   const events:TouchAndGoEvent[]=[];
   for(const event of groundEvents(points,index=>evidenceWindow(clock,index))){
-    if(event.duration<=5||event.duration>=90||!credibleTouchAndGoGroundEvent(points,event))continue;
-    const index=Math.round((event.start+event.end)/2);
+    if(event.duration<=5||!credibleTouchAndGoGroundEvent(points,event))continue;
+    // A stop is seen, not guessed: a long gap may as well hide a circuit.
+    if(points.slice(event.start+1,event.end+1).some((point,offset)=>seconds(points[event.start+offset],point)>=UNSEEN_STOP_SECONDS))continue;
+    // A long stop begins with the landing. Of a short one the middle is the better estimate.
+    const index=event.duration>=LONG_STOP_SECONDS?event.start:Math.round((event.start+event.end)/2);
     if(!events.some(other=>sameTouchdown(other.index,index)))events.push({index,time:points[index]?.time||null,signal:"speed",confidence:"high"});
   }
   for(const index of altitudeTouchAndGoIndices(points))if(!events.some(event=>sameTouchdown(event.index,index)))events.push({index,time:points[index]?.time||null,signal:"altitude",confidence:"medium"});
@@ -363,7 +390,8 @@ export function trackStats(points:KmlPoint[]){const alts=points.map(point=>point
 export function overview(points:KmlPoint[],max=180){if(points.length<=max)return points;const step=Math.ceil(points.length/max),out=points.filter((_,index)=>index===0||index===points.length-1||index%step===0);if(out.at(-1)!==points.at(-1))out.push(points.at(-1)!);return out.slice(0,max)}
 export function localParts(iso:string|null){if(!iso)return null;const date=new Date(iso);if(Number.isNaN(date.getTime()))return null;const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date).map(part=>[part.type,part.value]));return{date:`${parts.year}-${parts.month}-${parts.day}`,time:`${parts.hour}:${parts.minute}`}}
 
-function shiftedIso(iso:string|null,minutes:number){if(!iso)return null;const date=new Date(iso);if(Number.isNaN(date.getTime()))return null;return new Date(date.getTime()+minutes*60_000).toISOString()}
+/** Null without a time zone: the browser would read such a time in the zone of the pilot's computer. */
+function shiftedIso(iso:string|null,minutes:number){if(!iso||trackTimestampBasis(iso)==="ambiguous")return null;const date=new Date(iso);if(Number.isNaN(date.getTime()))return null;return new Date(date.getTime()+minutes*60_000).toISOString()}
 function median(values:number[]){const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.floor(sorted.length/2)]}
 
 /**
