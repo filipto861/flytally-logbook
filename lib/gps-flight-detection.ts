@@ -1,4 +1,4 @@
-import { flightEnvelope,groundFlags,haversineKm,isStillGap,speeds,touchAndGoEvents,withoutGroundFlags,type FlightEnvelope,type KmlPoint,type TouchAndGoEvent } from "./track-processing.ts";
+import { flightEnvelope,groundFlags,haversineKm,speeds,touchAndGoEvents,withoutGroundFlags,type FlightEnvelope,type KmlPoint,type TouchAndGoEvent } from "./track-processing.ts";
 
 // Decides what a track says about one flight: which take-off and landing it contains and which
 // landing-like patterns are landings. track-processing.ts finds movement patterns in the track alone.
@@ -26,6 +26,18 @@ export type GpsFlight={
   possible:PossibleLanding[];
   /** Touch-and-go patterns away from every known airfield, or too high above one. */
   ignored:number;
+};
+
+/** What the pilot is told about a time that FlyTally did not fill in. */
+export function missingTimeText(moment:"take-off"|"landing",reason:MissingReason){
+  if(reason==="coverage-gap")return`The track has a gap at the ${moment}, so FlyTally does not know the time.`;
+  return moment==="take-off"?"The track starts in flight, so it does not contain the take-off.":"The track ends in flight, so it does not contain the landing.";
+}
+export const POSSIBLE_LANDING_TEXT:Record<PossibleLandingReason,string>={
+  "airfields-unchecked":"Looks like a touch-and-go, but the airfields nearby could not be checked.",
+  "stop-away-from-airfield":"The aircraft stopped, but no known airfield is near.",
+  "coverage-gap":"The aircraft descended to an airfield and climbed again. The track has a gap at the lowest point.",
+  "stop-in-gap":"The track has a gap at an airfield, long enough for a landing and a new take-off.",
 };
 
 type Position={lat:number;lon:number};
@@ -128,6 +140,10 @@ function touchdownLevel(points:KmlPoint[],event:TouchAndGoEvent,own:KmlPoint[],g
 
 const HIDDEN_STOP_MAX_HEIGHT_M=45;
 const FLYING_KMH=70,FLYING_MIN_SECONDS=30;
+/** A long gap in which the aircraft hardly moved. It may have stood on the ground, or flown a circuit unseen. */
+const STILL_GAP_MIN_SECONDS=90;
+const STILL_GAP_MAX_KMH=25;
+const isStillGap=(points:KmlPoint[],index:number)=>gapSeconds(points,index)>=STILL_GAP_MIN_SECONDS&&legSpeed(points,index)!<=STILL_GAP_MAX_KMH;
 /**
  * Coverage gaps in which the aircraft may have landed, stopped and taken off again: it hardly moved
  * for a while, was low on both sides and flew before and after. The number is the index after the gap.
@@ -162,7 +178,7 @@ export function airfieldLookupPoints(points:KmlPoint[]):Position[]{
  * because small strips are often missing from the catalogue.
  */
 export function detectGpsFlight(points:KmlPoint[],airfields:Airfield[]|null):GpsFlight{
-  const movement=flightEnvelope(points),touches:TouchAndGoEvent[]=[],possible:PossibleLanding[]=[];let ignored=0;
+  const movement=flightEnvelope(points),possible:PossibleLanding[]=[];let touches:TouchAndGoEvent[]=[],ignored=0;
   if(points.length<2)return{envelope:movement,takeoffMissing:null,landingMissing:null,touches,possible,ignored};
   const speed=speeds(points),flagged=groundFlags(points,speed),groundAt=groundReference(points,airfields,speed,flagged);
   const takeoffMissing=missingEdge(points,movement.takeoffIndex,true,groundAt,speed,flagged),landingMissing=missingEdge(points,movement.landingIndex,false,groundAt,speed,flagged);
@@ -183,10 +199,11 @@ export function detectGpsFlight(points:KmlPoint[],airfields:Airfield[]|null):Gps
   }
   const time=(index:number)=>Date.parse(points[index].time??"");
   for(const index of hiddenStops(points,groundAt,flagged)){
-    // A pattern next to the gap already stands for that landing, which was before the stop.
-    const same=[...touches,...possible].find(event=>time(event.index)>time(index-1)-60_000&&time(event.index)<time(index)+60_000);
-    if(same){if(same.index>=index){same.index=index-1;same.time=points[index-1].time}continue}
-    if(airfields&&![...own,...airfields].some(airfield=>near(airfield,points[index-1])))continue;
+    // A pattern next to the gap is that landing, seen from one side. Nobody saw the stop, so it is a question too.
+    const beside=(event:{index:number})=>time(event.index)>time(index-1)-60_000&&time(event.index)<time(index)+60_000;
+    const counted=touches.some(beside);touches=touches.filter(event=>!beside(event));
+    if(possible.some(beside))continue;
+    if(!counted&&airfields&&![...own,...airfields].some(airfield=>near(airfield,points[index-1])))continue;
     possible.push({index:index-1,time:points[index-1].time,reason:"stop-in-gap"});
   }
   possible.sort((a,b)=>a.index-b.index);

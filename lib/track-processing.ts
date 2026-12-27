@@ -171,19 +171,9 @@ export function groundFlags(points:KmlPoint[],speed:number[]){
   return flagged;
 }
 
-/** A long gap in which the aircraft hardly moved. It may have stood on the ground, or flown a circuit unseen. */
-const STILL_GAP_MIN_SECONDS=90;
-const STILL_GAP_MAX_KMH=25;
-export function isStillGap(points:KmlPoint[],index:number){
-  if(index<1)return false;
-  const duration=seconds(points[index-1],points[index]);
-  return duration>=STILL_GAP_MIN_SECONDS&&haversineKm(points[index-1],points[index])/duration*3600<=STILL_GAP_MAX_KMH;
-}
 /**
  * How far to look around a point. A phone logs every second and ADS-B every 5 to 30 s, so the window is
- * measured in time, with a few samples at least. A gap in which the aircraft stood still takes no
- * window time: the descent before it and the climb after it belong together. A sample without a time
- * counts as six seconds.
+ * measured in time, with a few samples at least. A sample without a time counts as six seconds.
  */
 const EVIDENCE_WINDOW_SECONDS=60;
 const EVIDENCE_MIN_SAMPLES=3;
@@ -193,7 +183,7 @@ const UNTIMED_SAMPLE_SECONDS=6;
 function evidenceClock(points:KmlPoint[]){
   let clock=0;
   return points.map((point,index)=>{
-    if(index&&!isStillGap(points,index))clock+=hasUsableTime(point)&&hasUsableTime(points[index-1])?seconds(points[index-1],point):UNTIMED_SAMPLE_SECONDS;
+    if(index)clock+=hasUsableTime(point)&&hasUsableTime(points[index-1])?seconds(points[index-1],point):UNTIMED_SAMPLE_SECONDS;
     return clock;
   });
 }
