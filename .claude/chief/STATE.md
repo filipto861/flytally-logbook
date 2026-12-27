@@ -61,6 +61,7 @@ On the base commit 8 tests failed repeatedly. T1 found the cause: with the full 
 | U2 | First-flight journey improvements | medium | **merged** `dc5b825`: verify 1234/1234, postgres full 67/67, browser 201 passed/2 skipped (Node 22). Open: checklist does not require medical; missing Operation not listed in pre-save review |
 | K1 | Delete dead files, functions and CSS; shrink icon | low | **merged** `87b89e6`: verify 1231/1231, gps-accuracy ok, postgres full 67/67, browser 193 passed/2 skipped (Node 22). Left: dead code in protected areas (backup-validator, restore execution, connected-PIC link queries), ~20 test-only exports |
 | K2 | Documents, `.env.example`, user-facing wording | none | **merged** `e2d7f4a`: verify 1232/1232 (postgres/browser not re-run). Owner to read legal wording changes |
+| F1 | Loose ends: dead recency link, port-independent spec, Google wording when not configured | low | **merged** `0ea9666`: verify 1234/1234, browser full suite passed (postgres not re-run, no SQL change) |
 | R1 | Release checkpoint | — | approved |
 
 Proposed for later: ADS-B import build, GPS remedies D to G, CSS tokens and `@layer`, schema-init consolidation, folder restructuring, removal of restore execution code, new certification hash version, external backup copy, monitoring, push redesign.
