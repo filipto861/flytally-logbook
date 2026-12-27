@@ -57,6 +57,9 @@ export function score(flight, sampling, detected, nightTruth) {
   });
   const tolerance = Math.max(MIN_TOLERANCE_SECONDS, (SAMPLINGS[sampling].dt || 20) * 3);
   const tgErr = matchLandings(found, intermediate, tolerance);
+  // What the pilot is asked about counts neither as found nor as false, only as shown.
+  const possible = parts.flatMap((part) => (part.possible ?? []).map((x) => epoch(x.time)));
+  const shown = matchLandings([...found, ...possible], intermediate, tolerance).length;
 
   const liftoff = t0 + truth.liftoffs[0];
   const landing = touchdowns.at(-1);
@@ -77,6 +80,8 @@ export function score(flight, sampling, detected, nightTruth) {
     tgFP: found.length - tgErr.length,
     tgFN: intermediate.length - tgErr.length,
     tgErr,
+    tgShown: shown,
+    tgAsked: possible.length,
     signals: parts.flatMap((p) => p.tng.map((x) => x.signal[0])).join(""),
     takeoffErr: truth.noTakeoff || first.takeoffUtc === null ? null : epoch(first.takeoffUtc) - liftoff,
     landingErr: truth.noLanding || last.landingUtc === null ? null : epoch(last.landingUtc) - landing,
