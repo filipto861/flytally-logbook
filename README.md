@@ -39,7 +39,7 @@ For the test database setup, see [CLAUDE.md](CLAUDE.md#commands).
 | [ROADMAP.md](ROADMAP.md) | Current state, owner decisions and backlog |
 | [docs/REGULATORY.md](docs/REGULATORY.md) | Regulatory rules ↔ code, and claims the product must never make |
 | [docs/DESIGN.md](docs/DESIGN.md) | UI tokens, components, accessibility and CSS debt |
-| [sql/migrations/](sql/migrations/README.md) | Applied production migrations |
+| [sql/migrations/](sql/migrations/README.md) | Production migration scripts, applied and prepared |
 
 ## Regulatory boundary
 

@@ -15,7 +15,7 @@ export const legalDocuments: Record<LegalDocumentKey, LegalDocument> = {
     sections: [
       { heading: "Controller and contact", paragraphs: [
         `${LEGAL_OPERATOR_NAME} is responsible for the FlyTally private-beta service. Contact: ${LEGAL_CONTACT_EMAIL}.`,
-        `Operator address: ${LEGAL_OPERATOR_ADDRESS}. Operator registration/ID: ${LEGAL_OPERATOR_ID}. Formal operator identification is a release blocker before a public commercial launch.`,
+        `Operator address: ${LEGAL_OPERATOR_ADDRESS}. Operator registration/ID: ${LEGAL_OPERATOR_ID}. Formal operator identification is required before a public commercial launch.`,
       ]},
       { heading: "Data we process", paragraphs: [
         "FlyTally processes account and authentication data, pilot-profile and licence data you choose to enter, flight and aircraft records, FlyTally Training learner progress and aircraft learning state, GPS tracks you import, signatures and certification audit data, sharing preferences, support communications, and limited security/session metadata.",
@@ -64,7 +64,7 @@ export const legalDocuments: Record<LegalDocumentKey, LegalDocument> = {
   },
   cookies: {
     title: "Cookies & local storage",
-    summary: "FlyTally currently uses storage required to sign you in, keep the application working and support offline-capable features.",
+    summary: "FlyTally currently uses storage required to sign you in and keep the application working.",
     sections: [
       { heading: "Essential storage", paragraphs: [
         "The Logbook uses a secure session cookie to keep an authenticated session. It is configured as HttpOnly, Secure in production and SameSite=Lax. Authentication flows may also use short-lived state needed to prevent login attacks.",
@@ -99,7 +99,7 @@ export const legalDocuments: Record<LegalDocumentKey, LegalDocument> = {
     sections: [
       { heading: "Current provider register", paragraphs: [
         "Vercel — application hosting, delivery and server-side execution. Neon — PostgreSQL database infrastructure. Resend — transactional email delivery. Google — optional Google sign-in. Esri / ArcGIS — map and imagery services. OpenAI — Training admin-side source-grounded drafting where enabled.",
-        "Provider use is purpose-limited. API keys and database credentials remain server-side. The internal processor register tracks DPA/transfer review and must be updated before adding a new production processor.",
+        "Provider use is purpose-limited. API keys and database credentials remain server-side.",
       ]},
       { heading: "Changes", paragraphs: [
         "The provider list may change as FlyTally evolves. Material changes that affect privacy will be reflected here and in the Privacy notice.",
