@@ -16,15 +16,12 @@ test("saveable calendar authority stays separate from resilient display timezone
 });
 
 test("settings validates timezone before any account settings transaction",()=>{
-  const actions=read("app/(protected)/profile/actions.ts"),page=read("app/(protected)/profile/page.tsx");
+  const actions=read("app/(protected)/profile/actions.ts");
   const account=actions.slice(actions.indexOf("export async function saveAccountSettings"),actions.indexOf("export async function toggleExpiry"));
   const validation=account.indexOf("normalizeSaveableTimeZone");
-  const transaction=account.indexOf("sql.transaction");
+  const transaction=account.indexOf("saveAccountSettingsIfCurrent");
   assert.ok(validation>=0&&transaction>validation,"timezone validation must happen before account settings writes");
-  assert.match(account,/if\(!timezone\)redirect\("\/profile\?settingsError=timezone"\)/);
-  assert.match(page,/settingsError\?:string/);
-  assert.match(page,/Enter a valid named time zone/);
-  assert.match(page,/Numeric offsets such as \+02:00 are not supported/);
+  assert.match(account,/if\(!timezone\)return\{error:"Enter a valid named time zone[^"]*Numeric offsets such as \+02:00 are not supported\."\}/);
 });
 
 test("P1.4 aircraft and rate defaults use strict server calendar authority",()=>{

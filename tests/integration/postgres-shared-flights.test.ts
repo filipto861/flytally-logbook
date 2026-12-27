@@ -8,6 +8,7 @@ import { flightCertificationHash } from "../../lib/certification-integrity.ts";
 import { allocatedFunctionTimes } from "../../lib/easa-logbook.ts";
 import { blockingComplianceIssues,flightCertificationCompliance } from "../../lib/fcl050-compliance.ts";
 import { actAs,actionResult,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
+import { correctOpenedNow } from "./opened-record.ts";
 import { renderPage } from "./render-page.ts";
 
 // Sharing a certified flight between two connected pilots, through the real pages and server actions:
@@ -108,6 +109,7 @@ before(async()=>{
   planes=await importServerModule("app/(protected)/connections/aircraft-share-actions.ts");
   ({certifyStoredFlight:certify}=await importServerModule<{certifyStoredFlight:typeof certify}>("lib/flight-certification.ts"));
   ({startCertifiedCorrection:correct,voidCertifiedFlight:voidFlight}=await importServerModule<{startCertifiedCorrection:typeof correct;voidCertifiedFlight:typeof voidFlight}>("app/(protected)/flights/certification-actions.ts"));
+  correct=correctOpenedNow(correct);
   ({deleteFlight}=await importServerModule<{deleteFlight:typeof deleteFlight}>("app/(protected)/flights/actions.ts"));
   pendingActions=await importServerModule("lib/pending-actions.ts");
 });

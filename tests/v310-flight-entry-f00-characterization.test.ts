@@ -70,7 +70,7 @@ test("F2.2 preserves the F2.1 DUAL Save gap closure while moving the required cu
 
 test("F0.0 characterizes duplicate protection and one-transaction GPS persistence",()=>{
   assert.match(importAction,/new Set\(prepared\.map\(item=>item\.fingerprint\)\)\.size!==prepared\.length/);
-  assert.match(importAction,/At least one reviewed flight already exists\. The duplicate import was blocked\./);
+  assert.match(importAction,/return\{error:ALREADY_SAVED_IMPORT,/);
   assert.match(importAction,/pg_advisory_xact_lock\(hashtextextended\(\$\{value\},0\)\)/);
   assert.match(importAction,/sql\.transaction\(\[\.\.\.locks,\.\.\.inserts\]\)/);
   assert.match(importAction,/NOT EXISTS\(SELECT 1 FROM flights/);

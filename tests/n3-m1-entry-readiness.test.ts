@@ -27,7 +27,7 @@ test("G1 GPS completion action reuses first missing review item before any fallb
   const gps=read("components/kml-import-form.tsx");
   const list=gps.indexOf("const gpsReviewItems:EntryReviewItem[]=[]");
   const action=gps.indexOf("const reviewImported=()=>{");
-  const render=gps.indexOf('return <form action={formAction} className="flight-form kml-wizard"');
+  const render=gps.indexOf('return <form ref={formRef} action={formAction} className="flight-form kml-wizard"');
   assert.ok(list>=0&&action>list&&render>action,"completion action must consume the populated live missing-item list");
   const body=gps.slice(action,render);
   assert.match(body,/const firstIssue=gpsReviewItems\[0\]/);

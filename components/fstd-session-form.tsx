@@ -1,14 +1,13 @@
 "use client";
 
-import { useActionState,type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { FstdActionState } from "@/app/(protected)/fstd/actions";
+import { ResilientForm } from "@/components/resilient-form";
 
-/** Shows why an FSTD session was not saved and keeps the entered values after an error. */
-export function FstdSessionForm({action,className,submit,children}:{action:(state:FstdActionState,form:FormData)=>Promise<FstdActionState>;className:string;submit:ReactNode;children:ReactNode}){
-  const[state,formAction]=useActionState(action,{});
-  return <form action={formAction} className={className} onReset={event=>{if(state.error)event.preventDefault()}}>
+/** Shows why an FSTD session was not saved and keeps the entered values until they are saved. */
+export function FstdSessionForm({action,draft,version,className,submit,children}:{action:(state:FstdActionState,form:FormData)=>Promise<FstdActionState>;draft:string;version?:string;className:string;submit:ReactNode;children:ReactNode}){
+  return <ResilientForm action={form=>action({},form)} draft={draft} version={version} className={className}>
     {children}
-    {state.error?<p className="form-error wide" role="alert">{state.error}</p>:null}{state.success?<p className="form-success wide" role="status">{state.success}</p>:null}
     {submit}
-  </form>;
+  </ResilientForm>;
 }

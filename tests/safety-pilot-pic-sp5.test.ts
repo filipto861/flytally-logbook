@@ -12,7 +12,8 @@ test("SP5 correction supersedes only pending current-revision invitations and pr
   assert.ok(start>=0);
   const correction=certification.slice(start);
   assert.match(correction,/UPDATE flight_participations SET status='superseded',superseded_at=NOW\(\),responded_at=NOW\(\),decision_note='Source flight opened for correction\.'/);
-  assert.match(correction,/source_flight_id=\$\{flightId\} AND source_user_id=\$\{userId\} AND source_revision=\$\{Number\(current\.record_revision\)\|\|1\} AND status='pending'/);
+  assert.match(correction,/source_flight_id=\$\{flightId\} AND source_user_id=\$\{userId\} AND source_revision=\$\{revision\} AND status='pending'/);
+  assert.match(correction,/const revision=Number\(current\.record_revision\)\|\|1;/);
   assert.doesNotMatch(correction,/participant_role='PIC'/);
   assert.doesNotMatch(correction,/DELETE FROM flight_connected_crew/);
   assert.doesNotMatch(correction,/UPDATE flight_connected_crew/);

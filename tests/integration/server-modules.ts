@@ -20,8 +20,10 @@ const root=path.resolve(import.meta.dirname,"../..");
 const js=(source:string)=>`data:text/javascript,${encodeURIComponent(source)}`;
 const REQUEST_MODULES:Record<string,string>={
   "@/lib/auth/require-user":js(`export async function requireUser(){const userId=globalThis.__flytallyTestUserId;if(!userId)throw new Error("actAs(userId) was not called");return{userId,role:"user",exp:0,sessionId:"integration-test"}}`),
+  // Plain Node.js needs the file name; actions that only import it never read the request here.
+  "next/headers":import.meta.resolve("next/headers.js"),
   "next/cache":js(`export function revalidatePath(){}export function revalidateTag(){}`),
-  "next/navigation":js(`export function redirect(url){throw Object.assign(new Error("NEXT_REDIRECT"),{redirectTo:url})}export function notFound(){throw new Error("NEXT_NOT_FOUND")}export const useRouter=()=>({push(){},replace(){},refresh(){},prefetch(){},back(){}}),usePathname=()=>"/",useSearchParams=()=>new URLSearchParams();`),
+  "next/navigation":js(`export function redirect(url){throw Object.assign(new Error("NEXT_REDIRECT"),{redirectTo:url})}export const unstable_rethrow=error=>{if(error?.redirectTo)throw error};export const unstable_isUnrecognizedActionError=()=>false;export function notFound(){throw new Error("NEXT_NOT_FOUND")}export const useRouter=()=>({push(){},replace(){},refresh(){},prefetch(){},back(){}}),usePathname=()=>"/",useSearchParams=()=>new URLSearchParams();`),
 };
 
 /** Sets the pilot that server actions imported through importServerModule() run as. */

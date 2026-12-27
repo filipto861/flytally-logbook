@@ -60,7 +60,7 @@ test("F3.5 trash restore round-trips raw stored aircraft context without profile
 test("F3.5 Quick Add commits canonical aircraft before refreshing the entry workspace",()=>{
   const quick=read("components/quick-aircraft-form.tsx");
   const actions=read("app/(protected)/database/actions.ts");
-  assert.match(quick,/const result=await action\(form\)/);
+  assert.match(quick,/await send\(\(\)=>action\(form\)\)/);
   assert.match(actions,/validateAircraftProfile\(\{/);
   assert.match(actions,/Aircraft profile could not be verified after save/);
 });

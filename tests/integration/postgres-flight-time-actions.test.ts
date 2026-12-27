@@ -5,6 +5,7 @@ import { before,test } from "node:test";
 import { flightCertificationHash,verifyFlightCertification } from "../../lib/certification-integrity.ts";
 import { ULL_BLOCK_REQUIRED } from "../../lib/easa-logbook.ts";
 import { actAs,actionResult,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
+import { correctOpenedNow,editOpenedNow,sessionOpenedNow } from "./opened-record.ts";
 
 // Behavioural tests of every server action that can change a flight or FSTD time. They run the
 // real actions on the production-like schema: a stored time is what the pilot typed or reviewed,
@@ -85,11 +86,14 @@ before(async()=>{
   assert.ok(databaseUrl,"DATABASE_URL is required");
   bootstrapProductionSchema();
   flights=await importServerModule<typeof flights>("app/(protected)/flights/actions.ts");
+  flights={...flights,updateFlight:editOpenedNow(flights.updateFlight)};
   fstd=await importServerModule<typeof fstd>("app/(protected)/fstd/actions.ts");
+  fstd={...fstd,updateFstdSession:sessionOpenedNow(fstd.updateFstdSession)};
   const {certifyStoredFlight}=await importServerModule<{certifyStoredFlight:(userId:number,flightId:number,rowXmin:undefined,pilotFlying:"no")=>ReturnType<typeof certify>}>("lib/flight-certification.ts");
   // These tests are about times. The pilot has answered that they were not the pilot flying.
   certify=(userId,flightId)=>certifyStoredFlight(userId,flightId,undefined,"no");
   ({startCertifiedCorrection:startCorrection}=await importServerModule<{startCertifiedCorrection:typeof startCorrection}>("app/(protected)/flights/certification-actions.ts"));
+  startCorrection=correctOpenedNow(startCorrection);
   actAs(PILOT);
 });
 

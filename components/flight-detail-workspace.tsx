@@ -2,6 +2,9 @@
 
 import { createContext,useContext,useEffect,useState,type Dispatch,type KeyboardEvent,type ReactNode,type SetStateAction } from "react";
 import Link from "next/link";
+import { keptDrafts,useDraftUser } from "@/components/form-draft";
+import { DISCARD_UNSAVED } from "@/components/use-unsaved-form-guard";
+import type { StoredDraft } from "@/lib/form-draft";
 import { FlightWorkflowProgress,type FlightWorkflowState } from "@/components/flight-workflow-progress";
 
 type Tab = "overview" | "gps" | "logbook";
@@ -30,6 +33,7 @@ function CertificationBlockers({blockers}:{blockers:CertificationBlocker[]}){
 }
 
 export function FlightDetailWorkspace({
+  flightId,
   overview,
   gps,
   logbook,
@@ -40,6 +44,7 @@ export function FlightDetailWorkspace({
   completionMessage="",
   blockers=[],
 }:{
+  flightId:number;
   overview:ReactNode;
   gps:ReactNode;
   logbook:ReactNode;
@@ -62,11 +67,19 @@ export function FlightDetailWorkspace({
     window.history.replaceState(window.history.state,"",window.location.pathname+(query?`?${query}`:""));
   },[completion]);
 
+  // An entry that was not saved is offered in the form, so show the form. A protected flight has none.
+  const userId=useDraftUser(),[waiting,setWaiting]=useState<StoredDraft[]>([]);
+  useEffect(()=>{
+    const kept=keptDrafts(userId,`flight:${flightId}`);
+    if(workflow.locked)setWaiting(kept);else{setWaiting([]);if(kept.length)setTab("logbook")}
+  },[userId,flightId,workflow.locked]);
+  const discardWaiting=()=>{for(const draft of waiting)localStorage.removeItem(draft.key);setWaiting([])};
+
   const selectTab=(value:Tab):boolean=>{
     if(value===tab)return true;
     if(submitting)return false;
     if(unsaved&&!window.confirm("You have unsaved flight changes. Switch tabs and discard them?"))return false;
-    if(unsaved)setUnsaved(false);
+    if(unsaved){setUnsaved(false);window.dispatchEvent(new Event(DISCARD_UNSAVED))}
     setTab(value);
     return true;
   };
@@ -96,6 +109,7 @@ export function FlightDetailWorkspace({
 
   return <FlightEditContext.Provider value={{unsaved,submitting,setUnsaved,setSubmitting}}><section className="flight-detail-workspace" aria-busy={submitting||undefined}>
     {banner?<div className={`flight-post-save completion-${completion}`}><div role={notCertified?"alert":"status"}><strong>{banner.title}</strong><span>{banner.detail}</span>{notCertified&&listBlockers?<CertificationBlockers blockers={blockers}/>:null}</div><Link className="secondary-link" href="/flights/new?added=1">Add another flight</Link></div>:null}
+    {waiting.length?<section className="entry-section" role="status"><p><strong>You have unsaved changes to this flight on this device.</strong></p><p className="muted">{workflow.certified?"The flight is certified. Open a correction to restore them.":"The flight is locked. Unlock it to restore them."}</p><div className="field-actions"><button type="button" className="secondary-button" onClick={discardWaiting}>Discard</button></div></section>:null}
     <FlightWorkflowProgress state={workflow} activeTab={tab} onSelectTab={selectTab}/>
     <div className="detail-tabs" role="tablist" aria-label="Flight detail sections">{item("overview","Overview")}{item("gps","GPS track",gpsCount)}{item("logbook","Logbook data")}</div>
     {listBlockers&&!notCertified?<section className="certification-issues"><strong>{blockers.length===1?"1 issue must be fixed before certification":`${blockers.length} issues must be fixed before certification`}</strong><CertificationBlockers blockers={blockers}/></section>:null}

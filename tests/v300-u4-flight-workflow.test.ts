@@ -55,7 +55,7 @@ test("flight correction cannot discard a dirty edit by switching workflow tabs w
   assert.match(workspace,/if\(unsaved&&!window\.confirm\([^\n]+\)\)return false/);
   assert.match(workspace,/if\(selectTab\(nextTab\)\)document\.getElementById\(`flight-tab-\$\{nextTab\}`\)\?\.focus\(\)/);
   assert.match(workspace,/unsaved&&!window\.confirm\("You have unsaved flight changes\. Switch tabs and discard them\?"\)/);
-  assert.match(workspace,/if\(unsaved\)setUnsaved\(false\)/);
+  assert.match(workspace,/if\(unsaved\)\{setUnsaved\(false\);window\.dispatchEvent\(new Event\(DISCARD_UNSAVED\)\)\}/);
   assert.match(form,/useFlightEditState\(\)/);
   assert.match(form,/onChangeCapture=\{markFormDirty\}/);
   assert.match(form,/onSubmitCapture=\{beginFormSubmit\}/);

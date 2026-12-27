@@ -1,3 +1,4 @@
+import { KeptEntries } from "@/components/kept-entries";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth/require-user";
 import { formatDuration } from "@/lib/data/dashboard";
@@ -56,6 +57,7 @@ export default async function FlightsPage({searchParams}:{searchParams:Promise<P
   const costSummary=presentFlightCostSummary(result.costSummarySource.buckets,result.total,result.costSummarySource.notTracked,result.costSummarySource.unknown,result.costSummarySource.invalid);
   return <div className="ui-page-stack" data-n2-layout="flights">
     <header className="page-header"><div><p className="eyebrow">LOGBOOK</p><h1>Flights</h1><p className="muted">Find a flight, see whether it is editable or certified, and check shared-flight status without opening every record.</p></div><Link className="primary-link" href="/flights/new">＋ Add flight</Link></header>
+    <KeptEntries/>
 
     <FlightWorkspaceNav active="flights"/>
 

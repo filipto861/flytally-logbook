@@ -489,7 +489,7 @@ test("D3b-1e SAFE writer: GPS-first parent lock makes Trash archive the whole tr
 
 
 // D3b-1f: run actual source SQL statements, not reimplemented query text.
-function childWriterSql(name:string,next:string,variables:Record<string,string>){
+function childWriterSql(name:string,next:string,variables:Record<string,string>,statementCount=3){
   const source=readFileSync(new URL("app/(protected)/flights/actions.ts",root),"utf8");
   const a=source.indexOf("export async function "+name+"(");
   const b=source.indexOf("export async function "+next+"(",a);
@@ -498,7 +498,7 @@ function childWriterSql(name:string,next:string,variables:Record<string,string>)
   const end=writer.indexOf("]) as Array",tx);
   assert.ok(tx>=0&&end>tx,"Expected batch transaction missing for "+name);
   const sqls=[...writer.slice(tx,end).matchAll(template)].map(x=>x[1]);
-  assert.equal(sqls.length,3,"Expected parent-first three-statement "+name+" batch");
+  assert.equal(sqls.length,statementCount,"Expected parent-first "+name+" batch");
   assert.match(sqls[0],/SELECT f\.id FROM flights f[\s\S]*FOR UPDATE/);
   return sqls.map(statement=>statement.replace(/\$\{([A-Za-z]+)\}/g,(_,key:string)=>{
     assert.ok(Object.prototype.hasOwnProperty.call(variables,key),"Unexpected "+name+" interpolation: "+key);
@@ -514,8 +514,11 @@ function trackDeleteSql(flightId:number,trackId:number,userId=9001){
 }
 function expensesSaveSql(flightId:number,items:Array<Record<string,string|number>>,userId=9001){
   const statements=childWriterSql("saveFlightExpenses","deleteFlight",{
-    userId:String(userId),id:String(flightId),expenseJson:q(JSON.stringify(items))
-  });
+    userId:String(userId),id:String(flightId),expenseJson:q(JSON.stringify(items)),expensesVersion:"''"
+  },4);
+  // The check that the list is still the one the pilot opened sits between the lock and the delete. It has its
+  // own tests (postgres-concurrent-edits); here the save competes with Trash, whatever the list holds.
+  assert.match(statements.splice(1,1)[0],/^\s*SELECT 1\/\(CASE WHEN/);
   // This fixture intentionally stops at migration v20. The current action's
   // v21 exact-money fields do not exist there. Project only those three v21
   // INSERT fields out of the SQL, leaving the actual parent FOR UPDATE,

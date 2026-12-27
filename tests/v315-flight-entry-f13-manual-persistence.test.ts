@@ -34,8 +34,9 @@ test("F1.3 Manual actions do not re-read semantic flight fields from FormData af
   const createGets=[...create.matchAll(/form\.get(?:All)?\("([^"]+)"/g)].map(match=>match[1]);
   const updateGets=[...update.matchAll(/form\.get(?:All)?\("([^"]+)"/g)].map(match=>match[1]);
   assert.deepEqual(createGets,["intent"]);
+  // The version of the expense list only decides whether the save may proceed.
   // Intent is workflow metadata, not a semantic FlightInput field; only the explicit certification branch may read it.
-  assert.deepEqual(updateGets,["intent"]);
+  assert.deepEqual(updateGets,["expensesVersion","intent"]);
   assert.match(update,/if\(String\(form\.get\("intent"\)\|\|"draft"\)==="certify"\)/);
   assert.doesNotMatch(actions,/function connectedPicSelection/);
   assert.match(actions,/resolveSafetyPilotPicForSave\(\{sourceUserId:userId,role:f\.role,evidence:f\.evidence,commander:f\.commander,form\}\)/);
@@ -95,7 +96,7 @@ test("F1.3 preserves create duplicate protection from normalized identity",()=>{
   assert.match(create,/flightFingerprint\(userId,\{date:f\.date,registration:f\.registration,offBlock:f\.offBlock,takeoff:f\.takeoff,departure,arrival\}\)/);
   assert.match(create,/pg_advisory_xact_lock\(hashtextextended\(\$\{fingerprint\},0\)\)/);
   assert.match(create,/AND NOT EXISTS\(SELECT 1 FROM flights WHERE user_id=\$\{userId\} AND date::text=\$\{f\.date\}/);
-  assert.match(create,/This flight already exists\. Duplicate submission was blocked\./);
+  assert.match(create,/return\{error:ALREADY_SAVED_FLIGHT,/);
 });
 
 test("F1.3 preserves update lock, correction and stored-price boundaries",()=>{

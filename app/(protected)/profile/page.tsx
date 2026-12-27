@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth/require-user";
 import { EASA_ROLES } from "@/lib/easa-logbook";
+import { accountSettingsVersion } from "@/lib/data/user-preferences";
+import { ResilientForm } from "@/components/resilient-form";
 import { parsePilotPreferences } from "@/lib/logbook-print";
 import { deleteAccount,disconnectGoogle,logoutOtherDevices,revokeAllPublicShares,revokeDevice,saveAccountSettings } from "./actions";
 import { saveAppearance } from "./appearance-actions";
@@ -26,10 +28,12 @@ function Header({view}:{view:SettingsWorkspaceView}){
   return <><header className="page-header"><div><p className="eyebrow">ACCOUNT</p><h1>Settings</h1><p className="muted page-lead">{lead}</p></div></header><SettingsWorkspaceNavigation active={view}/></>;
 }
 
-export default async function ProfilePage({searchParams}:{searchParams:Promise<{view?:string;privacyError?:string;settingsError?:string}>}){
+export default async function ProfilePage({searchParams}:{searchParams:Promise<{view?:string;privacyError?:string}>}){
   const[params,session]=await Promise.all([searchParams,requireUser()]),userId=session.userId,view=resolveView(params.view);
 
   if(view==="general"){
+    // Read first: a change in between makes the version old, and then the save is refused.
+    const settingsVersion=await accountSettingsVersion(userId);
     const[userRows,settingsRows]=await Promise.all([
       sql`SELECT display_name,email FROM users WHERE id=${userId} LIMIT 1` as Promise<Array<Record<string,unknown>>>,
       sql`SELECT timezone,currency,home_airport,default_role,preferences_json FROM user_settings WHERE user_id=${userId} LIMIT 1` as Promise<Array<Record<string,unknown>>>,
@@ -39,13 +43,13 @@ export default async function ProfilePage({searchParams}:{searchParams:Promise<{
       <Header view={view}/>
       <main className="u33-settings-workspace">
         <section className="u33-workspace-heading"><div><p className="eyebrow">GENERAL</p><h2>Personal & logbook defaults</h2><p className="muted">These are everyday defaults for your own logbook. Licence identity and regulatory records stay in Licences & recency.</p></div><Link className="secondary-button" href="/credentials">Open licences</Link></section>
-        <form action={saveAccountSettings} className="account-settings-form u33-general-form">
+        <ResilientForm action={saveAccountSettings} draft="settings" version={settingsVersion} className="account-settings-form u33-general-form">
           <div className="profile-grid">
             <section className="panel"><p className="eyebrow">PERSONAL</p><h2>Pilot details</h2><div className="stack-form"><label><span>Name <span className="field-hint" aria-hidden="true">Required</span></span><input name="display_name" defaultValue={t(user.display_name)} required/></label><label>Account email<input type="email" value={t(user.email)} readOnly/><small>Your sign-in identity. Email changes require verification.</small></label></div></section>
-            <section className="panel"><p className="eyebrow">LOGBOOK</p><h2>Flight defaults</h2><div className="stack-form"><label>Home airport<input name="home_airport" defaultValue={t(settings.home_airport)} placeholder="LKLT"/></label><label>Default role<select name="default_role" defaultValue={t(settings.default_role)||"PIC"}>{EASA_ROLES.map(role=><option key={role} value={role}>{role}</option>)}</select></label><label>Default logbook<select name="default_evidence" defaultValue={t(preferences.default_evidence)||"ULL"}><option>ULL</option><option>EASA</option></select></label><label>Currency<select name="currency" defaultValue={accountCurrency} required aria-invalid={params.settingsError==="currency"||undefined}><option value="" disabled>Select currency…</option>{currencyChoices.map(item=><option key={item.code} value={item.code}>{item.code} — {item.name}</option>)}</select>{!accountCurrency||params.settingsError==="currency"?<small className="form-error" role="alert">Select a valid currency before saving. Existing prices are not converted.</small>:<small>Default for new amounts only. Existing prices are never converted.</small>}</label><label>Time zone<input name="timezone" defaultValue={t(settings.timezone)||"Europe/Prague"} aria-invalid={params.settingsError==="timezone"||undefined}/>{params.settingsError==="timezone"?<small className="form-error" role="alert">Enter a valid named time zone, for example Europe/Prague or UTC. Numeric offsets such as +02:00 are not supported.</small>:null}<small>Screen dates use this zone. Official FCL.050 flight times remain UTC.</small></label></div></section>
+            <section className="panel"><p className="eyebrow">LOGBOOK</p><h2>Flight defaults</h2><div className="stack-form"><label>Home airport<input name="home_airport" defaultValue={t(settings.home_airport)} placeholder="LKLT"/></label><label>Default role<select name="default_role" defaultValue={t(settings.default_role)||"PIC"}>{EASA_ROLES.map(role=><option key={role} value={role}>{role}</option>)}</select></label><label>Default logbook<select name="default_evidence" defaultValue={t(preferences.default_evidence)||"ULL"}><option>ULL</option><option>EASA</option></select></label><label>Currency<select name="currency" defaultValue={accountCurrency} required><option value="" disabled>Select currency…</option>{currencyChoices.map(item=><option key={item.code} value={item.code}>{item.code} — {item.name}</option>)}</select>{!accountCurrency?<small className="form-error" role="alert">Select a valid currency before saving. Existing prices are not converted.</small>:<small>Default for new amounts only. Existing prices are never converted.</small>}</label><label>Time zone<input name="timezone" defaultValue={t(settings.timezone)||"Europe/Prague"}/><small>Screen dates use this zone. Official FCL.050 flight times remain UTC.</small></label></div></section>
           </div>
           <div className="settings-save"><span>Personal details and flight defaults are saved together.</span><PendingActionButton className="primary-button" pendingLabel="Saving…">Save changes</PendingActionButton></div>
-        </form>
+        </ResilientForm>
 
         <section className="u33-preference-grid">
           <section className="panel u33-preference-card"><div><p className="eyebrow">APPEARANCE</p><h2>Theme</h2><p className="muted">Choose how FlyTally follows your device or a fixed light/dark appearance.</p></div><form action={saveAppearance} className="appearance-form"><label>Appearance<select name="appearance" defaultValue={appearance}>{APPEARANCE_OPTIONS.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label><PendingActionButton className="primary-button" pendingLabel="Saving…">Save appearance</PendingActionButton></form></section>

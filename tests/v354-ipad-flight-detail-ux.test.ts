@@ -47,7 +47,7 @@ test("F3.1 keeps certified status above optional expenses and never blends an un
   const expenses=page.indexOf("<FlightExpensesStandalone ");
   assert.ok(overview>=0&&overview<status&&status<expenses,
     "F3 overview must lead with BLOCK/AIR, then status, then optional personal expenses");
-  assert.match(page,/<FlightExpensesStandalone action=\{saveExpenses\} initial=\{expenses\}\/>/);
+  assert.match(page,/<FlightExpensesStandalone flightId=\{id\} action=\{saveExpenses\} initial=\{expenses\}\/>/);
   assert.doesNotMatch(standalone,/aircraftCost=\{aircraftCost\}/);
   assert.match(standalone,/<FlightExpensesEditor initial=\{initial\} defaultCurrency=\{defaultCurrency\}\/>/);
   assert.match(editor,/costTotalsLabel\(parsed\.data\.map/);

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect,useRef,useState,type FormEvent,type SyntheticEvent } from "react";
+import { useFormDraft } from "@/components/form-draft";
 import { AircraftTypePicker } from "@/components/aircraft-type-picker";
 import { AIRCRAFT_PROFILE_CLASSES,aircraftProfileRegulatoryCategory } from "@/lib/aircraft-profile-context";
 import { listSupportedIsoCurrencies } from "@/lib/iso4217-currency-registry";
@@ -35,6 +36,7 @@ export function QuickAircraftForm({action,calendarDefault,onSaved}:{action:SaveA
   const router=useRouter();
   const[logbook,setLogbook]=useState(""),[aircraftClass,setAircraftClass]=useState(""),[regulatoryCategory,setRegulatoryCategory]=useState(""),[balloonClass,setBalloonClass]=useState(""),[rate,setRate]=useState(""),[defaultEngineType,setDefaultEngineType]=useState(""),[engineDefaultTouched,setEngineDefaultTouched]=useState(false),[saving,setSaving]=useState(false),[status,setStatus]=useState<AircraftSaveResult|null>(null);
   const initialRateDate=calendarDefault.status==="resolved"?calendarDefault.date:"";
+  const{formRef,notice,send}=useFormDraft({form:"aircraft-quick"});
   const errorRef=useRef<HTMLParagraphElement>(null);
   // A TMG can be flown as an aeroplane or as a sailplane, so the pilot chooses. Other classes have one category.
   const categoryFor=(nextLogbook:string,nextClass:string)=>!nextClass||nextClass==="TMG"?"":aircraftProfileRegulatoryCategory(nextLogbook,nextClass);
@@ -44,8 +46,9 @@ export function QuickAircraftForm({action,calendarDefault,onSaved}:{action:SaveA
   // The browser can only point at an invalid field that is visible, so open the section it is in.
   const revealInvalid=(event:SyntheticEvent)=>{const section=(event.target as HTMLElement).closest("details");if(section)section.open=true};
   // Submitted here instead of through the form action, because React resets the fields after an action.
-  const submit=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();if(saving)return;const form=new FormData(event.currentTarget);setSaving(true);setStatus(null);try{const result=await action(form);setStatus(result);if(result.ok){router.refresh();onSaved?.(result.registration??String(form.get("registration")??"").trim().toUpperCase())}}catch{setStatus({ok:false,message:"Aircraft could not be saved."})}finally{setSaving(false)}};
-  return <form onSubmit={submit} onInvalidCapture={revealInvalid} className="aircraft-dialog-form quick-aircraft-form">
+  const submit=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();if(saving)return;const form=new FormData(event.currentTarget);setSaving(true);setStatus(null);try{const answer=await send(()=>action(form)),result="ok" in answer?answer:{ok:false,message:answer.error};setStatus(result);if(result.ok){router.refresh();onSaved?.(("registration" in result?result.registration:undefined)??String(form.get("registration")??"").trim().toUpperCase())}}finally{setSaving(false)}};
+  return <form ref={formRef} onSubmit={submit} onInvalidCapture={revealInvalid} className="aircraft-dialog-form quick-aircraft-form">
+    {notice}
     <div className="quick-aircraft-intro wide"><strong>Start with the aircraft identity.</strong><span>Search the aircraft catalogue first. If the type is missing, enter it manually below.</span></div>
     <label><span>Registration <span className="field-hint" aria-hidden="true">Required</span></span><input name="registration" placeholder="OK-ABC" autoCapitalize="characters" required autoFocus/><small>The registration shown in your logbook.</small></label>
     <label><span>Logbook <span className="field-hint" aria-hidden="true">Required</span></span><select name="evidence" value={logbook} onChange={event=>changeLogbook(event.target.value)} required><option value="">Choose logbook…</option><option value="ULL">ULL</option><option value="EASA">EASA</option></select><small>Choose where flights with this aircraft normally belong.</small></label>
