@@ -31,6 +31,9 @@ export type GpsFlight={
   ignored:number;
 };
 
+/** A track that starts (ends) in flight or at an unknown height does not show the airport. One with a gap or an unclear moment does. */
+export const airportUnknown=(reason:MissingReason|null)=>reason==="in-flight"||reason==="ground-unknown";
+
 /** What the pilot is told about a time that FlyTally did not fill in. */
 export function missingTimeText(moment:"take-off"|"landing",reason:MissingReason){
   if(reason==="coverage-gap")return`The track has a gap at the ${moment}, so FlyTally does not know the time.`;
@@ -124,6 +127,7 @@ function groundReference(points:KmlPoint[],elevationAt:(place:Position)=>number|
 /** Up to this height above the ground the take-off or landing is only seconds away from the first or last sample. */
 const EDGE_MAX_HEIGHT_M=100;
 const EDGE_MAX_UNSEEN_SECONDS=120;
+const EDGE_ON_GROUND_M=30;
 const TAXI_KMH=40,TAXI_SPEED_SHARE=.3;
 const AIRBORNE_KMH=50;
 /**
@@ -142,27 +146,30 @@ function missingEdge(points:KmlPoint[],index:number,first:boolean,groundAt:Groun
   };
   const low=(at:number)=>{const height=heightAt(at);return height!==null&&height<=EDGE_MAX_HEIGHT_M};
   const high=(at:number)=>{const height=heightAt(at);return height!==null&&height>EDGE_MAX_HEIGHT_M};
-  // Low above known ground at its last fast sample, and not high later: whatever follows is on the ground, for example a car.
-  if(low(index)&&!high(edge))return null;
   // From the edge of the track inwards, up to the first fast sample: taxi or standing.
-  const taxi=Math.min(TAXI_KMH,TAXI_SPEED_SHARE*peak(speed));let stood=false,slow=false;
+  const taxi=Math.min(TAXI_KMH,TAXI_SPEED_SHARE*peak(speed));let stood=false,slow=false,seen=edge;
   for(let at=edge;at!==index&&speed[at]<AIRBORNE_KMH&&!stood;at-=outward){
     const leg=legSpeed(points,first?at+1:at);
     const slowHere=leg!==null&&leg<taxi&&!high(at);
     slow||=slowHere;
     // Slow is not yet on the ground: gliders circle and helicopters hover. Only a log without altitudes has no better evidence.
-    stood=flagged[at]||slowHere&&(low(at)||!altitudes);
+    stood=flagged[at]||slowHere&&(low(at)||!altitudes);seen=at;
   }
+  // Slow and low, but the track goes on to climb where the ground is not known: the aircraft was only flying slowly.
+  const levels=withoutGroundFlags(points),standing=levels[seen].alt;
+  if(stood&&standing!==null)for(let at=seen;at!==edge;){at+=outward;const{alt}=levels[at];if(alt!==null&&alt>standing+EDGE_MAX_HEIGHT_M){stood=false;slow=true;break}}
   if(!stood&&!low(edge))return slow?"ground-unknown":"in-flight";
-  if(low(index))return null;
-  // Otherwise the last sample before the take-off (the first one after the landing) must be close in time.
-  let outer=index,unseen=0,longest=0;
-  do{
-    outer+=outward;if(outer<0||outer>=points.length)return"in-flight";
-    const gap=gapSeconds(points,first?outer+1:outer);unseen+=gap;longest=Math.max(longest,gap);
-  }while(high(outer));
-  if(unseen<=EDGE_MAX_UNSEEN_SECONDS)return null;
-  return longest>EDGE_MAX_UNSEEN_SECONDS/2?"coverage-gap":"not-visible";
+  // From there to the ground: the last sample in the air is the moment only when the log shows the rest,
+  // without a gap, and the time above the edge height is short.
+  let unseen=0;
+  for(let at=index;(heightAt(at)??(at===index?Infinity:0))>EDGE_ON_GROUND_M;at+=outward){
+    const next=at+outward,above=high(at)||at===index&&!low(at);
+    if(next<0||next>=points.length)return above?"in-flight":null;
+    const gap=gapSeconds(points,first?at:next);
+    if(gap>UNSEEN_STOP_SECONDS)return"coverage-gap";
+    if(above&&(unseen+=gap)>EDGE_MAX_UNSEEN_SECONDS)return"not-visible";
+  }
+  return null;
 }
 
 /** A real touchdown is not higher than this above the ground, allowing for altitude steps and sparse samples. */
@@ -254,9 +261,9 @@ export function airfieldLookupPoints(points:KmlPoint[]):Position[]{
  * because small strips are often missing from the catalogue.
  */
 export function detectGpsFlight(points:KmlPoint[],airfields:Airfield[]|null):GpsFlight{
-  const movement=flightEnvelope(points);let possible:PossibleLanding[]=[],touches:TouchAndGoEvent[]=[],ignored=0;
+  const elevationAt=elevationReference(airfields),movement=flightEnvelope(points,elevationAt);let possible:PossibleLanding[]=[],touches:TouchAndGoEvent[]=[],ignored=0;
   if(points.length<2)return{envelope:movement,takeoffMissing:null,landingMissing:null,touches,possible,ignored};
-  const speed=speeds(points),elevationAt=elevationReference(airfields),flagged=groundFlags(points,speed,elevationAt),groundAt=groundReference(points,elevationAt,speed,flagged);
+  const speed=speeds(points),flagged=groundFlags(points,speed,elevationAt),groundAt=groundReference(points,elevationAt,speed,flagged);
   const takeoffMissing=missingEdge(points,movement.takeoffIndex,true,groundAt,speed,flagged),landingMissing=missingEdge(points,movement.landingIndex,false,groundAt,speed,flagged);
   const envelope={...movement,...takeoffMissing?{takeoffUtc:null,offBlockUtc:null}:{},...landingMissing?{landingUtc:null,onBlockUtc:null}:{}};
   const own=[...takeoffMissing?[]:[points[movement.takeoffIndex]],...landingMissing?[]:[points[movement.landingIndex]]];

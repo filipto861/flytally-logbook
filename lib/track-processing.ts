@@ -161,6 +161,7 @@ const GROUND_FLAG_MAX_ROLL_SECONDS=60;
 /** Pressure altitude differs from elevation by up to about this much (25 hPa). */
 export const PRESSURE_ALTITUDE_ERROR_M=200;
 const GROUND_FLAG_MAX_CLIMB_MPS=10;
+const GROUND_FLAG_MAX_LEG_SECONDS=60;
 /**
  * Points the source marks as on the ground. A zero can also mean that the altitude is missing, so a run
  * of zeros counts only when it fits a runway:
@@ -176,6 +177,9 @@ export function groundFlags(points:KmlPoint[],speed:number[],groundLevel:(point:
     let end=start,slow=false,fastSeconds=0,longestFast=0;
     for(let index=start;index<points.length&&points[index].alt===0;index++){
       end=index;
+      // At the edge of a log the smoothed speed is still that of the approach. A leg across a gap has no speed.
+      const leg=index?seconds(points[index-1],points[index]):0;
+      if(leg>0&&leg<=GROUND_FLAG_MAX_LEG_SECONDS&&haversineKm(points[index-1],points[index])/leg*3600<50)slow=true;
       if(speed[index]<50){slow=true;fastSeconds=0}
       else{if(index>start&&speed[index-1]>=50)fastSeconds+=seconds(points[index-1],points[index]);longestFast=Math.max(longestFast,fastSeconds)}
     }
@@ -450,10 +454,13 @@ export function airportCandidateScore(candidates:Array<{lat:number;lon:number}>,
 
 export const BLOCK_ESTIMATE_TAXI_MINUTES=5;
 
-/** Detect the airborne portion without assuming that the file starts/ends at an airport. */
-export function flightEnvelope(points:KmlPoint[]):FlightEnvelope{
+/**
+ * Detect the airborne portion without assuming that the file starts/ends at an airport. `groundLevel` is
+ * the elevation of the airfield at a place, when it is known: it tells ground marks from missing altitudes.
+ */
+export function flightEnvelope(points:KmlPoint[],groundLevel?:(point:KmlPoint)=>number|null):FlightEnvelope{
   if(points.length<2)return{takeoffIndex:0,landingIndex:0,offBlockUtc:null,takeoffUtc:null,landingUtc:null,onBlockUtc:null,departureCandidates:points,arrivalCandidates:points};
-  const speed=speeds(points),flagged=groundFlags(points,speed),alts=points.map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value));
+  const speed=speeds(points),flagged=groundFlags(points,speed,groundLevel),alts=points.map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value));
   // The height that matters for the end of the flight is that of the last place, not of a lower airfield
   // visited earlier. When the source marks the end as ground, no height is needed: what is moving and unmarked is in the air.
   const floor=flagged.at(-1)?0:alts.at(-1)??null;

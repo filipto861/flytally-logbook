@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { airfieldLookupPoints,detectGpsFlight,missingTimeText,type Airfield } from "../lib/gps-flight-detection.ts";
+import { airfieldLookupPoints,airportUnknown,detectGpsFlight,missingTimeText,type Airfield } from "../lib/gps-flight-detection.ts";
 import { gpsLandingDayNightSuggestion,gpsPfMovementDayNightSuggestion } from "../lib/civil-twilight.ts";
 import { detectionProblem,partFacts,possibleLandingsOpen,reviewFor,withDetection,withLandingSuggestion,withPilotEdit,withPossibleLanding } from "../lib/gps-import-review.ts";
 import { utcParts } from "../lib/track-time.ts";
@@ -282,4 +282,40 @@ test("an altitude dip within a minute of the take-off is the take-off itself",()
   const dip=(cruise:number)=>detectGpsFlight(fly([[120,0,GROUND],[20,60,GROUND],[30,110,GROUND+45],[cruise,110,GROUND+45],[10,80,GROUND+5],[60,110,600],CRUISE,...LANDING]),[FIELD]);
   assert.deepEqual([dip(5).touches.length,dip(5).possible.length],[0,0]);
   assert.equal(dip(60).touches.length+dip(60).possible.length,1,"later it is another circuit");
+});
+
+test("a ground sample after a coverage gap at the end of the log is not the landing",()=>{
+  for(const height of [5,60,90,150])for(const gap of [110,300,670])for(const zeros of [1,2])for(const airfields of [[FIELD],[],null]){
+    const approach=fly([...TAKEOFF,CRUISE,[100,110,GROUND+height]]),last=approach.at(-1)!,name=`${height} m, ${gap} s, ${zeros}, ${airfields?.length}`;
+    const after=(count:number)=>Array.from({length:count},(_,index)=>({...last,lat:last.lat+.0004*(index+1),alt:0,time:new Date(Date.parse(last.time!)+(gap+index*5)*1000).toISOString()}));
+    const flight=detectGpsFlight([...approach,...after(zeros)],airfields);
+    // One zero proves nothing where no airfield is known.
+    if(height===5&&(airfields?.length||zeros>1))assert.deepEqual([flight.landingMissing,flight.envelope.landingUtc],[null,last.time],name);
+    else assert.ok(flight.landingMissing&&flight.envelope.landingUtc===null&&flight.envelope.onBlockUtc===null,name);
+    if(height>5&&airfields?.length)assert.equal(flight.landingMissing,"coverage-gap",name);
+  }
+});
+
+test("a take-off hidden between the last ground sample and the climb has no time",()=>{
+  const climb=fly([[100,110,600],CRUISE,...LANDING]).map(point=>({...point,alt:point.alt!<=GROUND?0:point.alt}));
+  for(const lowest of [60,90,150])for(const zeros of [1,2]){
+    const start=climb.filter(point=>point.alt!==0||Date.parse(point.time!)>START+700_000).map(point=>({...point,alt:point.alt===0?0:Math.max(point.alt!,GROUND+lowest)}));
+    const ground=Array.from({length:zeros},(_,index)=>({...start[0],alt:0,time:new Date(Date.parse(start[0].time!)-(300+index*5)*1000).toISOString()})).reverse();
+    const flight=detectGpsFlight([...ground,...start],[FIELD]);
+    assert.deepEqual([flight.takeoffMissing,flight.envelope.takeoffUtc],["coverage-gap",null],`${lowest} m, ${zeros}`);
+  }
+});
+
+test("a slow climb after the take-off is not a landing",()=>{
+  for(const kmh of [25,35,45])for(const step of [2,5,10,20])for(const airfields of [[FIELD],[{...FIELD,elevationM:null}],[],null]){
+    const points=fly([[120,0,GROUND],[60,100,GROUND+10]],{step}),from=points.at(-1)!;
+    for(let time=step;time<=600;time+=step)points.push({lat:from.lat+kmh*time/3600/111.2,lon:from.lon,alt:GROUND+10+940*time/600,time:new Date(Date.parse(from.time!)+time*1000).toISOString()});
+    const flight=detectGpsFlight(points,airfields);
+    assert.ok(flight.landingMissing,`${kmh} km/h, ${step} s`);
+    assert.deepEqual([flight.envelope.landingUtc,flight.envelope.onBlockUtc],[null,null]);
+  }
+});
+
+test("only a track that does not show the place leaves the airport blank",()=>{
+  assert.deepEqual((["in-flight","ground-unknown","coverage-gap","not-visible",null] as const).map(airportUnknown),[true,true,false,false,false]);
 });
