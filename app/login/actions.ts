@@ -18,7 +18,7 @@ export async function login(_: LoginState, formData: FormData): Promise<LoginSta
   if (!email || !password) return { error: "Enter your email and password.", email };
   await ensureDatabaseOptimizations();
   const context=await loginContext(email);
-  if(!await reserveLoginAttempt(context.emailHash,context.ipHash))return{error:"Sign-in is temporarily unavailable. Please wait 15 minutes and try again.",email};
+  if(!await reserveLoginAttempt(context.emailHash,context.ipHash))return{error:"Too many sign-in attempts. Wait 15 minutes, then try again.",email};
 
   const rows = await sql`
     SELECT u.id, u.role, c.password_hash
