@@ -59,8 +59,8 @@ On the base commit 8 tests failed repeatedly. T1 found the cause: with the full 
 | G2 | Time-normalised detection (remedies A+B+C), unknown states | medium | approved |
 | U1 | Light-theme contrast, overflow, touch targets, dialogs | low | **merged**; integration 08c2d83: verify 1215/1215, browser 161 passed / 2 skipped / 0 failed (postgres not re-run: no SQL changed). Owner to confirm typed time entry on iPhone |
 | U2 | First-flight journey improvements | medium | approved |
-| K1 | Delete dead files, functions and CSS; shrink icon | low | in progress |
-| K2 | Documents, `.env.example`, user-facing wording | none | approved |
+| K1 | Delete dead files, functions and CSS; shrink icon | low | **merged** `87b89e6`: verify 1231/1231, gps-accuracy ok, postgres full 67/67, browser 193 passed/2 skipped (Node 22). Left: dead code in protected areas (backup-validator, restore execution, connected-PIC link queries), ~20 test-only exports |
+| K2 | Documents, `.env.example`, user-facing wording | none | **merged** `e2d7f4a`: verify 1232/1232 (postgres/browser not re-run). Owner to read legal wording changes; U2 in progress |
 | R1 | Release checkpoint | — | approved |
 
 Proposed for later: ADS-B import build, GPS remedies D to G, CSS tokens and `@layer`, schema-init consolidation, folder restructuring, removal of restore execution code, new certification hash version, external backup copy, monitoring, push redesign.
