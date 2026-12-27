@@ -12,6 +12,8 @@ const NOT_COMPLETE_AEROPLANE = new Set([
   "phone_log_then_car",
   "truncated_start",
   "truncated_end",
+  "airborne_start_tg2",
+  "airborne_end_tg2",
 ]);
 
 const quantile = (values, p) => {
@@ -43,6 +45,8 @@ function aggregate(group) {
     fn,
     precision: tp + fp ? tp / (tp + fp) : null,
     recall: tp + fn ? tp / (tp + fn) : null,
+    shown: tp + fn ? total("tgShown") / (tp + fn) : null, // recall including landings the pilot is asked about
+    asked: total("tgAsked"),
     landExact: share(rows, (r) => r.land === r.landTruth),
     landOver: share(rows, (r) => r.land > r.landTruth),
     landUnder: share(rows, (r) => r.land < r.landTruth),
@@ -90,6 +94,9 @@ const COLUMNS = [
   ["runs", (a) => a.runs + (a.noPoints ? ` (+${a.noPoints} none)` : "") + (a.detectorErrors ? ` (+${a.detectorErrors} ERR)` : "")],
   ["T&G P", (a) => fixed(a.precision, 2)],
   ["T&G R", (a) => fixed(a.recall, 2)],
+  ["shown", (a) => fixed(a.shown, 2)],
+  ["asked", (a) => a.asked],
+  ["invented T/O,LDG", (a) => `${a.fabTo}, ${a.fabLa}`],
   ["TP/FP/FN", (a) => `${a.tp}/${a.fp}/${a.fn}`],
   ["landings exact/over/under", (a) => `${percent(a.landExact)}/${percent(a.landOver)}/${percent(a.landUnder)}`],
   ["flights ok", (a) => percent(a.flightsOk)],
@@ -127,6 +134,7 @@ export function summarise(rows, repositoryTracks, config) {
   const text = [
     `GPS detector accuracy on simulated flights: ${rows.length} runs, ${JSON.stringify(config)}`,
     `T&G = intermediate landings (touch-and-go, stop-and-go, taxi-back); P precision, R recall.
+shown = recall including possible landings the pilot is asked about, asked = number of such questions.
 Errors: "median signed, 95th percentile absolute" for take-off and landing times,
 "median absolute, 95th percentile absolute" for air and block time.
 "none" = the sampling left fewer than two points. Not a real-world accuracy figure, see README.md.`,

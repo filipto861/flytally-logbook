@@ -340,6 +340,125 @@ const taxiBack = (r) => {
   return f;
 };
 
+// ---------- patterns seen in real ADS-B exports, rebuilt from scratch (nothing is traced) ----------
+// a coverage gap around every intermediate touchdown; most of the gap may lie before or after it
+const touchdownGaps = (sc) => (r) => {
+  const f = sc(r);
+  f.holes = f.truth.touchdowns.slice(0, -1).map(({ t }) => {
+    const length = r.u(25, 80);
+    const from = t - r.u(0.2, 0.8) * length;
+    return [from, from + length];
+  });
+  return f;
+};
+// the source writes altitude 0 for "on the ground" next to real elevations
+const groundZero = (sc) => (r) => Object.assign(sc(r), { groundZero: true });
+// Work far from any airfield. The runway heading is fixed so that the working area is more than 8 km
+// from every catalogue airfield; pattern() flies it around (x, y).
+const awayFromFields =
+  (tn, pattern) =>
+  (r) => {
+    const T = TYPES[tn],
+      f = mk({ airport: AP.LKBE, rwy: 140 }, r);
+    S.taxiOut(f, T, r);
+    S.takeoff(f, T);
+    S.climbOut(f, T);
+    const X = 12500,
+      Y = -1500;
+    f.go(X - 3000, Y, { v: T.cruise, h: 500 });
+    pattern(f, T, r, X, Y);
+    f.go(X - 3000, Y + 1500, { v: T.cruise, h: 500 });
+    f.go(THR - 3400, 0, { v: T.down, h: T.pat });
+    S.land(f, T, r);
+    return f;
+  };
+// steep turns and climbs with height changes of 35 to 90 m, well above the ground
+const airwork = (f, T, r, X, Y) => {
+  const base = r.u(350, 600);
+  for (let i = 0; i < 10; i++)
+    f.go(X + r.u(-1500, 1500), Y + r.u(-1500, 1500), { v: r.u(T.vc, T.down), h: base + (i % 2 ? 0 : r.u(35, 90)) });
+};
+// practice approaches to a meadow, broken off at 8 to 25 m
+const lowApproach = (f, T, r, X, Y) => {
+  for (let i = 0; i < 2; i++) {
+    f.go(X - 1500, Y, { v: T.down, h: 150 });
+    f.go(X, Y, { v: T.fin, h: r.u(8, 25) });
+    f.go(X + 200, Y, { v: T.fin, h: r.u(8, 25) });
+    f.go(X + 1800, Y, { v: T.vc, h: 160 });
+    f.go(X, Y + 1500, { v: T.down, h: 200 });
+  }
+  f.truth.goArounds += 2;
+};
+// a full stop and taxi back that the receiver never sees: only the approach and the next climb are recorded
+const stopInGap = (r) => {
+  const T = TYPES.C172,
+    f = mk({}, r);
+  S.taxiOut(f, T, r);
+  S.takeoff(f, T);
+  S.circuit(f, T, r);
+  S.shortFinal(f, T);
+  S.flareTouch(f, T, "stop");
+  S.rollStop(f, T);
+  const from = f.now() - r.u(0, 6);
+  f.go(f.x, -60, { v: 9, ground: true, air: false });
+  f.go(THR, -60, { v: 13, ground: true, air: false });
+  f.wait(r.u(30, 400));
+  f.go(THR, 0, { v: 6, ground: true, air: false });
+  f.holes = [[from, f.now() + r.u(0, 6)]];
+  S.takeoff(f, T);
+  S.circuit(f, T, r);
+  S.land(f, T, r);
+  return f;
+};
+// coverage ends around the last touchdown and returns only for the last moments of the log, on the stand
+const landingThenGap = (r) => {
+  const f = circuits(1, "tg", "C172")(r);
+  f.wait(r.u(60, 700));
+  f.holes = [[f.truth.touchdowns.at(-1).t + r.u(-20, 5), f.now() - r.u(2, 12)]];
+  return f;
+};
+// local flight, then circuits; the log starts in the cruise or ends in the last circuit's downwind
+const airborneEdge = (mode) => (r) => {
+  const T = TYPES.C172,
+    f = mk({}, r);
+  S.taxiOut(f, T, r);
+  S.takeoff(f, T);
+  S.climbOut(f, T);
+  const R = T.cruise * KT * 150;
+  f.go(f.x + R, R * 0.1, { v: T.cruise, h: 600 });
+  if (mode === "start") f.cut0 = f.now();
+  f.go(f.x, R, { v: T.cruise, h: 620 });
+  f.go(THR - 3400, 0, { v: T.down, h: T.pat });
+  for (let i = 0; i < 2; i++) {
+    S.shortFinal(f, T);
+    S.flareTouch(f, T, "tg");
+    S.rollGo(f, T);
+    S.circuit(f, T, r);
+  }
+  if (mode === "end") {
+    f.cut1 = f.now() - 60;
+    f.truth.noLanding = true;
+  } else f.truth.noTakeoff = true;
+  S.land(f, T, r);
+  f.truth[mode === "start" ? "dep" : "arr"] = null;
+  return f;
+};
+
+/** Scenarios that gate.mjs also checks one by one. */
+export const REAL_PATTERNS = {
+  gap_touchdown_tg3_c172: touchdownGaps(circuits(3, "tg", "C172")),
+  gap_touchdown_tg3_ul: touchdownGaps(circuits(3, "tg", "UL")),
+  ground_zero_tg3_c172: groundZero(circuits(3, "tg", "C172")),
+  ground_zero_stop2_c172: groundZero(circuits(2, "stop", "C172")),
+  airwork_away_c172: awayFromFields("C172", airwork),
+  airwork_away_ul: awayFromFields("UL", airwork),
+  low_approach_away_ul: awayFromFields("UL", lowApproach),
+  stop_in_gap_c172: stopInGap,
+  ground_zero_after_gap_c172: groundZero(landingThenGap),
+  airborne_start_tg2: airborneEdge("start"),
+  airborne_end_tg2: airborneEdge("end"),
+};
+
 export const SCENARIOS = {
   full_stop_c172: local("C172", {}),
   full_stop_ul: local("UL", {}),
@@ -386,4 +505,5 @@ export const SCENARIOS = {
   au_sydney_morning: circuits(2, "tg", "C172", { airport: AP.YSBK, t0: "2026-06-14T22:30:00Z" }),
   twilight_crossing: local("C172", { t0: "2026-10-10T16:25:00Z" }, 28),
   night_circuits: circuits(3, "tg", "C172", { t0: "2026-10-10T19:10:00Z" }),
+  ...REAL_PATTERNS,
 };

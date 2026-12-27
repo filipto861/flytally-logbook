@@ -12,7 +12,7 @@ import { metersToFeet } from "@/lib/aviation-units";
 import {finiteGpsAltitude,gpsAltitudeProfileGeometry,interpolatedGpsAltitude} from "@/lib/gps-altitude-presentation";
 import { chartPolyline,elapsedHours,median,trackBearing,trackLegKm } from "@/lib/track-player-math";
 
-export type ImportReviewEvent={position:number;label:string;kind:"takeoff"|"landing"|"touch-and-go"|"split";detail?:string};
+export type ImportReviewEvent={position:number;label:string;kind:"takeoff"|"landing"|"touch-and-go"|"possible-landing"|"split";detail?:string};
 type Sample=TrackPoint&{distance:number;speed:number;bearing:number};
 
 function windowedSpeed(points:TrackPoint[],index:number){let start=Math.max(0,index-2),end=Math.min(points.length-1,index+2);if(end===start)return 0;const hours=elapsedHours(points[start]?.time,points[end]?.time);if(!hours)return 0;let distance=0;for(let i=start+1;i<=end;i++)distance+=trackLegKm(points[i-1],points[i]);const value=distance/hours;return Number.isFinite(value)&&value>=0&&value<=2500?value:0}

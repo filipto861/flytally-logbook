@@ -3,6 +3,14 @@ import { expectNoHorizontalOverflow,loginBrowserPilot } from "./browser-actions.
 import { browserSqlScalar,runBrowserSql,resetAccountSettingsFixture,setE13NightDefinitionFixture,resetE14LegacyTaskFixture,clearE14LegacyTaskFixture } from "./browser-db.mjs";
 
 const authenticatedBrowser=process.env.FLYTALLY_AUTH_BROWSER==="1";
+/** A complete flight: the aircraft stands before the take-off and after the landing. `minutes` are the airborne samples after `start`. */
+function completeFlightKml(start,minutes){
+  const route=[[14.10,50.10,300],[14.13,50.12,450],[14.18,50.16,800],[14.24,50.20,850],[14.29,50.24,500],[14.31,50.26,300]];
+  const at=seconds=>new Date(Date.parse(start)+seconds*1000).toISOString();
+  const flown=route.map((place,index)=>[minutes[index]*60,place]),standing=[20,40,60,80];
+  const points=[...standing.toReversed().map(before=>[flown[0][0]-before,route[0]]),...flown,...standing.map(after=>[flown.at(-1)[0]+after,route.at(-1)])];
+  return'<kml xmlns:gx="http://www.google.com/kml/ext/2.2"><gx:Track>'+points.map(([seconds])=>`<when>${at(seconds)}</when>`).join("")+points.map(([,place])=>`<gx:coord>${place.join(" ")}</gx:coord>`).join("")+"</gx:Track></kml>";
+}
 
 test("E1.1 route assistance stays below aligned Route fields and remains keyboard reachable",async({page})=>{
   test.skip(!authenticatedBrowser,"Authenticated E1.1 route UX coverage requires the isolated browser database.");
@@ -141,10 +149,7 @@ test("3.5.2 legacy MANUAL preference does not suppress applicable GPS SERA sugge
     await loginBrowserPilot(page,"/flights/new");
     await page.getByRole("button",{name:"Import GPS track"}).click();
     const gps=page.locator("form.kml-wizard");
-    const kml='<kml xmlns:gx="http://www.google.com/kml/ext/2.2"><gx:Track>'+
-      '<when>2026-07-19T11:55:00Z</when><when>2026-07-19T11:56:00Z</when><when>2026-07-19T11:57:00Z</when><when>2026-07-19T11:58:00Z</when><when>2026-07-19T11:59:00Z</when><when>2026-07-19T12:00:00Z</when>'+
-      '<gx:coord>14.10 50.10 300</gx:coord><gx:coord>14.13 50.12 450</gx:coord><gx:coord>14.18 50.16 800</gx:coord><gx:coord>14.24 50.20 850</gx:coord><gx:coord>14.29 50.24 500</gx:coord><gx:coord>14.31 50.26 300</gx:coord>'+
-      '</gx:Track></kml>';
+    const kml=completeFlightKml("2026-07-19T11:55:00Z",[0,1,2,3,4,5]);
     await gps.locator('input[name="kml"]').setInputFiles({name:"e13-manual.kml",mimeType:"application/vnd.google-earth.kml+xml",buffer:Buffer.from(kml)});
     await gps.locator('select[name="registration"]').selectOption("OK-E2E");
     const day=gps.locator('input[name="part_0_landingsDay"]'),night=gps.locator('input[name="part_0_landingsNight"]');
@@ -165,10 +170,7 @@ test("E1.3 SERA GPS suggestion is accessible, invalidates on total change and ke
     await loginBrowserPilot(page,"/flights/new");
     await page.getByRole("button",{name:"Import GPS track"}).click();
     const gps=page.locator("form.kml-wizard");
-    const kml='<kml xmlns:gx="http://www.google.com/kml/ext/2.2"><gx:Track>'+
-      '<when>2026-07-19T11:55:00Z</when><when>2026-07-19T11:56:00Z</when><when>2026-07-19T11:57:00Z</when><when>2026-07-19T11:58:00Z</when><when>2026-07-19T11:59:00Z</when><when>2026-07-19T12:00:00Z</when>'+
-      '<gx:coord>14.10 50.10 300</gx:coord><gx:coord>14.13 50.12 450</gx:coord><gx:coord>14.18 50.16 800</gx:coord><gx:coord>14.24 50.20 850</gx:coord><gx:coord>14.29 50.24 500</gx:coord><gx:coord>14.31 50.26 300</gx:coord>'+
-      '</gx:Track></kml>';
+    const kml=completeFlightKml("2026-07-19T11:55:00Z",[0,1,2,3,4,5]);
     await gps.locator('input[name="kml"]').setInputFiles({name:"e13-sera.kml",mimeType:"application/vnd.google-earth.kml+xml",buffer:Buffer.from(kml)});
     await gps.locator('select[name="registration"]').selectOption("OK-E2E");
 
@@ -208,10 +210,7 @@ test("3.4.1 sparse GPS Night-time stays manual with an explicit gap reason",asyn
     await loginBrowserPilot(page,"/flights/new");
     await page.getByRole("button",{name:"Import GPS track"}).click();
     const gps=page.locator("form.kml-wizard");
-    const kml='<kml xmlns:gx="http://www.google.com/kml/ext/2.2"><gx:Track>'+
-      '<when>2026-07-19T12:00:00Z</when><when>2026-07-19T12:01:00Z</when><when>2026-07-19T12:02:00Z</when><when>2026-07-19T12:13:00Z</when><when>2026-07-19T12:14:00Z</when><when>2026-07-19T12:15:00Z</when>'+
-      '<gx:coord>14.10 50.10 300</gx:coord><gx:coord>14.13 50.12 450</gx:coord><gx:coord>14.18 50.16 800</gx:coord><gx:coord>14.24 50.20 850</gx:coord><gx:coord>14.29 50.24 500</gx:coord><gx:coord>14.31 50.26 300</gx:coord>'+
-      '</gx:Track></kml>';
+    const kml=completeFlightKml("2026-07-19T12:00:00Z",[0,1,2,13,14,15]);
     await gps.locator('input[name="kml"]').setInputFiles({name:"v341-sparse-night.kml",mimeType:"application/vnd.google-earth.kml+xml",buffer:Buffer.from(kml)});
     await gps.locator('select[name="registration"]').selectOption("OK-E2E");
 

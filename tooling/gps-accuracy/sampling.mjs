@@ -67,10 +67,11 @@ export function sample(flight, name, seed, noise = DEFAULT_NOISE) {
     last = q;
     if (floor && s.z - flight.terr(s.x, s.y) < floor) continue;
     if (gaps.some((g) => q >= g[0] && q <= g[1])) continue;
+    if (flight.holes?.some((g) => q >= g[0] && q <= g[1])) continue; // the scenario's own coverage gaps
     const p = flight.latlon(s.x + ex + r.n() * (c.white ?? 0.4), s.y + ey + r.n() * (c.white ?? 0.4));
     let alt = s.z + (c.baro ? qnhOffset + r.n() * 2 : ez + r.n() * (c.whiteAlt ?? 0.8));
     if (c.baro) alt = Math.round(alt / 7.62) * 7.62;
-    if (c.ground0 && s.g) alt = 0;
+    if ((c.ground0 || flight.groundZero) && s.g) alt = 0;
     if (c.noalt) alt = null;
     out.push({
       lat: +p.lat.toFixed(6),

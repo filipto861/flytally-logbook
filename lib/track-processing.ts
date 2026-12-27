@@ -1,4 +1,5 @@
 import {optionalGpsNumber} from "./gps-track-number.ts";
+import {trackTimestampBasis} from "./track-time.ts";
 export type KmlPoint={lat:number;lon:number;alt:number|null;time:string|null};
 export type TrackFileFormat="kml"|"gpx"|"csv";
 export type TrackSource="adsbexchange"|"flightradar24"|"skydemon"|"generic";
@@ -130,12 +131,100 @@ export function isImplausiblePositionTransition(a:KmlPoint,b:KmlPoint,durationSe
 /** Not Math.min/max(...values): spreading a very long log exceeds the engine's argument limit. */
 const lowest=(values:number[])=>values.reduce((a,b)=>Math.min(a,b),Infinity),highest=(values:number[])=>values.reduce((a,b)=>Math.max(a,b),-Infinity);
 const seconds=(a:KmlPoint,b:KmlPoint)=>{if(!a.time||!b.time)return 0;const value=(Date.parse(b.time)-Date.parse(a.time))/1000;return Number.isFinite(value)&&value>0?value:0};
-function speeds(points:KmlPoint[]){const raw=points.map((point,index)=>{if(!index)return 0;const duration=seconds(points[index-1],point);return duration?Math.min(900,haversineKm(points[index-1],point)/(duration/3600)):0});return raw.map((_,index)=>{const window=raw.slice(Math.max(0,index-2),Math.min(raw.length,index+3)).sort((a,b)=>a-b);return window[Math.floor(window.length/2)]||0})}
+export function speeds(points:KmlPoint[]){const raw=points.map((point,index)=>{if(!index)return 0;const duration=seconds(points[index-1],point);return duration?Math.min(900,haversineKm(points[index-1],point)/(duration/3600)):0});return raw.map((_,index)=>{const window=raw.slice(Math.max(0,index-2),Math.min(raw.length,index+3)).sort((a,b)=>a-b);return window[Math.floor(window.length/2)]||0})}
 const TOUCH_AND_GO_MIN_SPEED_KMH=28;
 const TOUCH_AND_GO_MAX_SPEED_KMH=145;
 const TOUCH_AND_GO_ALTITUDE_EVIDENCE_M=30;
 
-function groundEvents(points:KmlPoint[]){const speed=speeds(points),events:Array<{start:number;end:number;duration:number}>=[];let start=-1;for(let i=2;i<speed.length-2;i++){const slow=speed[i]<20;if(slow&&start<0&&speed.slice(Math.max(0,i-10),i).some(value=>value>42))start=i;if(start>=0&&!slow&&speed.slice(i,Math.min(speed.length,i+10)).some(value=>value>42)){const duration=seconds(points[start],points[i]);if(duration>0)events.push({start,end:i,duration});start=-1}}return events}
+/**
+ * Some ADS-B sources write altitude 0 for "on the ground" next to real elevations. Read as a height it
+ * looks like a sensor failure, so for detection such a point takes the altitude of the real sample
+ * nearest in time. The stored and displayed track keeps the source value. Near sea level a genuine 0
+ * differs little from its neighbours, so nothing is lost there.
+ */
+const GROUND_FLAG_MIN_ELEVATION_M=60;
+export function hasGroundFlags(points:KmlPoint[]){return points.some(point=>point.alt===0)&&points.some(point=>point.alt!==null&&point.alt>=GROUND_FLAG_MIN_ELEVATION_M)}
+export function withoutGroundFlags(points:KmlPoint[]):KmlPoint[]{
+  if(!hasGroundFlags(points))return points;
+  const real=(point:KmlPoint|undefined)=>point!==undefined&&point.alt!==null&&point.alt!==0;
+  const before:number[]=[],after:number[]=[];
+  points.forEach((point,index)=>{before[index]=real(point)?index:before[index-1]??-1});
+  for(let index=points.length-1;index>=0;index--)after[index]=real(points[index])?index:after[index+1]??-1;
+  return points.map((point,index)=>{
+    if(point.alt!==0)return point;
+    const left=before[index],right=after[index],leftIsNearer=right<0||left>=0&&seconds(points[left],point)<=seconds(point,points[right]);
+    return{...point,alt:points[leftIsNearer?left:right].alt};
+  });
+}
+
+const GROUND_FLAG_MAX_ROLL_SECONDS=60;
+/** Pressure altitude differs from elevation by up to about this much (25 hPa). */
+export const PRESSURE_ALTITUDE_ERROR_M=200;
+const GROUND_FLAG_MAX_CLIMB_MPS=10;
+const GROUND_FLAG_MAX_LEG_SECONDS=60;
+/**
+ * Points the source marks as on the ground. A zero can also mean that the altitude is missing, so a run
+ * of zeros counts only when it fits a runway:
+ * - no roll is fast for a whole minute;
+ * - where `groundLevel` knows the ground, the nearest real altitude is one from which the aircraft can
+ *   have been there; where it does not, the aircraft was also slow during the run.
+ */
+export function groundFlags(points:KmlPoint[],speed:number[],groundLevel:(point:KmlPoint)=>number|null=()=>null){
+  const flagged=points.map(point=>point.alt===0);
+  if(!hasGroundFlags(points))return flagged.fill(false);
+  for(let start=0;start<points.length;start++){
+    if(!flagged[start])continue;
+    let end=start,slow=false,fastSeconds=0,longestFast=0;
+    for(let index=start;index<points.length&&points[index].alt===0;index++){
+      end=index;
+      // At the edge of a log the smoothed speed is still that of the approach. A leg across a gap has no speed.
+      const leg=index?seconds(points[index-1],points[index]):0;
+      if(leg>0&&leg<=GROUND_FLAG_MAX_LEG_SECONDS&&haversineKm(points[index-1],points[index])/leg*3600<50)slow=true;
+      if(speed[index]<50){slow=true;fastSeconds=0}
+      else{if(index>start&&speed[index-1]>=50)fastSeconds+=seconds(points[index-1],points[index]);longestFast=Math.max(longestFast,fastSeconds)}
+    }
+    const beside=[[start-1,start],[end,end+1]].flatMap(([a,b])=>{
+      const real=points[a]?.alt===0?points[b]:points[a],zero=points[a]?.alt===0?points[a]:points[b];
+      if(!real||real.alt===null)return[];
+      const level=groundLevel(zero);
+      return[level===null?null:real.alt<=level+PRESSURE_ALTITUDE_ERROR_M+GROUND_FLAG_MAX_CLIMB_MPS*seconds(points[a],points[b])];
+    });
+    const fits=beside.every(value=>value!==false)&&(slow||beside.includes(true));
+    if(!fits)flagged.fill(false,start,end+1);
+    else if(longestFast>GROUND_FLAG_MAX_ROLL_SECONDS)for(let index=start;index<=end;index++)if(speed[index]>=50)flagged[index]=false;
+    start=end;
+  }
+  return flagged;
+}
+
+/**
+ * How far to look around a point. A phone logs every second and ADS-B every 5 to 30 s, so the window is
+ * measured in time, with a few samples at least. A sample without a time counts as six seconds.
+ */
+const EVIDENCE_WINDOW_SECONDS=60;
+const EVIDENCE_MIN_SAMPLES=3;
+/** Two patterns this close are one touchdown seen twice, for example when a noisy log moves during a stop. */
+export const SAME_TOUCHDOWN_SECONDS=60;
+const UNTIMED_SAMPLE_SECONDS=6;
+export const UNSEEN_STOP_SECONDS=90;
+const LONG_STOP_SECONDS=90;
+function evidenceClock(points:KmlPoint[]){
+  let clock=0;
+  return points.map((point,index)=>{
+    if(index)clock+=hasUsableTime(point)&&hasUsableTime(points[index-1])?seconds(points[index-1],point):UNTIMED_SAMPLE_SECONDS;
+    return clock;
+  });
+}
+function evidenceWindow(clock:number[],index:number){
+  let start=index,end=index;
+  while(start>0&&(index-start<EVIDENCE_MIN_SAMPLES||clock[index]-clock[start-1]<=EVIDENCE_WINDOW_SECONDS))start--;
+  while(end<clock.length-1&&(end-index<EVIDENCE_MIN_SAMPLES||clock[end+1]-clock[index]<=EVIDENCE_WINDOW_SECONDS))end++;
+  return{start,end};
+}
+
+/** Flight splitting looks ten samples around a stop, touch-and-go detection looks the evidence window around it. */
+const splitWindow=(points:KmlPoint[],index:number)=>({start:Math.max(0,index-10),end:Math.min(points.length,index+10)-1});
+function groundEvents(points:KmlPoint[],window:(index:number)=>{start:number;end:number}){const speed=speeds(points),events:Array<{start:number;end:number;duration:number}>=[];let start=-1;for(let i=2;i<speed.length-2;i++){const slow=speed[i]<20;if(slow&&start<0&&speed.slice(window(i).start,i).some(value=>value>42))start=i;if(start>=0&&!slow&&speed.slice(i,window(i).end+1).some(value=>value>42)){const duration=seconds(points[start],points[i]);if(duration>0)events.push({start,end:i,duration});start=-1}}return events}
 
 /**
  * Rolling T&G validation must only use altitude continuity from the physical
@@ -152,6 +241,18 @@ function hasImplausibleAltitudeJumpWithin(points:KmlPoint[],startIndex:number,en
   return false;
 }
 
+const GAP_CLIMB_MAX_RATE_MPS=10;
+const GAP_CLIMB_CONFIRMED_M=20;
+/**
+ * ADS-B often loses an aircraft on the runway and finds it again well into the climb, so there is no
+ * sample in between. The climb is still believed when its rate is possible and the next sample
+ * confirms the height. A single altitude spike fails one of the two.
+ */
+function climbAcrossGap(points:KmlPoint[],index:number,climbEvidence:number){
+  const altitude=points[index].alt!,duration=seconds(points[index],points[climbEvidence]),next=points[climbEvidence+1]?.alt??null;
+  return duration>0&&(points[climbEvidence].alt!-altitude)/duration<=GAP_CLIMB_MAX_RATE_MPS&&next!==null&&next-altitude>=GAP_CLIMB_CONFIRMED_M;
+}
+
 /**
  * Detect a rolling touch-and-go that never becomes slow enough to create a
  * ground event. GPS altitude is deliberately only a secondary signal: the
@@ -161,11 +262,11 @@ function hasImplausibleAltitudeJumpWithin(points:KmlPoint[],startIndex:number,en
  */
 function altitudeTouchAndGoIndices(points:KmlPoint[]){
   if(points.length<10||points.filter(point=>point.alt!==null&&Number.isFinite(point.alt)).length<8)return[];
-  const speed=speeds(points),candidates:Array<{index:number;altitude:number}>=[];
+  const speed=speeds(points),clock=evidenceClock(points),candidates:Array<{index:number;altitude:number}>=[];
   for(let index=4;index<points.length-4;index++){
     const altitude=points[index].alt,rollingSpeed=speed[index];
     if(altitude===null||!Number.isFinite(altitude)||rollingSpeed<TOUCH_AND_GO_MIN_SPEED_KMH||rollingSpeed>TOUCH_AND_GO_MAX_SPEED_KMH)continue;
-    const leftStart=Math.max(0,index-10),rightEnd=Math.min(points.length-1,index+10);
+    const {start:leftStart,end:rightEnd}=evidenceWindow(clock,index);
     const left=points.slice(leftStart,index).map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value));
     const right=points.slice(index+1,rightEnd+1).map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value));
     if(left.length<3||right.length<3)continue;
@@ -183,14 +284,14 @@ function altitudeTouchAndGoIndices(points:KmlPoint[]){
       const value=points[cursor].alt;
       if(value!==null&&Number.isFinite(value)&&value>altitude&&seconds(points[cursor-1],points[cursor])>0){sustainedClimb=true;break}
     }
-    if(!sustainedClimb)continue;
+    if(!sustainedClimb&&!climbAcrossGap(points,index,climbEvidence))continue;
     if(hasImplausibleAltitudeJumpWithin(points,descentEvidence,climbEvidence))continue;
     candidates.push({index,altitude});
   }
   const events:number[]=[];
   for(const candidate of candidates){
     const previous=events.at(-1);
-    if(previous!==undefined&&candidate.index-previous<8){if(candidate.altitude<(points[previous].alt??Infinity))events[events.length-1]=candidate.index}
+    if(previous!==undefined&&clock[candidate.index]-clock[previous]<=SAME_TOUCHDOWN_SECONDS){if(candidate.altitude<(points[previous].alt??Infinity))events[events.length-1]=candidate.index}
     else events.push(candidate.index);
   }
   return events;
@@ -251,7 +352,7 @@ export function suggestedSplits(points:KmlPoint[]){
     // endpoints close enough to be compatible with a ground turnaround.
     if((gap>=5400&&endpoint<=50)||(gap>=3600&&endpoint<=12)||(gap>=1200&&endpoint<=3))out.push(i-1);
   }
-  for(const event of groundEvents(points))if(event.duration>=90)out.push(Math.round((event.start+event.end)/2));
+  for(const event of groundEvents(points,index=>splitWindow(points,index)))if(event.duration>=90)out.push(Math.round((event.start+event.end)/2));
   return consolidateGroundCuts(points,out);
 }
 export type SplitSuggestion={index:number;reason:string;gapMinutes:number|null;endpointKm:number|null};
@@ -272,9 +373,19 @@ function credibleTouchAndGoGroundEvent(points:KmlPoint[],event:{start:number;end
   return true;
 }
 
-export function touchAndGoEvents(points:KmlPoint[]):TouchAndGoEvent[]{
-  const events=groundEvents(points).filter(event=>event.duration>5&&event.duration<90&&credibleTouchAndGoGroundEvent(points,event)).map<TouchAndGoEvent>(event=>{const index=Math.round((event.start+event.end)/2);return{index,time:points[index]?.time||null,signal:"speed",confidence:"high"}});
-  for(const index of altitudeTouchAndGoIndices(points))if(!events.some(event=>Math.abs(event.index-index)<=10))events.push({index,time:points[index]?.time||null,signal:"altitude",confidence:"medium"});
+export function touchAndGoEvents(track:KmlPoint[]):TouchAndGoEvent[]{
+  const points=withoutGroundFlags(track),clock=evidenceClock(points);
+  const sameTouchdown=(a:number,b:number)=>Math.abs(clock[a]-clock[b])<=SAME_TOUCHDOWN_SECONDS;
+  const events:TouchAndGoEvent[]=[];
+  for(const event of groundEvents(points,index=>evidenceWindow(clock,index))){
+    if(event.duration<=5||!credibleTouchAndGoGroundEvent(points,event))continue;
+    // A stop is seen, not guessed: a long gap may as well hide a circuit.
+    if(points.slice(event.start+1,event.end+1).some((point,offset)=>seconds(points[event.start+offset],point)>=UNSEEN_STOP_SECONDS))continue;
+    // A long stop begins with the landing. Of a short one the middle is the better estimate.
+    const index=event.duration>=LONG_STOP_SECONDS?event.start:Math.round((event.start+event.end)/2);
+    if(!events.some(other=>sameTouchdown(other.index,index)))events.push({index,time:points[index]?.time||null,signal:"speed",confidence:"high"});
+  }
+  for(const index of altitudeTouchAndGoIndices(points))if(!events.some(event=>sameTouchdown(event.index,index)))events.push({index,time:points[index]?.time||null,signal:"altitude",confidence:"medium"});
   return events.sort((a,b)=>a.index-b.index);
 }
 export function landingCount(points:KmlPoint[]){return Math.max(1,1+touchAndGoEvents(points).length)}
@@ -283,7 +394,8 @@ export function trackStats(points:KmlPoint[]){const alts=points.map(point=>point
 export function overview(points:KmlPoint[],max=180){if(points.length<=max)return points;const step=Math.ceil(points.length/max),out=points.filter((_,index)=>index===0||index===points.length-1||index%step===0);if(out.at(-1)!==points.at(-1))out.push(points.at(-1)!);return out.slice(0,max)}
 export function localParts(iso:string|null){if(!iso)return null;const date=new Date(iso);if(Number.isNaN(date.getTime()))return null;const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date).map(part=>[part.type,part.value]));return{date:`${parts.year}-${parts.month}-${parts.day}`,time:`${parts.hour}:${parts.minute}`}}
 
-function shiftedIso(iso:string|null,minutes:number){if(!iso)return null;const date=new Date(iso);if(Number.isNaN(date.getTime()))return null;return new Date(date.getTime()+minutes*60_000).toISOString()}
+/** Null without a time zone: the browser would read such a time in the zone of the pilot's computer. */
+function shiftedIso(iso:string|null,minutes:number){if(!iso||trackTimestampBasis(iso)==="ambiguous")return null;const date=new Date(iso);if(Number.isNaN(date.getTime()))return null;return new Date(date.getTime()+minutes*60_000).toISOString()}
 function median(values:number[]){const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.floor(sorted.length/2)]}
 
 /**
@@ -293,7 +405,7 @@ function median(values:number[]){const sorted=[...values].sort((a,b)=>a-b);retur
  * taxi/runway speed spikes out of the logbook time while retaining a speed-only
  * fallback for tracks without useful altitude data.
  */
-function takeoffEvidenceIndex(points:KmlPoint[],speed:number[]){
+function takeoffEvidenceIndex(points:KmlPoint[],speed:number[],evidence=withoutGroundFlags(points)){
   const altitudePoints=points.filter(point=>point.alt!==null&&Number.isFinite(point.alt)).length,altitudeCoverage=points.length?altitudePoints/points.length:0;
   for(let index=0;index<points.length;index++){
     if(speed[index]<40)continue;
@@ -312,7 +424,7 @@ function takeoffEvidenceIndex(points:KmlPoint[],speed:number[]){
         if(Math.max(...future)-baseline<25)continue;
         for(let cursor=index;cursor<=end;cursor++){
           const altitude=points[cursor].alt;
-          if(speed[cursor]>=40&&altitude!==null&&Number.isFinite(altitude)&&altitude>=baseline+8&&!hasImplausibleAltitudeJumpWithin(points,Math.max(0,cursor-1),Math.min(end,cursor+2)))return cursor;
+          if(speed[cursor]>=40&&altitude!==null&&Number.isFinite(altitude)&&altitude>=baseline+8&&!hasImplausibleAltitudeJumpWithin(evidence,Math.max(0,cursor-1),Math.min(end,cursor+2)))return cursor;
         }
         continue;
       }
@@ -342,11 +454,17 @@ export function airportCandidateScore(candidates:Array<{lat:number;lon:number}>,
 
 export const BLOCK_ESTIMATE_TAXI_MINUTES=5;
 
-/** Detect the airborne portion without assuming that the file starts/ends at an airport. */
-export function flightEnvelope(points:KmlPoint[]):FlightEnvelope{
+/**
+ * Detect the airborne portion without assuming that the file starts/ends at an airport. `groundLevel` is
+ * the elevation of the airfield at a place, when it is known: it tells ground marks from missing altitudes.
+ */
+export function flightEnvelope(points:KmlPoint[],groundLevel?:(point:KmlPoint)=>number|null):FlightEnvelope{
   if(points.length<2)return{takeoffIndex:0,landingIndex:0,offBlockUtc:null,takeoffUtc:null,landingUtc:null,onBlockUtc:null,departureCandidates:points,arrivalCandidates:points};
-  const speed=speeds(points),alts=points.map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value)),floor=alts.length?lowest(alts):null;
-  const active=speed.map((value,index)=>value>=50||(value>=18&&floor!==null&&points[index].alt!==null&&points[index].alt!-floor>=45));
+  const speed=speeds(points),flagged=groundFlags(points,speed,groundLevel),alts=points.map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value));
+  // The height that matters for the end of the flight is that of the last place, not of a lower airfield
+  // visited earlier. When the source marks the end as ground, no height is needed: what is moving and unmarked is in the air.
+  const floor=flagged.at(-1)?0:alts.at(-1)??null;
+  const active=speed.map((value,index)=>!flagged[index]&&(value>=50||(value>=18&&floor!==null&&points[index].alt!==null&&points[index].alt!-floor>=45)));
   let first=takeoffEvidenceIndex(points,speed),last=-1;if(first<0)first=active.findIndex(Boolean);for(let index=active.length-1;index>=0;index--)if(active[index]){last=index;break}
   if(first<0||last<first){first=0;last=points.length-1}
   const takeoffIndex=Math.max(0,first),landingIndex=Math.min(points.length-1,last),takeoffUtc=points[takeoffIndex].time||points.find(point=>point.time)?.time||null,landingUtc=points[landingIndex].time||[...points].reverse().find(point=>point.time)?.time||null;

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { before,test } from "node:test";
 import { actAs,actionResult,bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
+import { detectGpsFlight } from "../../lib/gps-flight-detection.ts";
+import { flightEnvelope,parseTrackFile } from "../../lib/track-processing.ts";
 import { certifyOpenedNow,editOpenedNow } from "./opened-record.ts";
 
 // The real GPS import, attach and flight actions on the production-like schema. What a track suggests
@@ -13,7 +15,7 @@ const PILOT=9001;
 type State={error?:string;success?:string;redirectTo?:string;trackDateMismatch?:boolean};
 type Action=(state:State,form:FormData)=>Promise<State>;
 type FlightAction=(id:number,state:State,form:FormData)=>Promise<State>;
-let flights:{createFlight:Action;updateFlight:FlightAction;importKmlFlight:Action;attachKmlTrack:FlightAction;applyGpsTimes:FlightAction;redetectFlightAirports:FlightAction};
+let flights:{createFlight:Action;updateFlight:FlightAction;importKmlFlight:Action;attachKmlTrack:FlightAction;applyGpsTimes:FlightAction;redetectFlightAirports:FlightAction;detectTrackAirports:(requests:unknown[])=>Promise<{parts:Array<{airfields:Array<{lat:number;lon:number;elevationM:number|null}>|null}>}>};
 let certifyFlight:(id:number,form:FormData)=>Promise<void>;
 
 function psql(statement:string){
@@ -38,13 +40,19 @@ function draft(columns:Record<string,string|number>={}){
   return id;
 }
 
-type Track={takeoff?:string;landing?:string;date?:string;timed?:boolean;route?:string;after?:number};
+type Track={takeoff?:string;landing?:string;date?:string;timed?:boolean;route?:string;after?:number;/** Minutes after the take-off (before the landing) when the log starts (ends). */fromAir?:number;toAir?:number;/** Minutes after the take-off at which the log has a gap of seven minutes, low on both sides. */stopAt?:number;/** Minutes after the take-off that are missing. */lostClimb?:number;/** The log follows the descent, is lost, and ends with one altitude-0 sample this many minutes after the landing. */zeroAfter?:number};
 /** A 10-second GPX log that ends near LKLT-like coordinates: standing, airborne, standing again. */
-function gpx({takeoff="12:05",landing="12:55",date="2026-10-20",timed=true,route="",after=2}:Track={}){
+function gpx({takeoff="12:05",landing="12:55",date="2026-10-20",timed=true,route="",after=2,fromAir=0,toAir=0,stopAt=0,lostClimb=0,zeroAfter=0}:Track={}){
   const at=(time:string)=>Date.parse(`${date}T${time}:00Z`),start=at(takeoff),end=at(landing),points:string[]=[];let lat=50;
   for(let time=start-120_000;time<=end+after*60_000;time+=10_000){
     const airborne=time>=start&&time<end;
-    points.push(`<trkpt lat="${lat.toFixed(6)}" lon="14.0"><ele>${airborne?700:250}</ele>${timed?`<time>${new Date(time).toISOString()}</time>`:""}</trkpt>`);
+    // A descent, seven minutes without a sample in one place, and a climb.
+    const beside=stopAt?Math.min(Math.abs(time-start-stopAt*60_000),Math.abs(time-start-(stopAt+7)*60_000))/1000:Infinity;
+    if(stopAt&&time>start+stopAt*60_000&&time<start+(stopAt+7)*60_000)continue;
+    if(lostClimb&&time>=start&&time<start+lostClimb*60_000){lat+=0.0045;continue}
+    if(zeroAfter&&!airborne&&time>start&&time!==end+zeroAfter*60_000)continue;
+    const height=airborne?Math.min(700,270+beside*4,zeroAfter?252+(end-time)/1000:700):zeroAfter&&time>start?0:250;
+    if((!fromAir||time>=start+fromAir*60_000)&&(!toAir||time<=end-toAir*60_000))points.push(`<trkpt lat="${lat.toFixed(6)}" lon="14.0"><ele>${height}</ele>${timed?`<time>${new Date(time).toISOString()}</time>`:""}</trkpt>`);
     if(airborne)lat+=0.0045;
   }
   return new File([`<gpx version="1.1">${route}<trk><trkseg>${points.join("")}</trkseg></trk></gpx>`],"track.gpx",{type:"application/gpx+xml"});
@@ -266,4 +274,103 @@ test("airports are detected only from a track of the flight's date",{skip:!enabl
   await run(flights.attachKmlTrack(route,{},attachForm(gpx({timed:false}))));
   assert.match((await detect(route)).error??"",/no usable UTC times/);
   assert.deepEqual([row(other),row(route)],[before,routeBefore]);
+});
+
+test("times that the track does not contain stay blank",{skip:!enabled},async()=>{
+  const apply=(id:number)=>run(flights.applyGpsTimes(id,{},new FormData())),times=(id:number)=>[row(id).off_block,row(id).takeoff,row(id).landing,row(id).on_block];
+  const late=draft();
+  const filled=await run(flights.attachKmlTrack(late,{},attachForm(gpx({fromAir:10}),"fillBlank")));
+  assert.match(filled.success??"",/starts in flight, so it does not contain the take-off\. The times and airports it cannot give were left blank/);
+  assert.deepEqual(times(late),["","","12:55","13:00"]);
+  assert.equal(row(late).departure,"","the first point is in the air, so no airport near it is the departure");
+  assert.match((await apply(late)).error??"",/not applied\. The track starts in flight/);
+  assert.deepEqual(times(late),["","","12:55","13:00"]);
+
+  const early=draft({off_block:"11:58",takeoff:"12:04"});
+  await run(flights.attachKmlTrack(early,{},attachForm(gpx({toAir:10}),"fillBlank")));
+  assert.deepEqual(times(early),["11:58","12:04","",""]);
+  assert.match((await apply(early)).error??"",/ends in flight, so it does not contain the landing/);
+  assert.deepEqual(times(early),["11:58","12:04","",""]);
+});
+
+test("a coverage gap at the take-off leaves the time blank and still fills the airport",{skip:!enabled},async()=>{
+  psql(`INSERT INTO airports(user_id,ident,name,latitude_deg,longitude_deg,elevation_ft,source,active) VALUES(${PILOT},'ZZSTA','Strip',50,14,820,'custom',1)`);
+  try{
+    // Another test may have left a strip of its own at the same place.
+    const here=/^ZZ(?:STA|DEP)$/,attached=draft({date:"2026-10-10"});
+    const filled=await run(flights.attachKmlTrack(attached,{},attachForm(gpx({date:"2026-10-10",lostClimb:6}),"fillBlank")));
+    assert.match(filled.success??"",/has a gap at the take-off/,JSON.stringify(filled));
+    assert.deepEqual([row(attached).takeoff,row(attached).off_block,row(attached).landing],["","","12:55"]);
+    assert.match(String(row(attached).departure),here);
+    const fields={part_0_date:"2026-10-11",part_0_takeoff:"12:05",part_0_entered:"takeoff,offBlock",part_0_departure:""};
+    const imported=savedId(await run(flights.importKmlFlight({},importForm(gpx({date:"2026-10-11",lostClimb:6}),fields))));
+    assert.match(String(row(imported).departure),here);
+  }finally{psql("DELETE FROM airports WHERE ident='ZZSTA'")}
+});
+
+test("a ground sample long after the landing is not stored as the landing time",{skip:!enabled},async()=>{
+  // The airfield under the last point in the air: 50 minutes at 0.0045 degrees every 10 seconds.
+  psql(`INSERT INTO airports(user_id,ident,name,latitude_deg,longitude_deg,elevation_ft,source,active) VALUES(${PILOT},'ZZEND','Strip',51.35,14,820,'custom',1)`);
+  try{
+    const file=()=>gpx({after:11,zeroAfter:11}),raw=flightEnvelope(parseTrackFile(await file().text(),"track.gpx"));
+    assert.equal(raw.landingUtc?.slice(11,16),"13:06","without the elevation the last sample looks like the landing");
+    const applied=draft({departure:"LKLT",arrival:"LKPR",off_block:"12:00",takeoff:"12:05",landing:"12:50",on_block:"12:58",pic_minutes:58});
+    await run(flights.attachKmlTrack(applied,{},attachForm(file())));
+    const state=await run(flights.applyGpsTimes(applied,{},new FormData()));
+    assert.ok(state.success,JSON.stringify(state));
+    assert.deepEqual([row(applied).takeoff,row(applied).landing,row(applied).on_block],["12:05","12:54","12:59"]);
+    const filled=draft();
+    await run(flights.attachKmlTrack(filled,{},attachForm(file(),"fillBlank")));
+    assert.equal(row(filled).landing,"12:54");
+    // The review shows 12:59 as the estimated On-block, so that value needs the confirmation.
+    const date="2026-10-09",dated=()=>gpx({date,after:11,zeroAfter:11}),shown={part_0_date:date,part_0_offBlock:"11:57",part_0_landing:"12:54",part_0_onBlock:"12:59"},before=count("flights");
+    assert.match((await run(flights.importKmlFlight({},importForm(dated(),{...shown,part_0_blockTimesConfirmed:""})))).error??"",/^Flight 1: Off-block and On-block are estimates/);
+    assert.equal(count("flights"),before);
+    assert.equal(row(savedId(await run(flights.importKmlFlight({},importForm(dated(),shown))))).on_block,"12:59");
+  }finally{psql("DELETE FROM airports WHERE ident='ZZEND'")}
+});
+
+test("the browser gets the airfields near its positions, with the pilot's own and nobody else's",{skip:!enabled},async()=>{
+  const place={lat:-48.2,lon:-120.4},ask=async(airfieldPoints:unknown)=>(await flights.detectTrackAirports([{departureCandidates:[],arrivalCandidates:[],airfieldPoints}])).parts[0].airfields;
+  assert.deepEqual(await ask([place]),[],"open ocean");
+  const other=Number(psql("SELECT MIN(id) FROM users WHERE id<>9001"));assert.ok(other,"the fixture has a second user");
+  const add=(user:number,ident:string,lat:number,columns="",values="")=>psql(`INSERT INTO airports(user_id,ident,name,latitude_deg,longitude_deg,elevation_ft,source,active${columns}) VALUES(${user},'${ident}','Strip',${lat},${place.lon},1000,'custom',1${values})`);
+  try{
+    add(PILOT,"ZZOWN",place.lat+.01);add(PILOT,"ZZFAR",place.lat+.05);add(PILOT,"ZZCLO",place.lat,",closed",",1");add(other,"ZZOTH",place.lat);
+    const found=await ask([place]);
+    assert.deepEqual(found?.map(({lat,elevationM})=>[lat,Math.round(elevationM??0)]),[[place.lat+.01,305]]);
+  }finally{psql("DELETE FROM airports WHERE ident IN ('ZZOWN','ZZFAR','ZZCLO','ZZOTH')")}
+  for(const broken of [undefined,[{lat:91,lon:0}],[null],Array.from({length:501},()=>place)])assert.equal(await ask(broken),null,"unknown is not the same as none");
+});
+
+test("the import checks times and possible landings itself, whatever the browser sent",{skip:!enabled},async()=>{
+  const save=(file:File,fields:Record<string,string>)=>run(flights.importKmlFlight({},importForm(file,fields))),total=count("flights");
+  // The track starts ten minutes after the take-off, so 12:15 is only its first point.
+  const late=()=>gpx({date:"2026-10-12",fromAir:10}),time={part_0_date:"2026-10-12",part_0_offBlock:"",part_0_takeoff:"12:15"};
+  assert.match((await save(late(),time)).error??"",/^Flight 1: The track starts in flight, so it does not contain the take-off\. Enter the Takeoff time yourself/);
+  assert.match((await save(late(),{...time,part_0_takeoff:"",part_0_offBlock:"12:10"})).error??"",/Enter the Off-block time yourself/);
+  assert.match((await save(late(),{...time,intent:"certify"})).error??"",/does not contain the take-off/);
+  assert.match((await save(gpx({date:"2026-10-12",toAir:10}),{part_0_date:"2026-10-12",part_0_landing:"12:45",part_0_onBlock:""})).error??"",/ends in flight.*Enter the Landing time yourself/);
+  assert.equal(count("flights"),total);
+  const typed=savedId(await save(late(),{...time,part_0_entered:"offBlock,takeoff"}));
+  assert.equal(row(typed).takeoff,"12:15","the pilot may enter the same minute");
+  const other=savedId(await save(late(),{...time,part_0_takeoff:"12:04",part_0_departure:"",part_0_arrival:""}));
+  assert.deepEqual([row(other).takeoff,row(other).departure],["12:04",""],"no airport is stored for a take-off the track does not contain");
+
+  // A field in the middle of the route, where the log has a gap low above the ground.
+  psql(`INSERT INTO airports(user_id,ident,name,latitude_deg,longitude_deg,elevation_ft,source,active) VALUES(${PILOT},'ZZMID','Strip',50.54,14,820,'custom',1)`);
+  try{
+    const stop=()=>gpx({date:"2026-10-13",stopAt:20}),fields=(patch:Record<string,string>={})=>({part_0_date:"2026-10-13",...patch}),before=count("flights");
+    for(const patch of [{},{intent:"certify"},{part_0_starts:"2",part_0_landingsDay:"2"},{part_0_possibleLanding_0:"yes"}] as Array<Record<string,string>>)assert.match((await save(stop(),fields(patch))).error??"",/^Flight 1: the track shows a possible landing at 12:2\d UTC that was not reviewed/,JSON.stringify(patch));
+    assert.equal(count("flights"),before);
+    const [{airfields}]=(await flights.detectTrackAirports([{departureCandidates:[],arrivalCandidates:[],airfieldPoints:[{lat:50.54,lon:14}]}])).parts;
+    const index=detectGpsFlight(parseTrackFile(await stop().text(),"track.gpx"),airfields).possible[0].index;
+    const answered=savedId(await save(stop(),fields({[`part_0_possibleLanding_${index}`]:"yes",part_0_starts:"2",part_0_landingsDay:"2"})));
+    assert.equal(row(answered).landings_day,2);
+    const entered=savedId(await save(gpx({date:"2026-10-14",stopAt:20}),{part_0_date:"2026-10-14",part_0_entered:"starts"}));
+    assert.equal(row(entered).landings_day,1);
+    // The field of another pilot is not looked at.
+    psql(`UPDATE airports SET user_id=(SELECT MIN(id) FROM users WHERE id<>${PILOT}) WHERE ident='ZZMID'`);
+    savedId(await save(gpx({date:"2026-10-15",stopAt:20}),{part_0_date:"2026-10-15"}));
+  }finally{psql("DELETE FROM airports WHERE ident='ZZMID'")}
 });

@@ -68,6 +68,12 @@ test("3.4.0 single GPS Save & certify seals the imported persisted row",async({p
   await expect(gpsForm.locator(".gps-certification-summary")).toContainText("EASA");
   await expect(gpsForm.getByRole("button",{name:"Save & certify flight"})).toBeDisabled();
   await answerPilotFlying(gpsForm,"yes","part_0_movementEvidenceRecorded");
+  // This log starts and ends in flight, so GPS cannot say whether its take-off and landing were by day.
+  for(const [name,value] of [["takeoffsDay",total],["takeoffsNight","0"],["approachesDay",total],["approachesNight","0"]]){
+    const count=gpsForm.locator(`input[name="part_0_${name}"]`);
+    await expect(count).toHaveValue("");
+    await count.fill(value);
+  }
   await expect(gpsForm.getByRole("button",{name:"Save & certify flight"})).toBeEnabled();
   // Force a malformed upload into the DOM WITHOUT firing change, preserving
   // intentionally stale client review. The server must independently reparse

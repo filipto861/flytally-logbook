@@ -1,4 +1,5 @@
 import { trackTimestampBasis } from "./track-time.ts";
+import type { GpsFlight } from "./gps-flight-detection.ts";
 import { flightEnvelope,haversineKm,isImplausiblePositionTransition,touchAndGoEvents,type KmlPoint } from "./track-processing.ts";
 
 export const CIVIL_TWILIGHT_ALTITUDE_DEG=-6;
@@ -111,17 +112,23 @@ export function aggregateCivilTwilightLandingEvents(events:Array<Pick<KmlPoint,"
   return{status:"AVAILABLE",day,night,total:detectedTotal};
 }
 
-export function gpsLandingDayNightSuggestion(points:KmlPoint[]):CivilTwilightLandingSuggestion{
+/** The movements to classify. A take-off or landing that is not in the track has no place or time to classify. */
+type DetectedMovements=Pick<GpsFlight,"envelope"|"touches">&Partial<Pick<GpsFlight,"takeoffMissing"|"landingMissing">>;
+const movementsOf=(points:KmlPoint[]):DetectedMovements=>({envelope:flightEnvelope(points),touches:touchAndGoEvents(points)});
+
+export function gpsLandingDayNightSuggestion(points:KmlPoint[],flight=movementsOf(points)):CivilTwilightLandingSuggestion{
   if(points.length<2)return{status:"UNAVAILABLE",total:0};
-  const touches=touchAndGoEvents(points),envelope=flightEnvelope(points),indices=[...touches.map(event=>event.index),envelope.landingIndex],detectedTotal=1+touches.length;
+  const {touches,envelope}=flight;
+  if(flight.landingMissing)return{status:"UNAVAILABLE",total:1+touches.length};
+  const indices=[...touches.map(event=>event.index),envelope.landingIndex],detectedTotal=1+touches.length;
   if(indices.length!==detectedTotal||new Set(indices).size!==indices.length)return{status:"UNAVAILABLE",total:detectedTotal};
   const events=indices.map(index=>points[index]);
   return aggregateCivilTwilightLandingEvents(events,detectedTotal);
 }
 
-export function gpsPfMovementDayNightSuggestion(points:KmlPoint[]):CivilTwilightMovementSuggestion{
-  if(points.length<2)return{status:"UNAVAILABLE"};
-  const touches=touchAndGoEvents(points),envelope=flightEnvelope(points);
+export function gpsPfMovementDayNightSuggestion(points:KmlPoint[],flight=movementsOf(points)):CivilTwilightMovementSuggestion{
+  if(points.length<2||flight.takeoffMissing||flight.landingMissing)return{status:"UNAVAILABLE"};
+  const {touches,envelope}=flight;
   const takeoffEvents=[points[envelope.takeoffIndex],...touches.map(event=>points[event.index])];
   const approachEvents=[...touches.map(event=>points[event.index]),points[envelope.landingIndex]];
   const takeoffSuggestion=aggregateCivilTwilightLandingEvents(takeoffEvents,takeoffEvents.length);

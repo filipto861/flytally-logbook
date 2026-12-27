@@ -7,6 +7,7 @@
 //   node tooling/gps-accuracy/gate.mjs --accept                 # results/current becomes the baseline
 import { copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { REAL_PATTERNS } from "./scenarios.mjs";
 
 const BASELINE = join(import.meta.dirname, "baseline.summary.json");
 const CURRENT = join(import.meta.dirname, "results", "current.summary.json");
@@ -16,7 +17,11 @@ const CURRENT = join(import.meta.dirname, "results", "current.summary.json");
 const METRICS = [
   ["precision", -0.02, true],
   ["recall", -0.02, false],
+  ["shown", -0.02, false],
   ["landExact", -0.02, false],
+  ["landOver", 0.02, false],
+  ["unkTo", 0.02, false],
+  ["unkLa", 0.02, false],
   ["flightsOk", -0.02, false],
   ["depOk", -0.02, false],
   ["arrOk", -0.02, false],
@@ -25,18 +30,23 @@ const METRICS = [
   ["air95", 0.5, true],
 ];
 
+// Counts that may never grow, checked for every sampling and real pattern.
+const NEVER_MORE = ["fabTo", "fabLa"];
+
 function compare(before, after) {
   const worse = [];
   const notes = [];
-  for (const group of ["aeroplaneBySampling", "allBySampling"])
-    for (const [sampling, a] of Object.entries(before[group])) {
-      const b = after[group]?.[sampling];
-      const where = `${group} ${sampling}`;
+  for (const group of ["aeroplaneBySampling", "allBySampling", "byScenario"])
+    for (const [name, a] of Object.entries(before[group])) {
+      if (group === "byScenario" && !(name in REAL_PATTERNS)) continue;
+      const b = after[group]?.[name];
+      const where = `${group} ${name}`;
       if (!b) {
         worse.push(`${where}: missing from the new measurement`);
         continue;
       }
       if (b.detectorErrors > a.detectorErrors) worse.push(`${where}: detector threw in ${b.detectorErrors} runs`);
+      for (const metric of NEVER_MORE) if (b[metric] > a[metric]) worse.push(`${where} ${metric}: ${a[metric]} -> ${b[metric]}`);
       for (const [metric, tolerance, mayBecomeUnknown] of METRICS) {
         if (a[metric] === null) continue;
         if (b[metric] === null || b[metric] === undefined) {
