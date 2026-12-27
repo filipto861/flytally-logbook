@@ -66,8 +66,8 @@ FlyTally is a pilot's working instrument used at a desk, on an iPad in the cockp
 
 **Effective values today (measured in Chrome).** Several canonical rules sit inside `:where()`, which has zero specificity, so older literals in `app/globals.css` beat them:
 - `.primary-button` renders as `#4bc9aa` with an 8 px radius in **both** themes, not as `--accent` / 11 px. `.primary-link` in a page header gets 11 px.
-- Secondary, detail and danger buttons have a 7 px radius. Inputs have an 8 px radius, 38 px min-height and 11×12 px padding.
-- Cards are 17 px when they are direct children of `.ui-page-stack` inside `.shell-workspace`, and 10 px when nested elsewhere. Panel `box-shadow` is `none !important` except for those direct children.
+- Secondary, detail and danger buttons have a 7 px radius. Inputs have an 8 px radius, 44 px min-height and 11×12 px padding.
+- Cards are 17 px when they are direct children of `.ui-page-stack` inside `.shell-workspace`, and 10 px when nested elsewhere. Panel `box-shadow` is `none` everywhere.
 - Control transitions run at .16 s, not .14 s.
 
 When you need a canonical value to win, give it real specificity, for example a component class. Then check the computed style in both themes.
@@ -75,8 +75,8 @@ When you need a canonical value to win, give it real specificity, for example a 
 ### Typography (effective)
 
 - Font stack: `Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`, set in `app/globals.css`. Inter is not bundled, so most devices render the native system font.
-- H1 is about 31 px on desktop, weight 790, letter-spacing about −0.04em. On phones (≤ 600 px) it is `clamp(1.65rem, 8vw, 2.05rem)`. H2 uses tighter tracking (−0.015em). Tighten tracking only on large text, never on small text.
-- `.eyebrow`, metric labels and similar kickers use **ui-monospace**, uppercase, about .64–.72rem, weight 760–800, wide tracking. `.page-lead` is about .82rem with a 68ch max width.
+- H1 is about 31 px from 820 to 1280 px wide, 35 px at 1440 and 40 px at 1920, weight 790, letter-spacing about −0.04em. On phones it is about 25 px. H2 uses tighter tracking (−0.015em). Tighten tracking only on large text, never on small text.
+- `.eyebrow`, metric labels and similar kickers use **ui-monospace**, uppercase, about .64–.72rem, weight 760–800, wide tracking. `.page-lead` is about .87rem (.83rem on phones) with a 68ch max width.
 - Labels are .76rem, weight 690. Hints (`.field-hint`, `label>small`) are .65rem. Inputs are .76rem on desktop and are forced to **16 px** at ≤ 820 px or on coarse pointers, which prevents iOS zoom.
 - Table headers are about .62rem uppercase with wide tracking. Table cells are about .84rem.
 - `font-variant-numeric: tabular-nums` applies to headings, `strong`, metrics and these utility classes: `.numeric-cell`, `.numeric-table`, `.time-pair`, `.pagination`, `.page-number-list`, `.track-stats`, `.rate-history-row`, plus the numeric flight-list columns. Use the utility classes for any new numeric column, and keep them off prose.
@@ -87,7 +87,7 @@ Use `components/nav-icon.tsx` (`<NavIcon name="…"/>`): 24×24 viewBox, `stroke
 
 ## 4. Page layout
 
-- The protected shell is `components/app-shell.tsx`: `.app-grid[data-appearance]`, then the skip link, then `Sidebar`, then `<main id="main-content" class="content" tabIndex={-1}>`, then `.shell-workspace`. `PwaClient` (offline banner) renders after `main`. The push invitation is an ordinary card in the dashboard columns, between the recency card and total flying time. It is never fixed or sticky, and it steps aside while a form or dialog is open.
+- The protected shell is `components/app-shell.tsx`: `.app-grid[data-appearance]`, then the skip link, then `Sidebar`, then `<main id="main-content" class="content" tabIndex={-1}>`, then `.shell-workspace`. `PwaClient` (offline banner) renders after `main`. The push invitation is an ordinary card in the dashboard columns: above total flying time, and at ≤ 1150 px, where the columns stack, between the recency card and total flying time. It is never fixed or sticky, and it steps aside while a form or dialog is open.
 - A protected route wraps its content in `<div className="ui-page-stack">`. That container owns the vertical rhythm, so do not add route-level margins.
 - Each page opens with `<header className="page-header">`, containing an eyebrow, an `h1`, a `p.page-lead.muted`, and the primary action(s) on the right. On phones the actions stack at full width. The legacy `.page-heading` is not used for new work.
 - Within a page, use `.panel` (bordered surface) with a `.section-heading` (title plus inline status/action). Card grids are `.metric-grid` / `.metric`. Tables are `.table-panel > .table-scroll > table`; `.table-scroll` scrolls horizontally inside the card and never widens the page.
@@ -101,14 +101,14 @@ Use `components/nav-icon.tsx` (`<NavIcon name="…"/>`): 24×24 viewBox, `stroke
 - `.secondary-button` / `.secondary-link`: neutral actions.
 - `.detail-button`: compact contextual action. `.ghost-button`: low emphasis, for example in the sidebar.
 - `.danger-button` / `.delete-button` / `.icon-danger`: destructive actions.
-- Disabled state is the `disabled` attribute (or `aria-disabled="true"`), which gives `opacity .5` and `cursor: not-allowed`. Never leave a dead control without explaining why.
+- Disabled state is the `disabled` attribute (or `aria-disabled="true"`), which gives `opacity` about .5 and `cursor: not-allowed`. Never leave a dead control without explaining why.
 
 **Destructive confirmation.** Follow `components/delete-flight-button.tsx`: the first click reveals an inline **Cancel** button plus a confirming `PendingActionButton` (`danger-button`, e.g. "Deleting…"). Certified records use a dialog (`void-certified-flight-button.tsx`).
 
 **Status and messages.** These come from v150 tokens and are inline. The app has no toasts.
-- `.form-error`, `.error-banner`, `.danger-notice`: danger.
+- `.form-error`: danger.
 - `.form-success`, `.connection-success`, `.saved-next-flight`: success.
-- `.connection-notice`, `.chart-warning`, `.credentials-attention`: warning.
+- `.connection-notice`: warning.
 - Badges: `.status-on`, `.status-off`, `.status-warning`.
 - Field-level messages: `.field-message-error`.
 
@@ -185,40 +185,39 @@ Further rules:
 2. Reuse an existing class, component or token. Add new rules to the stylesheet that already owns that surface, or to `app/ui-system.css` for shared patterns. **Do not create another versioned CSS file.**
 3. Cover every state: default, hover (fine pointer only), focus-visible, pending, success, error, empty, disabled and destructive confirmation.
 4. Check keyboard, touch and mouse, the widths listed in section 9, and reduced motion.
-5. Many tests in `tests/` regex-match CSS source and `layout.tsx` import order. Run the matching files with `npm run test:target -- tests/<file>.test.ts`, or run everything with `npm test`. Update the assertions deliberately when you move a rule. Browser checks go through `npm run test:browser`.
+5. A few tests in `tests/` still match CSS source or `layout.tsx`. Run the matching files with `npm run test:target -- tests/<file>.test.ts`, or run everything with `npm test`. Update the assertions deliberately when you move a rule. Browser checks go through `npm run test:browser`.
 
 ## 11. Known structural debt (input for CSS consolidation)
 
 All figures below were measured on this checkout. "Effective" values come from headless Chrome computed styles over the stylesheets concatenated in import order. That is not the live app, so re-verify any value you rely on.
 
-- **46 global stylesheets.** `app/layout.tsx` imports 45 files from `app/` plus `leaflet/dist/leaflet.css`, about 384 KB of app CSS. `globals.css` is 125 KB and is itself 13 concatenated historical files (`/* Source: app/v082.css */` … `v121.css`) with later version sections appended. `ui-system.css` is 78 KB. Next come 30 version-named files (`v1342-…` through `v301-…`) and 8 unversioned feature files. CSS modules are separate: `components/sidebar.module.css`, which both the sidebar and the notification bell use, plus `notifications.module.css` and `print.module.css`.
+- **46 global stylesheets.** `app/layout.tsx` imports 45 files from `app/` plus `leaflet/dist/leaflet.css`, about 384 KB of app CSS. `globals.css` is 124 KB and is itself 13 concatenated historical files (`/* Source: app/globals.css */`, `v082.css` … `v121.css`) with later version sections appended. `ui-system.css` is 81 KB. The rest are 35 version-named files (`v1342-…` through `v301-…`) and 8 unversioned files. CSS modules are separate: `components/sidebar.module.css`, which both the sidebar and the notification bell use, plus `notifications.module.css` and `print.module.css`.
 - **Load order does not match the intended layering.** The order is `globals → leaflet → theme → dashboard-customization → light-interactions → v1342 → v135…v162 → v150 (mid-list) → v250 → v300-* → v301 → v300-u6 → dashboard-editorial → ui-system → flight-detail-f3 → flights-balanced-glassless → sidebar-adaptive-v3 → sidebar-adaptive-v42`. The "final" colour layer (`v150`) is loaded in the middle, and `ui-system.css` is followed by four later files.
-- **Zero-specificity canonical rules lose.** `v150-ui-system.css` (20 `:where()`) and `ui-system.css` (33 `:where()`) define the token contract with zero specificity. Element and class selectors in `globals.css`, especially its `@media screen { … }` "v1.13 aviation workspace" block, therefore override them. Consequences:
+- **Zero-specificity canonical rules lose.** `v150-ui-system.css` (19 `:where()`) and `ui-system.css` (34 `:where()`) define the token contract with zero specificity. Element and class selectors in `globals.css`, especially its `@media screen { … }` "v1.13 aviation workspace" block, therefore override them. Consequences:
   - The primary button is hard-coded to `#4bc9aa` with an 8 px radius in both themes.
   - Controls have 7–8 px radii instead of 11 px, and nested panels have 10 px instead of 17 px.
   - `box-shadow: none !important` on panels cancels `--shadow-soft`.
   - Transitions run at .16 s, and the focus outline uses `--accent2` instead of `--focus-color`.
-  - Dark inputs use the literal `#07131b` instead of `--control-bg`.
-- **The specificity race is the escape hatch.** Later layers win with long selectors (`.app-grid .shell-workspace > .ui-page-stack > …`) and `!important`: 168 uses across app CSS (55 in `globals`, 43 in `ui-system`), plus many in `sidebar.module.css`.
+- **The specificity race is the escape hatch.** Later layers win with long selectors (`.app-grid .shell-workspace > .ui-page-stack > …`) and `!important`: 134 uses across app CSS (66 in `globals`, 43 in `ui-system`), plus 36 in `sidebar.module.css`.
 - **Duplicate and conflicting tokens.**
   - `v1342-ui-polish.css` declares `--ui-radius-control:7px`, `--ui-radius-panel:9px`, `--ui-control-min:44px`, `--ui-touch-min:44px` and `--ui-hover`.
   - `ui-system.css` redeclares `--ui-radius-control:11px` and adds the parallel `--ui-radius-card`, `--ui-control-min-height` and `--ui-touch-min-height`. Inputs use `--ui-control-min`.
-  - `globals.css` declares the palette twice (base `:root`, then the screen block with `--bg:#071018`, `--accent:#4fd1b1`, `--shadow-*: none`) before `v150` replaces it.
+  - `globals.css` declares a palette in `:root` that `v150` then replaces.
   - Aliases overlap: `--panel`/`--surface`, `--panel2`/`--surface-raised`, `--line`/`--border`.
   - The dark background differs by context: `#071018` in `layout.tsx` `themeColor` and `--flytally-chrome` (`v136-mobile.css`), but `#07111f` in `v150`, `manifest.ts` and the standalone rule.
-  - `v150` repeats the full light token block three times and the dark block twice, once per theme scope.
-- **Theme by override, not by token.** 1,077 hex literals remain (604 in `globals.css`, 175 in `v150`, mostly token definitions, and 118 in `theme.css`). Dark styling relies on literals in `globals.css`. Light styling is patched by 329 `html[data-theme="light"]` selectors across 19 files (222 in `theme.css`, 29 in `light-interactions.css`, others in feature files). The `.app-grid[data-appearance]` and `html:has(.app-grid[data-appearance])` scopes add a parallel mechanism.
+  - `v150` holds the light token block twice and the dark block twice: once for an explicit theme, once for the system preference.
+- **Theme by override, not by token.** 761 hex literals remain (366 in `globals.css`, 176 in `v150`, mostly token definitions, and 88 in `theme.css`). Dark styling relies on literals in `globals.css`. Light styling is patched by 249 `html[data-theme="light"]` selectors across 18 files (156 in `theme.css`, 20 in `light-interactions.css`, others in feature files). The `.app-grid[data-appearance]` scope, and `html:has(.app-grid[data-appearance])` in `v136-mobile.css`, add a parallel mechanism.
 - **The same concern is spread across many files.** Each item below is defined in several files:
-  - `.primary-button`: 15 files. `.secondary-button`: 13. Form `input` rules: 16.
+  - `.primary-button`: 15 files. `.secondary-button`: 13. Form `input` rules: 14.
   - `.sidebar`: 9 global files plus `sidebar.module.css`. `sidebar-adaptive-v3.css` and `sidebar-adaptive-v42.css` both restyle the desktop sidebar at ≥ 821 px, and v4.2 exists to "resolve V3/legacy cascade".
   - `.page-header` and `.panel`: 8–9 files each.
   - The 44 px touch minimum: `globals.css` (1.23 mobile ergonomics, with 44/46/48/50 px variants), `v1342` (≤ 820), `ui-system` (all controls), `v300-u6-acceptance` (≤ 820 or coarse) and `flight-detail-f3`.
   - The reduced-motion kill switch: twice (`globals.css` v1.13 and `v1342`), plus 6 file-local blocks.
-- **Breakpoint sprawl.** There are 33 distinct width values. The main ones are 820 (31 uses), 700 (32), 600 (32), 760 (20), 520 (10), 1100 (9), 900 (8) and 360 (5). One-offs include 350, 380, 430, 460, 480, 560, 610, 620, 650, 720, 780, 800, 850, 980, 1000, 1150, 1180, 1200, 1280, 1400, 1499 and 1500. 760 and 700 overlap the role of 820 and 600.
+- **Breakpoint sprawl.** There are 32 distinct width values. The main ones are 700 (31 uses), 600 (27), 820 (25), 760 (19), 520 (9), 900 (7), 1100 (7) and 360 (5). The others, used one to four times, are 350, 380, 430, 460, 480, 560, 610, 620, 720, 761, 780, 800, 821, 980, 1000, 1150, 1151, 1180, 1200, 1279, 1280, 1400, 1499 and 1500. 760 and 700 overlap the role of 820 and 600.
 - **Dead or overridden declarations.** Example: the early `.login-card` rule (24 px radius, backdrop blur) is overridden later in the same file. Older tokens such as `--ui-radius-panel` are used only twice. Off-scale structural spacing (14, 15, 18, 22, 26, 28, 30 px) remains in older sections.
 - **History in the names.** Class prefixes `u31-`, `u33-`, `d1v11-`, `flight-f3-` and file names encode release or batch history rather than components.
-- **Component-level gaps.** The modal focus trap is copied by hand in four components (`aircraft-manager`, `aircraft-photo-editor`, `flight-entry-workspace`, and the mobile nav in `sidebar.tsx`) with no shared hook. The `void-certified-flight-button.tsx` dialog has `aria-modal` but no Escape handling and no focus trap. There are still 25 inline `style={{…}}` blocks in TSX, for example the shell footer in `app-shell.tsx`.
-- **Tests lock the cascade.** 72 test files in `tests/` read CSS source and regex-match exact declarations, and 51 read `app/layout.tsx`, some asserting import order. Any consolidation must migrate these tests in the same change.
+- **Component-level gaps.** The modal focus trap is copied by hand in five components (`aircraft-manager`, `aircraft-photo-editor`, `flight-entry-workspace`, `void-certified-flight-button`, and the mobile nav in `sidebar.tsx`) with no shared hook. There are still 21 inline `style={{…}}` blocks in TSX, for example the shell footer in `app-shell.tsx`.
+- **Some tests lock the cascade.** 14 test files in `tests/` name CSS files and 12 name `app/layout.tsx`. Any consolidation must migrate their assertions in the same change.
 
 Suggested consolidation direction (to decide later):
 1. One token file: colour per theme scope, plus spacing, radius and motion.
