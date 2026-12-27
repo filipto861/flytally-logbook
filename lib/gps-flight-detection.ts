@@ -111,21 +111,51 @@ const STEEP_VERTICAL_SPEED_MPS=5;
  * it cannot rule the touchdown out. "hidden" means that the aircraft was not seen that low, but the
  * coverage gap next to its lowest point is long enough for the rest of the descent and the climb.
  */
-function touchdownLevel(points:KmlPoint[],event:TouchAndGoEvent,groundAt:GroundReference):"ground"|"hidden"|"above"{
+function touchdownLevel(points:KmlPoint[],event:TouchAndGoEvent,own:KmlPoint[],groundAt:GroundReference):"ground"|"hidden"|"above"{
   const altitude=points[event.index].alt;if(event.signal==="speed"||!altitude)return"ground";
-  const ground=groundAt(points[event.index]);
-  if(ground===null||altitude<=ground.altitude+(ground.measured?TOUCHDOWN_MAX_HEIGHT_M:PRESSURE_ALTITUDE_ERROR_M))return"ground";
+  const place=points[event.index],ground=groundAt(place);
+  // The first and last samples of the flight are at or just above the ground of their airfield.
+  const edges=own.filter(point=>point.alt&&near(point,place)).map(point=>point.alt!+TOUCHDOWN_MAX_HEIGHT_M);
+  const highest=ground?.measured?ground.altitude+TOUCHDOWN_MAX_HEIGHT_M:Math.min(ground?ground.altitude+PRESSURE_ALTITUDE_ERROR_M:Infinity,...edges);
+  if(altitude<=highest)return"ground";
+  const level=ground?.altitude??highest-TOUCHDOWN_MAX_HEIGHT_M;
   const room=(index:number)=>{
     const a=points[index-1],b=points[index];
-    return Boolean(a?.alt&&b?.alt)&&gapSeconds(points,index)>=(a.alt!-ground.altitude+b.alt!-ground.altitude)/STEEP_VERTICAL_SPEED_MPS;
+    return Boolean(a?.alt&&b?.alt)&&gapSeconds(points,index)>=(a.alt!+b.alt!-2*level)/STEEP_VERTICAL_SPEED_MPS;
   };
   return room(event.index)||room(event.index+1)?"hidden":"above";
+}
+
+const HIDDEN_STOP_MIN_SECONDS=90;
+const HIDDEN_STOP_MAX_KMH=25;
+const HIDDEN_STOP_MAX_HEIGHT_M=45;
+const FLYING_KMH=70,FLYING_MIN_SECONDS=30;
+const nearlyStationaryGap=(points:KmlPoint[],index:number)=>gapSeconds(points,index)>=HIDDEN_STOP_MIN_SECONDS&&legSpeed(points,index)!<=HIDDEN_STOP_MAX_KMH;
+/**
+ * Coverage gaps in which the aircraft may have landed, stopped and taken off again: it hardly moved
+ * for a while, was low on both sides and flew before and after. The number is the index after the gap.
+ */
+function hiddenStops(points:KmlPoint[],groundAt:GroundReference,flagged:boolean[]){
+  const flying=points.map((_,index)=>(legSpeed(points,index)??0)>FLYING_KMH?gapSeconds(points,index):0);
+  let before=0,after=flying.reduce((a,b)=>a+b,0);const stops:number[]=[];
+  for(let index=1;index<points.length;index++){
+    before+=flying[index-1];after-=flying[index-1];
+    if(!nearlyStationaryGap(points,index)||before<FLYING_MIN_SECONDS||after<FLYING_MIN_SECONDS)continue;
+    const down=[index-1,index].every(at=>{
+      if(flagged[at])return true;
+      const ground=groundAt(points[at]),altitude=points[at].alt;
+      return ground!==null&&altitude!==null&&altitude<=ground.altitude+(ground.measured?HIDDEN_STOP_MAX_HEIGHT_M:EDGE_MAX_HEIGHT_M);
+    });
+    if(down)stops.push(index);
+  }
+  return stops;
 }
 
 /** Positions for which the airfields must be known before detectGpsFlight() can decide. */
 export function airfieldLookupPoints(points:KmlPoint[]):Position[]{
   if(!points.length)return[];
-  const {takeoffIndex,landingIndex}=flightEnvelope(points),indices=[0,points.length-1,takeoffIndex,landingIndex,...touchAndGoEvents(points).map(event=>event.index)];
+  const {takeoffIndex,landingIndex}=flightEnvelope(points),gaps=points.flatMap((_,index)=>index&&nearlyStationaryGap(points,index)?[index-1,index]:[]);
+  const indices=[0,points.length-1,takeoffIndex,landingIndex,...touchAndGoEvents(points).map(event=>event.index),...gaps];
   return[...new Set(indices)].map(index=>({lat:points[index].lat,lon:points[index].lon}));
 }
 
@@ -143,7 +173,7 @@ export function detectGpsFlight(points:KmlPoint[],airfields:Airfield[]|null):Gps
   const own=[...takeoffMissing?[]:[points[movement.takeoffIndex]],...landingMissing?[]:[points[movement.landingIndex]]];
   for(const event of touchAndGoEvents(points)){
     const place=points[event.index],ask=(reason:PossibleLandingReason)=>possible.push({index:event.index,time:event.time,reason});
-    const level=touchdownLevel(points,event,groundAt);
+    const level=touchdownLevel(points,event,own,groundAt);
     if(level==="above"){ignored++;continue}
     if([...own,...airfields??[]].some(airfield=>near(airfield,place))){if(level==="hidden")ask("coverage-gap");else touches.push(event)}
     // A stop is stronger evidence than a descent: helicopters and gliders do land away from airfields.
@@ -151,5 +181,14 @@ export function detectGpsFlight(points:KmlPoint[],airfields:Airfield[]|null):Gps
     else if(airfields)ignored++;
     else ask("airfields-unchecked");
   }
+  const time=(index:number)=>Date.parse(points[index].time??"");
+  for(const index of hiddenStops(points,groundAt,flagged)){
+    // A pattern next to the gap already stands for that landing, which was before the stop.
+    const same=[...touches,...possible].find(event=>time(event.index)>time(index-1)-60_000&&time(event.index)<time(index)+60_000);
+    if(same){if(same.index>=index){same.index=index-1;same.time=points[index-1].time}continue}
+    if(airfields&&![...own,...airfields].some(airfield=>near(airfield,points[index-1])))continue;
+    possible.push({index:index-1,time:points[index-1].time,reason:"stop-in-gap"});
+  }
+  possible.sort((a,b)=>a.index-b.index);
   return{envelope,takeoffMissing,landingMissing,touches,possible,ignored};
 }
