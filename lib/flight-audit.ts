@@ -11,11 +11,18 @@ const visibleFields=[
   ["price_per_hour","Hourly rate"],["billing_basis","Billing"],["note","Notes"],["locked_at","Lock status"],
 ] as const;
 
-function display(field:string,value:unknown){
+/** A flight snapshot records its currency beside the rate. Older rates have none, and then none is shown. */
+function hourlyRate(value:number,currency:unknown){
+  const code=String(currency??"").trim();
+  return`${value.toLocaleString("en-GB")}${code?` ${code}`:""}/h`;
+}
+
+function display(field:string,row:Record<string,unknown>){
+  const value=row[field];
   if(field==="locked_at")return value?"Locked":"Unlocked";
   if(field==="certified_at")return value?"Certified":"Draft";
   if(value===null||value===undefined||value==="")return"—";
-  if(field==="price_per_hour"&&Number.isFinite(Number(value)))return`${Number(value).toLocaleString("en-GB")} CZK/h`;
+  if(field==="price_per_hour"&&Number.isFinite(Number(value)))return hourlyRate(Number(value),row.price_currency_code);
   if(field.endsWith("_minutes")&&Number.isFinite(Number(value))){const minutes=Math.max(0,Number(value));return`${Math.floor(minutes/60)}:${String(minutes%60).padStart(2,"0")}`}
   return String(value);
 }
@@ -23,7 +30,7 @@ function display(field:string,value:unknown){
 export function flightAuditChanges(oldData:Record<string,unknown>|null,newData:Record<string,unknown>|null):FlightAuditChange[]{
   const before=oldData??{},after=newData??{};
   return visibleFields.flatMap(([field,label])=>{
-    const previous=display(field,before[field]),next=display(field,after[field]);
+    const previous=display(field,before),next=display(field,after);
     return previous===next?[]:[{field,label,before:previous,after:next}];
   });
 }
