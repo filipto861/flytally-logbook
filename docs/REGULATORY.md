@@ -10,9 +10,9 @@ Executable code, schema and tests are authoritative. If this document and the co
 
 | Rule | Module / function | Notes |
 |---|---|---|
-| Category router for the certification gate | `lib/fcl050-compliance.ts` → `flightCertificationCompliance()` | The FCL.050 checks run only for `evidence = 'EASA'`. **ULL records get no FCL.050 gate, but they must have block time:** `off_block` and `on_block` must be recorded (AIR time is never used instead), and the stored function time must equal `allocatedFunctionTimes(role, BLOCK)`. Anything else blocks certification. No other field is checked for ULL, and already certified ULL records are not re-judged. Sailplane and balloon records get a category-specific gate. Everything else uses `fcl050FlightCompliance()`. |
+| Category router for the certification gate | `lib/fcl050-compliance.ts` → `flightCertificationCompliance()` | The FCL.050 checks run only for `evidence = 'EASA'`. **ULL records get no FCL.050 gate, but they must have block time:** `off_block` and `on_block` must be recorded (AIR time is never used instead), and the stored function time must equal `allocatedFunctionTimes(role, BLOCK)`. Anything else blocks certification, including a missing or unsupported role. Like other records they also need the pilot-flying answer and the movement counts (§1.3, `lib/flight-certification.ts`). No other field is checked for ULL, and already certified ULL records are not re-judged. Sailplane and balloon records get a category-specific gate. Everything else uses `fcl050FlightCompliance()`. |
 | FCL.050 flight record checks (aeroplane / helicopter) | `fcl050FlightCompliance()` | See §1.2 |
-| Sailplane / balloon record checks | `categorySpecificFlightCompliance()` (internal) | Same core checks, using air time when present. Non-TMG sailplanes require `launches ≥ 1` and `launch_method`. Balloons require `balloon_class`, a hot-air `balloon_group` (A–D) and `balloon_operation` (FREE/TETHERED). |
+| Sailplane / balloon record checks | `categorySpecificFlightCompliance()` (internal) | Checks the date, registration, places, a time above 0 (air time when present, otherwise block), role, PIC name, DUAL instructor, SPIC/PICUS countersignature, function time and night/IFR limits. Unlike §1.2 it does not require off-block and on-block, make and model, SE/ME or SP/MP, or a landing total that equals `starts`, and it raises no remarks warnings. Non-TMG sailplanes require `launches ≥ 1` and `launch_method`. Balloons require `balloon_class`, a hot-air `balloon_group` (A–D) and `balloon_operation` (FREE/TETHERED). |
 | FSTD session checks | `fstdCompliance()` | Date, `device_type`, `qualification_number`, `instruction`, `total_minutes > 0` |
 | Role to function-column allocation | `lib/easa-logbook.ts` → `allocatedFunctionTimes()` | PIC/SOLO/SPIC/PICUS → PIC. CO-PILOT/CRCP → co-pilot. DUAL → dual. FI/INSTRUCTOR/EXAMINER → PIC **and** FI/FE. |
 | Non-creditable roles | `lib/logbook-print.ts` → `AUXILIARY_LOGBOOK_ROLES` (`SAFETY PILOT`, `PAX`, `OBSERVER`), `isAuxiliaryLogbookRole()` | Can be certified as reference records. They must carry no function time and are excluded from FCL totals. |
@@ -75,7 +75,7 @@ The services that assemble these evaluations from the database are `lib/recency-
 - Licences that are not active (archived) and their ratings contribute to no recency result.
 - `FI` and `INSTRUCTOR` are the same role for every engine (`lib/recency-role.ts`).
 - When nothing was evaluated, the stored snapshot is `not-evaluated`. `lib/recency-status-view.ts` shows it as neutral on every page, never as OK or current.
-- When certified flights in a window lack movement evidence and that could change the outcome, the result is `attention` / `LIMITED DATA`, not `current`.
+- In the aeroplane and helicopter engines, when certified flights in a window lack movement evidence and that could change the outcome, the result is `attention` / `LIMITED DATA`, not `current`. The SPL and BPL engines have no such state: movements that are not recorded are not counted, so the result is `not-current`.
 
 ### 1.4 Structured purpose codes (`lib/flight-purpose.ts`)
 
@@ -205,7 +205,7 @@ GPS tracks, costs, map styling and dashboard configuration are **not** part of t
 - **Missing evidence is never CURRENT.**
   - Only certified flights count.
   - Supervised experience counts only with current-revision signed verification.
-  - Unknown helicopter type or missing movement counters give `attention` / `LIMITED DATA`.
+  - Unknown helicopter type, or missing movement counters in the aeroplane and helicopter engines, give `attention` / `LIMITED DATA`.
   - A missing expiry date gives `DATE NEEDED` / `incomplete`.
   - Unknown certification versions give `unsupported`.
 - **No fabricated values.**
@@ -266,3 +266,14 @@ AMC1 FCL.050 electronic-record expectations are:
 - in a format acceptable to the authority.
 
 Implementing the data model does not satisfy that last point; authority acceptance is still outstanding.
+
+## 6. Open questions
+
+**Do ULL landings count toward SEP passenger recency (FCL.060)?** Unverified. The owner is checking it with the authority or a lawyer. Until there is an answer, the behaviour stays as it is, and nothing here is a statement that the credit is allowed.
+
+What the code does today (`evaluatePassengerCurrencyMode()` in `lib/recency-engine.ts`, `resolveMovementCompatibility()` in `lib/legacy-movement.ts`):
+- A certified ULL flight of the last 90 days counts toward SEP when its aircraft class is ULL and the aircraft has no `part_fcl_credit_class`. If one is set, the flight counts toward that class instead. With `part_fcl_credit_from`, only flights from that date on count.
+- Every role that can be the pilot flying counts, not only PIC. The LAPL(A) credit for ULL flights is limited to PIC.
+- Recorded pilot-flying counts are used as they are, including night.
+- Without them, `starts` stand in for take-offs and the landing total for both approaches and landings, as long as both are above 0. Night take-offs and approaches are never taken from these totals.
+- The same applies when the pilot answered that they were not the pilot flying, because the record stores "No" and "not answered" alike (§1.3).
