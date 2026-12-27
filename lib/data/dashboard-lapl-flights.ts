@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "@/lib/db";
+import { instructorSignatureCounts } from "@/lib/recency-role";
 import { resolveMovementCompatibility } from "@/lib/legacy-movement";
 import { flightMinutes,rollingYearsStart,type RecencyFlight } from "@/lib/recency-engine";
 
@@ -19,12 +20,12 @@ export async function getDashboardLaplFlights(userId:number,asOf:string):Promise
     f.movement_evidence_recorded,f.takeoffs_day,f.takeoffs_night,
     f.approaches_day,f.approaches_night,f.purpose_code,f.task,f.note,
     a.part_fcl_credit_class,a.part_fcl_credit_basis,a.part_fcl_credit_from,
-    EXISTS(SELECT 1 FROM flight_verifications v
+    ARRAY(SELECT v.verification_role FROM flight_verifications v
       WHERE v.flight_id=f.id AND v.flight_user_id=f.user_id
         AND v.record_revision=COALESCE(f.record_revision,1)
         AND v.flight_hash=f.certification_hash
-        AND v.verification_role='INSTRUCTOR' AND v.status='signed'
-    ) instructor_signed,
+        AND v.status='signed'
+    ) signed_roles,
     NOT EXISTS(SELECT 1 FROM flight_audit_log created_audit
       JOIN flytally_feature_migrations movement_migration
         ON movement_migration.migration_key='v1.35.3-fcl060-structured-movements'
@@ -61,7 +62,7 @@ export async function getDashboardLaplFlights(userId:number,asOf:string):Promise
       takeoffsDay:movement.takeoffsDay,takeoffsNight:movement.takeoffsNight,
       approachesDay:movement.approachesDay,approachesNight:movement.approachesNight,
       purposeCode:text(row.purpose_code),task:text(row.task),note:text(row.note),
-      instructorSigned:Boolean(row.instructor_signed),
+      instructorSigned:instructorSignatureCounts(row.role,row.signed_roles),
       partFclCreditClass:text(row.part_fcl_credit_class),
       partFclCreditBasis:text(row.part_fcl_credit_basis),
       partFclCreditFrom:text(row.part_fcl_credit_from).slice(0,10),

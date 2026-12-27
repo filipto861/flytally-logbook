@@ -106,6 +106,7 @@ test("every backup section holds only the pilot's own rows or rows the pilot tak
     flight_participations:row=>[row.source_user_id,row.participant_user_id].map(ids).includes(A),
     instructor_flight_approvals:row=>[row.student_user_id,row.instructor_user_id].map(ids).includes(A),
     flight_verifications:row=>[row.flight_user_id,row.signer_user_id].map(ids).includes(A),
+    flight_verification_history:row=>[row.flight_user_id,row.signer_user_id].map(ids).includes(A),
     connection_audit_log:row=>[row.actor_user_id,row.subject_user_id].map(ids).includes(A),
     flight_source_provenance:row=>ids(row.participant_user_id)===A,
     voided_flight_certified_revisions:row=>voidedIds.has(ids(row.voided_flight_id)),
@@ -113,7 +114,7 @@ test("every backup section holds only the pilot's own rows or rows the pilot tak
     voided_flight_archive_items:row=>voidedIds.has(ids(row.voided_flight_id)),
   };
   const all=sections(backup);
-  assert.equal(all.length,29,"backup v13 has 29 data sections");
+  assert.equal(all.length,30,"backup v14 has 30 data sections");
   for(const [name,rows] of all){
     const belongs=owner[name]??(row=>ids(row.user_id)===A);
     for(const row of rows)assert.ok(belongs(row),`${name} leaks a row that is not the pilot's: ${JSON.stringify(row).slice(0,160)}`);
@@ -131,7 +132,7 @@ test("the page query of every section refuses rows of other pilots, whatever ids
   const {BACKUP_SECTIONS}=await importServerModule<{BACKUP_SECTIONS:Section[]}>("lib/account-backup.ts");
   // Every seeded id of every pilot is below 10000.
   const everyId=`{${Array.from({length:10_000},(_,id)=>id).join(",")}}`,ids=(rows:Array<Record<string,unknown>>)=>rows.map(row=>String(row.id));
-  assert.equal(BACKUP_SECTIONS.length,29);
+  assert.equal(BACKUP_SECTIONS.length,30);
   for(const {name,page} of BACKUP_SECTIONS){
     if(!page){assert.equal(name,"settings");continue}
     const mine=new Set(ids(await page(A,everyId))),foreign=ids([...await page(B,everyId),...await page(C,everyId)]).filter(id=>!mine.has(id));
@@ -148,7 +149,7 @@ test("each section carries rows of its own table",{skip:!enabled},()=>{
     flight_tracks:"coordinates_json",audit_log:"action",fstd_sessions:"device_type",flight_certified_revisions:"snapshot_data",
     fstd_certified_revisions:"fstd_session_id",deleted_flights:"delete_token",pilot_connections:"requester_user_id",
     flight_participations:"participant_role",instructor_flight_approvals:"student_user_id",pilot_licences:"licence_number",
-    pilot_qualifications:"qualification_type",user_notifications:"dedupe_key",flight_verifications:"signer_user_id",
+    pilot_qualifications:"qualification_type",user_notifications:"dedupe_key",flight_verifications:"signer_user_id",flight_verification_history:"verification_id",
     connection_audit_log:"event_type",flight_expenses:"amount_minor",spl_recency_evidence:"aircraft_context",
     helicopter_recency_evidence:"helicopter_type",bpl_recency_evidence:"balloon_class",voided_certified_flights:"void_reason",
     voided_flight_certified_revisions:"source_revision_id",voided_flight_verifications:"source_verification_id",
@@ -168,7 +169,7 @@ test("every section includes all of the pilot's rows, and Trash only what can st
     rates:1,airports:1,expiries:1,flight_tracks:1,audit_log:2,fstd_sessions:1,flight_expenses:1,pilot_licences:1,pilot_qualifications:1,
     spl_recency_evidence:1,helicopter_recency_evidence:1,bpl_recency_evidence:1,flight_certified_revisions:1,fstd_certified_revisions:1,
     voided_certified_flights:1,voided_flight_certified_revisions:1,voided_flight_verifications:1,voided_flight_archive_items:1,
-    flight_participations:2,instructor_flight_approvals:2,flight_verifications:2,connection_audit_log:2,flight_source_provenance:1,
+    flight_participations:2,instructor_flight_approvals:2,flight_verifications:2,flight_verification_history:2,connection_audit_log:2,flight_source_provenance:1,
     pilot_connections:1,deleted_flights:1,settings:1,
   };
   for(const [name,value] of Object.entries(expected))assert.equal(count(name),value,name);
@@ -186,7 +187,7 @@ test("the profile exposes only the account's public identity",{skip:!enabled},()
 test("the backup is server-signed for this pilot and any change breaks the signature",{skip:!enabled},async()=>{
   const {portableBackupAuthenticity}=await importServerModule<{portableBackupAuthenticity:(b:unknown,d:string)=>string}>("lib/backup-authenticity.ts");
   const {portableBackupDigest}=await importServerModule<{portableBackupDigest:(text:string)=>Promise<string>}>("lib/portable-backup.ts");
-  assert.equal(backup.version,13);
+  assert.equal(backup.version,14);
   assert.equal(portableBackupAuthenticity(backup,digest),"verified");
   const {integrity:_integrity,...payload}=backup;
   assert.equal(await portableBackupDigest(JSON.stringify(payload)),digest,"the digest covers the exported payload");

@@ -50,7 +50,8 @@ const flightIdOf=(outcome:{redirectTo?:string})=>Number(/\/flights\/(\d+)$/.exec
 /** Everything a pilot has gained from others: compared before and after an action that must not add anything. */
 const holdings=(userId:number)=>psql(`SELECT (SELECT COUNT(*) FROM flights WHERE user_id=${userId})||'/'||(SELECT COUNT(*) FROM aircraft WHERE user_id=${userId})||'/'||(SELECT COUNT(*) FROM flight_tracks WHERE user_id=${userId})||'/'||(SELECT COUNT(*) FROM flight_source_provenance WHERE participant_user_id=${userId})||'/'||(SELECT COUNT(*) FROM flight_verifications WHERE signer_user_id=${userId})`);
 
-function connection(state:string,labels:[string,string]=["friend","friend"]){
+/** FRIEND is the instructor of SHARER unless a test says otherwise: only an instructor can be asked for a signature. */
+function connection(state:string,labels:[string,string]=["instructor","student"]){
   psql(`DELETE FROM pilot_connections WHERE id=${LINK} OR LEAST(requester_user_id,recipient_user_id)=${SHARER} AND GREATEST(requester_user_id,recipient_user_id)=${FRIEND}`);
   if(state==="none")return;
   const relationship=labels[0]==="instructor"?"recipient_instructor":labels[0]==="student"?"requester_instructor":"pilot";
@@ -314,15 +315,17 @@ test("a commander stored as SELF is the source pilot, and a renamed actual PIC k
   }finally{psql(`UPDATE users SET display_name='${FRIEND_NAME}' WHERE id=${FRIEND}`)}
 });
 
-test("an FI entry is separate: Trash refuses it, and certifying it changes neither the signature nor the source",{skip:!enabled},async()=>{
+test("an FI entry is separate: moving it to Trash or certifying it changes neither the signature nor the source",{skip:!enabled},async()=>{
   const source=certifiedFlight("DUAL"),request=await invite(source,"INSTRUCTOR");actAs(FRIEND);
   const id=flightIdOf(await take(request,"INSTRUCTOR")),kept=()=>JSON.stringify([flight(source),rows(`SELECT * FROM flight_verifications WHERE flight_id=${source}`)]);
   assert.deepEqual([flight(id).role,flight(id).pic_minutes,flight(id).instructor_minutes,flight(id).dual_minutes],["FI",60,60,0]);
   assert.equal(verificationCryptographicStatus(rows(`SELECT * FROM flight_verifications WHERE flight_id=${source}`)[0]),"verified");
   assert.equal(psql(`SELECT source_hash=(SELECT certification_hash FROM flights WHERE id=${source}) FROM flight_source_provenance WHERE participant_flight_id=${id} AND source_flight_id=${source}`),"t");
   const signed=kept();
-  assert.equal((await actionResult(deleteFlight(id).then(()=>({})))).redirectTo,`/flights/${id}?trash=blocked`);
-  assert.equal((await certify(FRIEND,id,undefined,"no")).status,"certified");
+  assert.equal((await actionResult(deleteFlight(id).then(()=>({})))).redirectTo,"/flights");
+  assert.equal(kept(),signed);
+  const again=flightIdOf(await take(request,"INSTRUCTOR"));assert.ok(again,"the FI entry can be added again");
+  assert.equal((await certify(FRIEND,again,undefined,"no")).status,"certified");
   assert.equal(kept(),signed);
 });
 

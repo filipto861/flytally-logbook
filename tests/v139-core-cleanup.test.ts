@@ -34,9 +34,9 @@ test("v1.39.0 legacy approval synchronization is exact rather than fuzzy",()=>{
   assert.match(shared,/student_user_id=\$\{Number\(rows\[0\]\.source_user_id\)\}/);
   assert.match(shared,/record_revision=\$\{Number\(rows\[0\]\.source_revision\)\}/);
   assert.match(shared,/flight_hash=\$\{text\(rows\[0\]\.source_hash\)\}/);
-  assert.match(shared,/student_user_id=\$\{payload\.flightUserId\}/);
-  assert.match(shared,/record_revision=\$\{payload\.recordRevision\}/);
-  assert.match(shared,/flight_hash=\$\{payload\.flightHash\}/);
+  assert.match(shared,/p\.source_user_id=\$\{payload\.flightUserId\}/);assert.match(shared,/a\.student_user_id=open_request\.source_user_id/);
+  assert.match(shared,/p\.source_revision=\$\{payload\.recordRevision\}/);assert.match(shared,/a\.record_revision=open_request\.source_revision/);
+  assert.match(shared,/p\.source_hash=\$\{payload\.flightHash\}/);assert.match(shared,/a\.flight_hash=open_request\.source_hash/);
   assert.doesNotMatch(shared,/instructor_flight_approvals SET status='declined'[\s\S]{0,500}\bOR\s*\(/);
   assert.doesNotMatch(shared,/instructor_flight_approvals SET status='approved'[\s\S]{0,500}\bOR\s*\(/);
 });

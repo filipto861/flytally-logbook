@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth/require-user";
 import { sql } from "@/lib/db";
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 import { ensureV132Schema } from "@/lib/v132-schema";
-import { refreshRecencySnapshot } from "@/lib/recency-service";
+import { refreshRecencyAfter } from "@/lib/recency-service";
 import { ensureFlightSharingSchema } from "@/lib/flight-sharing";
 import { certifyStoredFlight } from "@/lib/flight-certification";
 import { revalidateFlightCertificationViews,revalidateFlightVoidViews } from "@/lib/flight-revalidation";
@@ -26,6 +26,7 @@ export async function certifyFlight(flightId:number,form:FormData):Promise<FormR
     result=await certifyStoredFlight(userId,flightId,unlocked[0].row_xmin);
   }
   if(result.status==="certified"||result.status==="already-certified")revalidateFlightCertificationViews(flightId);
+  if(result.status==="certified"&&result.recencyPending)redirect(`/flights/${flightId}?recency=later`);
   if(result.status==="blocked")return{error:result.issues.map(issue=>issue.message).join(" ")};
   if(result.status==="not-found")return{error:"Flight not found or access denied."};
   return result.status==="certified"||result.status==="already-certified"?{success:"Flight certified."}:changed;
@@ -43,7 +44,8 @@ export async function startCertifiedCorrection(flightId:number,form:FormData):Pr
     sql`UPDATE instructor_flight_approvals SET status='superseded',decided_at=NOW(),decision_note='Source flight opened for correction.' WHERE flight_id=${flightId} AND student_user_id=${userId} AND record_revision=${revision} AND status='pending'`,
     sql`UPDATE flight_verifications SET status='superseded' WHERE flight_id=${flightId} AND flight_user_id=${userId} AND record_revision=${revision} AND status='pending'`,
     sql`UPDATE flight_public_shares SET revoked_at=NOW() WHERE user_id=${userId} AND flight_id=${flightId} AND revoked_at IS NULL`,
-  ]);await refreshRecencySnapshot(userId);revalidateFlightCertificationViews(flightId);
+  ]);const refreshed=await refreshRecencyAfter("correction",userId);revalidateFlightCertificationViews(flightId);
+  if(!refreshed)redirect(`/flights/${flightId}?recency=later`);
   return{success:`Correction R${revision+1} is open.`};
 }
 export type VoidCertifiedFlightActionState={error?:string;voided?:boolean;tombstoneId?:number};
@@ -59,7 +61,7 @@ export async function voidCertifiedFlight(flightId:number,_previous:VoidCertifie
   }
   if(result.status==="voided"||result.status==="already-voided"){
     revalidateFlightVoidViews(flightId);
-    redirect(`/flights?voided=1&audit=${result.tombstoneId}`);
+    redirect(`/flights?voided=1&audit=${result.tombstoneId}${result.status==="voided"&&result.recencyPending?"&recency=later":""}`);
   }
   if(result.status==="invalid-reason")return{error:"Enter a reason of at least 8 characters."};
   if(result.status==="not-certified")return{error:"Only a currently certified flight can be removed this way."};

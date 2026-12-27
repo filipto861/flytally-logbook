@@ -6,7 +6,7 @@ import {test} from "node:test";
 const source=readFileSync(new URL("../../lib/flight-trash.ts",import.meta.url),"utf8");
 const restore=source.slice(source.indexOf("export async function restoreDeletedFlightRecord"));
 assert.match(restore,/^export async function restoreDeletedFlightRecord/);
-const parsed=restore.match(/const restoreQuery=currencyRestore \? sql`(WITH candidate AS MATERIALIZED[\s\S]*?)`\s*:\s*sql`(WITH candidate AS MATERIALIZED[\s\S]*?)`;\s*const tx=await sql\.transaction\(\[\s*sql`([\s\S]*?)`,\s*restoreQuery\],\{isolationLevel:'ReadCommitted'\}\);const rows=tx\[1\] as Array<\{restored_flight_id:number\|string\}>/);
+const parsed=restore.match(/const restoreQuery=currencyRestore \? sql`(WITH candidate AS MATERIALIZED[\s\S]*?)`\s*:\s*sql`(WITH candidate AS MATERIALIZED[\s\S]*?)`;\s*const tx=await sql\.transaction\(\[\s*sql`([\s\S]*?)`,[\s\S]*?\n\s*restoreQuery,[\s\S]*?\],\{isolationLevel:'ReadCommitted'\}\);const rows=tx\[3\] as Array<\{restored_flight_id:number\|string\}>/);
 assert.ok(parsed,"Both restore variants must stay behind one advisory-locked ReadCommitted transaction");
 const [,modern,legacy,advisory]=parsed;
 
@@ -37,7 +37,7 @@ test("legacy and modern restore keep archived aircraft identity, never enrich fr
 test("one advisory lock and selected restore query execute as one atomic transaction",()=>{
   assert.match(restore,/const tx=await sql\.transaction\(\[/);
   assert.match(advisory,/pg_advisory_xact_lock\(hashtextextended\(concat_ws\('\|',/);
-  assert.match(restore,/restoreQuery\],\{isolationLevel:'ReadCommitted'\}\);const rows=tx\[1\] as Array/);
+  assert.match(restore,/\n\s*restoreQuery,[\s\S]*?\],\{isolationLevel:'ReadCommitted'\}\);const rows=tx\[3\] as Array/);
   for(const sql of [modern,legacy]) assert.match(sql,/WHERE NOT EXISTS\(SELECT 1 FROM flights f/);
   const pieces=["user_id::text","UPPER(TRIM(COALESCE(flight_data->>'date','')))","UPPER(TRIM(COALESCE(flight_data->>'registration','')))","COALESCE(NULLIF(UPPER(TRIM(COALESCE(flight_data->>'off_block',''))),''),'T/O '||NULLIF(UPPER(TRIM(COALESCE(flight_data->>'takeoff',''))),''),'')","UPPER(TRIM(COALESCE(flight_data->>'departure','')))","UPPER(TRIM(COALESCE(flight_data->>'arrival','')))"];
   let previous=0;

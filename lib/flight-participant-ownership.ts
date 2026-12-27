@@ -3,8 +3,8 @@ import { sql } from "@/lib/db";
 
 /**
  * True when this flight came from another pilot's flight (a shared copy, or an approved training flight).
- * Such a record cannot be moved to Trash or shared again as PIC. The flight page and the invitation
- * action both ask here, so that the page never offers what the action refuses.
+ * Such a record cannot be shared again as PIC. The flight page and the invitation action both ask here, so that
+ * the page never offers what the action refuses. For the Trash see hasSourceProvenance().
  */
 export async function isParticipantOwnedFlight(userId:number,flightId:number):Promise<boolean>{
   const rows=await sql`SELECT own.id FROM flights own WHERE own.id=${flightId} AND own.user_id=${userId} AND EXISTS(
@@ -19,5 +19,12 @@ export async function isParticipantOwnedFlight(userId:number,flightId:number):Pr
         AND UPPER(TRIM(COALESCE(source.departure,'')))=UPPER(TRIM(COALESCE(own.departure,''))) AND UPPER(TRIM(COALESCE(source.arrival,'')))=UPPER(TRIM(COALESCE(own.arrival,'')))
       )
     ) LIMIT 1` as Array<{id:number|string}>;
+  return Boolean(rows[0]);
+}
+
+
+/** True for a copy whose origin is recorded. The Trash can archive that origin, so a draft copy can be moved there. */
+export async function hasSourceProvenance(userId:number,flightId:number):Promise<boolean>{
+  const rows=await sql`SELECT 1 FROM flight_source_provenance WHERE participant_flight_id=${flightId} AND participant_user_id=${userId} LIMIT 1` as unknown[];
   return Boolean(rows[0]);
 }

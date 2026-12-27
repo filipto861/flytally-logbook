@@ -46,6 +46,7 @@ const definitions:Definition[]=[
   {key:"audit_log",label:"Flight audit history",group:"history",protectedEvidence:true},
   {key:"deleted_flights",label:"Trash recovery history",group:"history",protectedEvidence:true},
   {key:"flight_verifications",label:"Signed flight verifications",group:"history",protectedEvidence:true},
+  {key:"flight_verification_history",label:"Signature and revocation history",group:"history",protectedEvidence:true},
   {key:"instructor_flight_approvals",label:"Instructor approvals",group:"history",protectedEvidence:true},
   {key:"voided_certified_flights",label:"Voided certified flights",group:"history",protectedEvidence:true},
   {key:"voided_flight_certified_revisions",label:"Voided certified revisions",group:"history",protectedEvidence:true},

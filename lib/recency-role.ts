@@ -21,3 +21,13 @@ export const isAeroplanePicRole=(role:unknown)=>AEROPLANE_PIC.has(recencyRole(ro
 export const isCommandRole=(role:unknown)=>COMMAND.has(recencyRole(role));
 /** DUAL or SOLO: counts only with a current instructor signature. */
 export const isSupervisedRole=(role:unknown)=>["DUAL","SOLO"].includes(recencyRole(role));
+/**
+ * Whether the signatures on the current certified revision are the instructor signature that supervised
+ * experience needs. An instructor who signs a DUAL flight is stored as INSTRUCTOR, and one who signs any other
+ * flight as SUPERVISING PIC. So on a SOLO flight both are the signature of the supervising instructor, and on
+ * every other flight only INSTRUCTOR is.
+ */
+export function instructorSignatureCounts(flightRole:unknown,signedRoles:unknown):boolean{
+  const roles=Array.isArray(signedRoles)?signedRoles.map(recencyRole):[];
+  return roles.includes("INSTRUCTOR")||(recencyRole(flightRole)==="SOLO"&&roles.includes("SUPERVISING PIC"));
+}

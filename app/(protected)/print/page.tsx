@@ -62,7 +62,7 @@ export default async function PrintPage({searchParams}:{searchParams:Promise<Par
   if(range.error)return <div className="print-logbook easa-print"><section className={`${styles.controls} print-trigger`} aria-label="Print actions"><Link className="secondary-link" href="/data">← Back to Export</Link><div className={styles.controlMeta}><span>{logbookPrintScopeLabel(scope)} · {logbookOutputCategoryLabel(category)} · {range.label}</span><span>Correct the date range before opening the printable logbook.</span></div></section><p className={`${styles.missing} print-trigger`}>{range.error}</p></div>;
   const {from,to}=range,includeFstd=logbookScopeIncludesFstd(scope)&&category==="all";
   const [rawFlights,fstdRows,profiles,pilotLicenceRows,legacyLicenceRows]=await Promise.all([
-    sql`SELECT f.date,f.evidence,f.regulatory_category,f.registration,f.aircraft_type,f.aircraft_make,f.aircraft_model,f.aircraft_variant,f.aircraft_class,f.operation_type,f.engine_type,f.departure,f.arrival,f.off_block,f.takeoff,f.landing,f.on_block,f.launch_method,f.launches,f.takeoffs_day,f.takeoffs_night,f.starts,f.landings_day,f.landings_night,f.balloon_class,f.balloon_group,f.balloon_operation,f.night_minutes,f.ifr_minutes,f.pic_minutes,f.copilot_minutes,f.dual_minutes,f.instructor_minutes,f.commander,f.instructor,f.role,f.verification_name,f.verification_reference,f.task,f.purpose_code,f.note,f.certified_at,ac.icao_type,verify.instructor_approval_name,
+    sql`SELECT f.date,f.evidence,f.regulatory_category,f.registration,f.aircraft_type,f.aircraft_make,f.aircraft_model,f.aircraft_variant,f.aircraft_class,f.operation_type,f.engine_type,f.departure,f.arrival,f.off_block,f.takeoff,f.landing,f.on_block,f.launch_method,f.launches,f.takeoffs_day,f.takeoffs_night,f.starts,f.landings_day,f.landings_night,f.balloon_class,f.balloon_group,f.balloon_operation,f.night_minutes,f.ifr_minutes,f.pic_minutes,f.copilot_minutes,f.dual_minutes,f.instructor_minutes,f.commander,f.instructor,f.role,f.verification_name,f.verification_reference,f.task,f.purpose_code,f.note,f.certified_at,ac.icao_type,verify.instructor_approval_name,revoked.revoked_signature_name,revoked.signature_revoked_on,
       CASE WHEN f.off_block~'^([01][0-9]|2[0-3]):[0-5][0-9]$' AND f.on_block~'^([01][0-9]|2[0-3]):[0-5][0-9]$' THEN MOD((split_part(f.on_block,':',1)::int*60+split_part(f.on_block,':',2)::int)-(split_part(f.off_block,':',1)::int*60+split_part(f.off_block,':',2)::int)+1440,1440) ELSE 0 END block_minutes,
       CASE WHEN f.takeoff~'^([01][0-9]|2[0-3]):[0-5][0-9]$' AND f.landing~'^([01][0-9]|2[0-3]):[0-5][0-9]$' THEN MOD((split_part(f.landing,':',1)::int*60+split_part(f.landing,':',2)::int)-(split_part(f.takeoff,':',1)::int*60+split_part(f.takeoff,':',2)::int)+1440,1440) ELSE 0 END air_minutes
       FROM flights f
@@ -78,6 +78,14 @@ export default async function PrintPage({searchParams}:{searchParams:Promise<Par
         WHERE v.flight_user_id=${userId} AND v.status='signed' AND v.verification_role IN ('INSTRUCTOR','SUPERVISING PIC')
         ORDER BY v.flight_id,v.record_revision,v.flight_hash,v.signed_at DESC NULLS LAST,v.id DESC
       ) verify ON verify.flight_id=f.id AND verify.record_revision=COALESCE(f.record_revision,1) AND verify.flight_hash=f.certification_hash
+      LEFT JOIN(
+        SELECT DISTINCT ON(h.flight_id,h.record_revision,h.flight_hash) h.flight_id,h.record_revision,h.flight_hash,
+          COALESCE(NULLIF(TRIM(u.display_name),''),NULLIF(TRIM(h.credential_snapshot->>'identity'),'')) revoked_signature_name,
+          to_char(h.revoked_at AT TIME ZONE 'UTC','YYYY-MM-DD') signature_revoked_on
+        FROM flight_verification_history h LEFT JOIN users u ON u.id=h.signer_user_id
+        WHERE h.flight_user_id=${userId} AND h.status='revoked' AND h.verification_role IN ('INSTRUCTOR','SUPERVISING PIC')
+        ORDER BY h.flight_id,h.record_revision,h.flight_hash,h.id DESC
+      ) revoked ON revoked.flight_id=f.id AND revoked.record_revision=COALESCE(f.record_revision,1) AND revoked.flight_hash=f.certification_hash
       WHERE f.user_id=${userId}
         AND (${scope}='all' OR (${scope}='ull' AND UPPER(f.evidence)='ULL') OR (${scope}='easa' AND UPPER(f.evidence)='EASA') OR (${scope}='ull-easa' AND UPPER(f.evidence) IN ('ULL','EASA')))
         AND (${from}::text IS NULL OR f.date::text>=${from}::text) AND (${to}::text IS NULL OR f.date::text<=${to}::text)

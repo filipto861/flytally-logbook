@@ -289,6 +289,7 @@ test("an instructor's signature reaches the printed page",{skip:!enabled},async(
   assert.notEqual(psql(`SELECT COALESCE(certified_at::text,'') FROM flights WHERE id=${id}`),"");
   const print=()=>renderPage("app/(protected)/print/page.tsx",{from:DAY,to:DAY});
   assert.doesNotMatch(await print(),/FI SIGNED/);
+  psql("UPDATE pilot_connections SET relationship=CASE WHEN requester_user_id=9001 THEN 'recipient_instructor' ELSE 'requester_instructor' END,requester_label=CASE WHEN requester_user_id=9001 THEN 'instructor' ELSE 'student' END,recipient_label=CASE WHEN requester_user_id=9001 THEN 'student' ELSE 'instructor' END WHERE id=7001");
   await invite(id,OTHER,"INSTRUCTOR");
   const invitation=Number(psql(`SELECT id FROM flight_participations WHERE source_flight_id=${id}`)),signer=psql(`SELECT display_name FROM users WHERE id=${OTHER}`);
   actAs(OTHER);

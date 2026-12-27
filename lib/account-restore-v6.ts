@@ -11,6 +11,7 @@ import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 import { AccountRestoreConflictError,archivedCertificationConflict,currentCertificationConflict,protectedHistoryConflict,recordIdentityConflict } from "@/lib/recovery-conflict";
 import { SERVER_AUTHORITATIVE_BACKUP_SECTIONS } from "@/lib/backup-authenticity";
 import { EXACT_RESTORE_STATEMENT_LIMIT,RESTORE_BATCH_SIZES } from "@/lib/recovery-scale";
+import { tombstoneHoldsRevision } from "@/lib/voided-revision";
 import { blockFullAccountRestore } from "@/lib/account-restore-containment";
 
 export type ExactRestoreAuthenticity="verified"|"unsigned"|"invalid"|"stored";
@@ -123,7 +124,7 @@ export async function prepareExactAccountRestore(userId:number,backup:PortableBa
   if(Number(backup.version)>=13&&!options.trustedSharedState&&options.authenticity!=="verified")throw new AccountRestoreConflictError(protectedHistoryConflict("Protected backup authenticity required","Portable backup v13","Version 13 protected history requires a verified server signature."));
   const certification=validateBackupCertificationHistory(backup,userId);validateVoidHistoryRelationships(backup);
   const externalVoidIds=[...new Set((backup.flight_source_provenance??[]).filter(row=>Number(row.source_user_id||0)!==userId&&Number(row.source_voided_flight_id||0)>0).map(row=>String(row.source_voided_flight_id)))];
-  const [flights,aircraft,rates,airports,expiries,tracks,fstd,flightRevisions,fstdRevisions,audit,deleted,expenses,splEvidence,helicopterEvidence,bplEvidence,licences,qualifications,connections,approvals,participations,notifications,verifications,connectionAudit,voidedFlights,voidedRevisions,voidedVerifications,voidedItems,sourceProvenance,externalVoids]=await Promise.all([
+  const [flights,aircraft,rates,airports,expiries,tracks,fstd,flightRevisions,fstdRevisions,audit,deleted,expenses,splEvidence,helicopterEvidence,bplEvidence,licences,qualifications,connections,approvals,participations,notifications,verifications,connectionAudit,voidedFlights,voidedRevisions,voidedVerifications,voidedItems,sourceProvenance,signatureHistory,externalVoids]=await Promise.all([
     sql`SELECT id,date::text date,registration,off_block,takeoff,departure,arrival,record_revision,certified_at,certification_hash FROM flights WHERE user_id=${userId}`,
     sql`SELECT id,registration FROM aircraft WHERE user_id=${userId}`,
     sql`SELECT id,registration,COALESCE(valid_from,'') valid_from FROM rates WHERE user_id=${userId}`,
@@ -152,7 +153,8 @@ export async function prepareExactAccountRestore(userId:number,backup:PortableBa
     sql`SELECT x.* FROM voided_flight_verifications x JOIN voided_certified_flights v ON v.id=x.voided_flight_id WHERE v.user_id=${userId}`,
     sql`SELECT a.* FROM voided_flight_archive_items a JOIN voided_certified_flights v ON v.id=a.voided_flight_id WHERE v.user_id=${userId}`,
     sql`SELECT * FROM flight_source_provenance WHERE participant_user_id=${userId}`,
-    externalVoidIds.length?sql`SELECT id,user_id,original_flight_id,record_revision,certification_hash FROM voided_certified_flights WHERE id IN(SELECT value::bigint FROM jsonb_array_elements_text(${JSON.stringify(externalVoidIds)}::jsonb))`:Promise.resolve([] as BackupRow[]),
+    sql`SELECT * FROM flight_verification_history WHERE flight_user_id=${userId} OR signer_user_id=${userId}`,
+    externalVoidIds.length?sql`SELECT id,user_id,original_flight_id,record_revision,certification_hash,(SELECT COALESCE(jsonb_agg(jsonb_build_object('voided_flight_id',r.voided_flight_id,'revision_number',r.revision_number,'certification_hash',r.certification_hash)),'[]'::jsonb) FROM voided_flight_certified_revisions r WHERE r.voided_flight_id=voided_certified_flights.id) archived_revisions FROM voided_certified_flights WHERE id IN(SELECT value::bigint FROM jsonb_array_elements_text(${JSON.stringify(externalVoidIds)}::jsonb))`:Promise.resolve([] as BackupRow[]),
   ]) as Array<Array<BackupRow>>;
 
   checkExistingCertification(backup.flights,flights,"Flight");checkExistingCertification(backup.fstd_sessions,fstd,"FSTD session");checkExistingRevisionHashes(backup.flight_certified_revisions,flightRevisions,"flight_id","Certified flight revision");checkExistingRevisionHashes(backup.fstd_certified_revisions,fstdRevisions,"fstd_session_id","Certified FSTD revision");
@@ -163,7 +165,7 @@ export async function prepareExactAccountRestore(userId:number,backup:PortableBa
   for(const row of backup.flight_source_provenance??[]){
     const bound=String(row.source_voided_flight_id??"").trim();if(!bound||Number(row.source_user_id||0)===userId)continue;
     const external=externalVoids.find(item=>String(item.id??"")===bound);
-    if(!external||Number(external.user_id||0)!==Number(row.source_user_id||0)||String(external.original_flight_id??"")!==String(row.source_flight_id??"")||Number(external.record_revision||1)!==Number(row.source_revision||1)||String(external.certification_hash??"")!==String(row.source_hash??""))throw new AccountRestoreConflictError(protectedHistoryConflict("Source provenance conflict",`Source flight ${String(row.source_flight_id??"?")}`,"Participant provenance refers to unavailable or mismatched external void history."));
+    if(!external||Number(external.user_id||0)!==Number(row.source_user_id||0)||String(external.original_flight_id??"")!==String(row.source_flight_id??"")||!tombstoneHoldsRevision(external,external.archived_revisions as BackupRow[],row.source_revision,row.source_hash))throw new AccountRestoreConflictError(protectedHistoryConflict("Source provenance conflict",`Source flight ${String(row.source_flight_id??"?")}`,"Participant provenance refers to unavailable or mismatched external void history."));
   }
 
   const sections:[string,BackupRow[],BackupRow[],(row:BackupRow)=>string,string,boolean][]=[
@@ -200,6 +202,7 @@ export async function prepareExactAccountRestore(userId:number,backup:PortableBa
     ["voided_flight_verifications",backup.voided_flight_verifications??[],voidedVerifications,voidedVerificationKey,"Voided verification",["voided_flight_id","source_verification_id","record_revision","verification_role","status","flight_hash","payload_hash","server_signature","source_sha256","archived_at"]],
     ["voided_flight_archive_items",backup.voided_flight_archive_items??[],voidedItems,voidedItemKey,"Voided archive item",["voided_flight_id","item_kind","source_key","source_sha256","archived_at"]],
     ["flight_source_provenance",backup.flight_source_provenance??[],sourceProvenance,provenanceKey,"Flight source provenance",["participant_flight_id","participant_user_id","source_flight_id","source_user_id","source_revision","source_hash","participant_role","pic_commander_basis","accepted_at","source_voided_flight_id","created_at"]],
+    ["flight_verification_history",backup.flight_verification_history??[],signatureHistory,stableIdKey,"Signature history entry",["verification_id","flight_id","flight_user_id","verification_role","record_revision","flight_hash","payload_hash","server_signature","status","signed_at","revoked_at","revocation_reason","origin","recorded_at"]],
   ];
 
   const newParentIds=new Set<string>();
@@ -269,6 +272,8 @@ export async function executeExactAccountRestore(userId:number,backup:PortableBa
   if(newFlights.length){const ids=JSON.stringify(newFlights.map(row=>String(row.id)));queries.push(sql`DELETE FROM flight_audit_log WHERE user_id=${userId} AND id>${auditFloor} AND flight_id IN (SELECT value::bigint FROM jsonb_array_elements_text(${ids}::jsonb))`)}
   for(const batch of chunks(plan.addRows.audit_log??[],RESTORE_BATCH_SIZES.audit_log))queries.push(sql`INSERT INTO flight_audit_log SELECT (json_populate_record(NULL::flight_audit_log,item)).* FROM json_array_elements(${JSON.stringify(batch)}::json) AS items(item) ON CONFLICT DO NOTHING`);
   for(const batch of chunks(plan.addRows.deleted_flights??[],RESTORE_BATCH_SIZES.deleted_flights))queries.push(sql`INSERT INTO deleted_flights SELECT (json_populate_record(NULL::deleted_flights,item)).* FROM json_array_elements(${JSON.stringify(batch)}::json) AS items(item) ON CONFLICT DO NOTHING`);
+  // Before the signatures themselves: the trigger on them adds an entry only when the newest one differs.
+  for(const batch of chunks(plan.addRows.flight_verification_history??[],RESTORE_BATCH_SIZES.flight_verification_history))queries.push(sql`INSERT INTO flight_verification_history SELECT (json_populate_record(NULL::flight_verification_history,item)).* FROM json_array_elements(${JSON.stringify(batch)}::json) AS items(item)`);
   if(Number(backup.version)>=7){
     for(const batch of chunks(plan.addRows.pilot_licences??[],RESTORE_BATCH_SIZES.pilot_licences))queries.push(sql`INSERT INTO pilot_licences SELECT (json_populate_record(NULL::pilot_licences,item)).* FROM json_array_elements(${JSON.stringify(batch)}::json) AS items(item) ON CONFLICT DO NOTHING`);
     for(const batch of chunks(plan.addRows.pilot_qualifications??[],RESTORE_BATCH_SIZES.pilot_qualifications))queries.push(sql`INSERT INTO pilot_qualifications SELECT (json_populate_record(NULL::pilot_qualifications,item)).* FROM json_array_elements(${JSON.stringify(batch)}::json) AS items(item) ON CONFLICT DO NOTHING`);
@@ -280,7 +285,7 @@ export async function executeExactAccountRestore(userId:number,backup:PortableBa
     for(const batch of chunks(plan.addRows.connection_audit_log??[],RESTORE_BATCH_SIZES.connection_audit_log))queries.push(sql`INSERT INTO connection_audit_log SELECT (json_populate_record(NULL::connection_audit_log,item)).* FROM json_array_elements(${JSON.stringify(batch)}::json) AS items(item) ON CONFLICT DO NOTHING`);
   }
 
-  queries.push(sql`DO $$ DECLARE item record;seq_name text;current_value bigint;max_value bigint;BEGIN FOR item IN SELECT * FROM (VALUES ('flights'),('aircraft'),('rates'),('airports'),('user_expiries'),('flight_tracks'),('flight_audit_log'),('fstd_sessions'),('flight_certified_revisions'),('fstd_certified_revisions'),('deleted_flights'),('pilot_licences'),('pilot_qualifications'),('pilot_connections'),('instructor_flight_approvals'),('flight_participations'),('flight_verifications'),('user_notifications'),('connection_audit_log'),('flight_expenses'),('spl_recency_evidence'),('helicopter_recency_evidence'),('bpl_recency_evidence'),('voided_certified_flights'),('voided_flight_certified_revisions'),('voided_flight_verifications'),('voided_flight_archive_items'),('flight_source_provenance')) AS v(table_name) LOOP seq_name:=pg_get_serial_sequence(item.table_name,'id');IF seq_name IS NOT NULL THEN EXECUTE format('SELECT last_value FROM %s',seq_name) INTO current_value;EXECUTE format('SELECT COALESCE(MAX(id),0) FROM %I',item.table_name) INTO max_value;IF max_value>current_value THEN PERFORM setval(seq_name,max_value,true);END IF;END IF;END LOOP;END $$`);
+  queries.push(sql`DO $$ DECLARE item record;seq_name text;current_value bigint;max_value bigint;BEGIN FOR item IN SELECT * FROM (VALUES ('flights'),('aircraft'),('rates'),('airports'),('user_expiries'),('flight_tracks'),('flight_audit_log'),('fstd_sessions'),('flight_certified_revisions'),('fstd_certified_revisions'),('deleted_flights'),('pilot_licences'),('pilot_qualifications'),('pilot_connections'),('instructor_flight_approvals'),('flight_participations'),('flight_verifications'),('user_notifications'),('connection_audit_log'),('flight_expenses'),('spl_recency_evidence'),('helicopter_recency_evidence'),('bpl_recency_evidence'),('voided_certified_flights'),('voided_flight_certified_revisions'),('voided_flight_verifications'),('voided_flight_archive_items'),('flight_source_provenance'),('flight_verification_history')) AS v(table_name) LOOP seq_name:=pg_get_serial_sequence(item.table_name,'id');IF seq_name IS NOT NULL THEN EXECUTE format('SELECT last_value FROM %s',seq_name) INTO current_value;EXECUTE format('SELECT COALESCE(MAX(id),0) FROM %I',item.table_name) INTO max_value;IF max_value>current_value THEN PERFORM setval(seq_name,max_value,true);END IF;END IF;END LOOP;END $$`);
   if(queries.length>EXACT_RESTORE_STATEMENT_LIMIT)throw new Error(`Backup restore plan requires ${queries.length} statements; the atomic safety limit is ${EXACT_RESTORE_STATEMENT_LIMIT}.`);
   await sql.transaction(queries);
   return{added:Object.values(plan.preview.add).reduce((sum,value)=>sum+value,0),queries:queries.length};

@@ -13,6 +13,8 @@ if(!["sign","verify"].includes(mode)||process.argv.length!==3){
 }
 const row=JSON.parse(readFileSync(0,"utf8"));
 const allowedBrowserFixtureRoles=new Map([[9903,"SAFETY PILOT"],[9904,"DUAL"]]);
+// e2e/signature-history.spec.mjs adds a new DUAL flight for each run.
+for(let id=99050;id<=99099;id++)allowedBrowserFixtureRoles.set(id,"DUAL");
 if(!row||typeof row!=="object"||
    row.role!==allowedBrowserFixtureRoles.get(Number(row.id))||
    Number(row.user_id)!==9001||Number(row.certification_version)!==8||

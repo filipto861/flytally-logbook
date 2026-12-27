@@ -6,6 +6,7 @@ import path from "node:path";
 import { after,before,test } from "node:test";
 import { assertScaleBudget } from "./scale-budget.ts";
 import { cookSql } from "./production-sql.ts";
+import { signatureHistoryTable,SIGNATURE_HISTORY_ROWS } from "./signature-history-table.ts";
 
 const enabled=process.env.FLYTALLY_POSTGRES_INTEGRATION==="1";
 const databaseUrl=process.env.DATABASE_URL??"";
@@ -105,6 +106,7 @@ before(()=>{
       id BIGSERIAL PRIMARY KEY,flight_id BIGINT NOT NULL,flight_user_id BIGINT NOT NULL,signer_user_id BIGINT,verification_role TEXT NOT NULL,record_revision INTEGER NOT NULL,flight_hash TEXT NOT NULL,
       credential_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,status TEXT NOT NULL DEFAULT 'signed',signed_at TIMESTAMPTZ
     );
+    ${signatureHistoryTable()}
     INSERT INTO users(id,display_name) VALUES(71,'Scale Pilot'),(72,'Noise Pilot'),(73,'Scale Instructor');
     INSERT INTO aircraft(user_id,registration,icao_type)
       SELECT 71,'OK-S'||LPAD(g::text,2,'0'),'BR23' FROM generate_series(1,20) g;
@@ -121,6 +123,7 @@ before(()=>{
       SELECT 71,id,'scale.kml',80+(id%40) FROM flights WHERE user_id=71 AND id%5=0;
     INSERT INTO flight_verifications(flight_id,flight_user_id,signer_user_id,verification_role,record_revision,flight_hash,credential_snapshot,status,signed_at)
       SELECT id,71,73,'INSTRUCTOR',record_revision,certification_hash,'{"identity":"Scale Instructor"}'::jsonb,'signed',NOW() FROM flights WHERE user_id=71 AND role='DUAL' AND id%10=0;
+    ${SIGNATURE_HISTORY_ROWS};
     ${indexes.join(";\n")};
     ANALYZE;
   `;

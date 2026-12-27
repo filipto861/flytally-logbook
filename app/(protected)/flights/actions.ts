@@ -173,7 +173,7 @@ export async function createFlight(_:FlightActionState,form:FormData):Promise<Fl
     const certification=await certifyStoredFlight(userId,id,undefined,f.pilotFlying,true);
     if(certification.status==="certified"||certification.status==="already-certified"){
       revalidateFlightCertificationViews(id);
-      redirect(`/flights/${id}?certified=1`);
+      redirect(`/flights/${id}?certified=1${certification.status==="certified"&&certification.recencyPending?"&recency=later":""}`);
     }
     const outcome=certification.status==="blocked"?"blocked":"deferred";
     redirect(`/flights/${id}?tab=overview&saved=1&certify=${outcome}`);
@@ -235,7 +235,7 @@ SELECT flight_id FROM validated WHERE inserted_ok=1 AND track_ok=1 AND crew_ok=1
    const certification=await certifyStoredFlight(userId,lastId,undefined,sourceRequirements.movementMode==="FCL060_PF"?prepared[0].input.pilotFlying:"not-asked",true);
    if(certification.status==="certified"||certification.status==="already-certified"){
      revalidateFlightCertificationViews(lastId);
-     redirect(`/flights/${lastId}?certified=1`);
+     redirect(`/flights/${lastId}?certified=1${certification.status==="certified"&&certification.recencyPending?"&recency=later":""}`);
    }
    const outcome=certification.status==="blocked"?"blocked":"deferred";
    redirect(`/flights/${lastId}?tab=overview&saved=1&certify=${outcome}`);
@@ -349,7 +349,7 @@ export async function updateFlight(id:number,_:FlightActionState,form:FormData):
     }
     if(certification.status==="certified"){
       revalidateFlightCertificationViews(id);
-      redirect(`/flights/${id}?certified=1`);
+      redirect(`/flights/${id}?certified=1${certification.status==="certified"&&certification.recencyPending?"&recency=later":""}`);
     }
     if(certification.status==="blocked")return{error:`Changes saved as a draft, but certification was blocked: ${certification.issues.map(issue=>issue.message).join(" · ")}`,saved:true,...saved};
     return{error:"Flight changes were saved, but certification did not complete or the record changed concurrently. Reload and verify the record before proceeding.",saved:true,...saved};

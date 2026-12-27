@@ -10,7 +10,7 @@ test("B1B keeps draft as the implicit server intent and certification as an expl
   const actions=read("app/(protected)/flights/actions.ts");
   assert.match(actions,/intent=String\(form\.get\("intent"\)\|\|"draft"\)/);
   assert.match(actions,/if\(intent==="certify"\)/);
-  assert.match(actions,/redirect\(`\/flights\/\$\{id\}\?certified=1`\)/);
+  assert.match(actions,/redirect\(`\/flights\/\$\{id\}\?certified=1\$\{/);
   assert.match(actions,/`\/flights\/\$\{id\}\?tab=logbook&saved=1`/);
   assert.doesNotMatch(actions,/form\.get\("intent"\)\|\|"certify"/);
   const submit=read("components/flight-form.tsx");

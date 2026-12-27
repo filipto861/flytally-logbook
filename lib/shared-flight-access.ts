@@ -5,7 +5,8 @@ import { sql } from "@/lib/db";
  * The certified flight behind an invitation, for the pilot it is addressed to. It is available only while
  * the invitation is open (pending or accepted), the two pilots are connected, and the source still is the
  * certified revision that was shared. A certified record cannot change, so this is what the copy will contain.
- * Costs and rates of the source pilot are not part of it.
+ * Costs and rates of the source pilot are not part of it. `instructor_connection` says whether the source pilot has
+ * this pilot connected as instructor, which a signature needs.
  */
 export async function openSharedFlight(participationId:number,userId:number):Promise<Record<string,unknown>|null>{
   if(!Number.isSafeInteger(participationId)||participationId<=0)return null;
@@ -17,6 +18,9 @@ export async function openSharedFlight(participationId:number,userId:number):Pro
     f.takeoffs_day,f.takeoffs_night,f.approaches_day,f.approaches_night,f.night_minutes,f.ifr_minutes,
     (SELECT NULLIF(TRIM(ac.icao_type),'') FROM aircraft ac WHERE ac.user_id=f.user_id AND UPPER(TRIM(ac.registration))=UPPER(TRIM(f.registration)) ORDER BY ac.id DESC LIMIT 1) icao_type,
     EXISTS(SELECT 1 FROM flight_tracks t WHERE t.flight_id=f.id AND t.user_id=f.user_id) has_track,
+    EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND
+      ((c.requester_user_id=p.source_user_id AND c.recipient_user_id=p.participant_user_id AND (c.requester_label='instructor' OR c.relationship='recipient_instructor')) OR
+       (c.recipient_user_id=p.source_user_id AND c.requester_user_id=p.participant_user_id AND (c.recipient_label='instructor' OR c.relationship='requester_instructor')))) instructor_connection,
     verify.verification_id,verify.verification_status,verify.revocation_reason
     FROM flight_participations p JOIN flights f ON f.id=p.source_flight_id AND f.user_id=p.source_user_id
     JOIN users source ON source.id=p.source_user_id JOIN users participant ON participant.id=p.participant_user_id

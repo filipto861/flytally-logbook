@@ -23,7 +23,7 @@ function psql(statement:string){
   assert.equal(result.status,0,result.stderr||result.stdout);
   return String(result.stdout).trim();
 }
-const script=(step:string,database="flytally_currency_test")=>run(["-v",`expected_database=${database}`,"-f",path.join(root,`sql/migrations/v22-${step}.sql`)]);
+const script=(step:string,database="flytally_currency_test",version=22)=>run(["-v",`expected_database=${database}`,"-f",path.join(root,`sql/migrations/v${version}-${step}.sql`)]);
 function passes(step:string){
   const result=script(step);
   assert.equal(result.status,0,`${step}: ${result.stderr}`);
@@ -46,8 +46,15 @@ function flight(columns:Record<string,string>={}){
 }
 const stored=(id:number)=>psql(`SELECT purpose_code FROM flights WHERE id=${id}`);
 
-/** The database as production has it: registry 21 and the function that the real v1.48 gate installs. */
+/** Schema v23 came later: it is taken back with its own rollback script before v22 is, and applied again after it. */
+function v23(step:"migrate"|"rollback"){
+  const result=script(step,"flytally_currency_test",23);
+  assert.equal(result.status,0,`v23 ${step}: ${result.stderr}`);
+}
+
+/** The database as production had it before v22: registry 21 and the function that the real v1.48 gate installs. */
 async function installOldFunction(){
+  if(psql("SELECT MAX(version) FROM flytally_schema_migrations")==="23")v23("rollback");
   psql("DELETE FROM flytally_schema_migrations WHERE version=22;DELETE FROM flytally_feature_migrations WHERE migration_key='v1.48-training-purpose-modularity'");
   const {ensureV148Schema}=await importServerModule<{ensureV148Schema:()=>Promise<void>}>("lib/v148-schema.ts");
   delete (globalThis as {__flytallyV148Schema?:unknown}).__flytallyV148Schema;
@@ -125,6 +132,7 @@ test("the application refuses to start on v21 or on a function that lacks a code
   const start=()=>{delete (globalThis as {__logbookOptimization?:unknown}).__logbookOptimization;return ensureDatabaseOptimizations()};
   const log=console.error;console.error=()=>{};
   try{
+    v23("migrate");
     await start();
     await installOldFunction();
     await assert.rejects(start(),/v22 requires sql\/migrations\/v22-migrate\.sql/);
@@ -133,6 +141,8 @@ test("the application refuses to start on v21 or on a function that lacks a code
     await assert.rejects(start(),/does not match the application: LAPL_H_FCL140H_REFRESHER, SPL_SFCL160_TRAINING, BPL_BFCL160_TRAINING/);
     stops("preflight",/partial state/);
     passes("migrate");
+    await assert.rejects(start(),/v23 requires sql\/migrations\/v23-migrate\.sql/);
+    v23("migrate");
     await start();
   }finally{console.error=log}
 });

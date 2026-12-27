@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { ensureRuntimeSchema } from "@/lib/runtime-schema";
 import { ensureFlightSharingSchema } from "@/lib/flight-sharing";
-import { refreshRecencySnapshot } from "@/lib/recency-service";
+import { refreshRecencyAfter } from "@/lib/recency-service";
 import { asEvidenceObject,voidEvidenceSha256 } from "@/lib/void-evidence";
 
 type SnapshotRow={
@@ -23,7 +23,7 @@ type FlightCandidate=SnapshotRow&{
 };
 
 export type VoidCertifiedFlightResult=
-  |{status:"voided";flightId:number;tombstoneId:number}
+  |{status:"voided";flightId:number;tombstoneId:number;/** The recency overview could not be refreshed yet. */recencyPending:boolean}
   |{status:"already-voided";flightId:number;tombstoneId:number}
   |{status:"not-found";flightId:number}
   |{status:"not-certified";flightId:number}
@@ -89,7 +89,7 @@ export async function voidCertifiedFlightRecord(userId:number,flightId:number,re
   if(!flight.certifiedAt||!flight.certificationHash)return{status:"not-certified",flightId};
 
   const [
-    revisionRaw,verificationRaw,approvalRaw,participationRaw,crewRaw,shareRaw,expenseRaw,trackRaw,provenanceRaw,
+    revisionRaw,verificationRaw,approvalRaw,participationRaw,crewRaw,shareRaw,expenseRaw,trackRaw,provenanceRaw,originRaw,originParticipationRaw,
   ]=await Promise.all([
     sql`SELECT r.id,r.xmin::text row_xmin,to_jsonb(r) source_data FROM flight_certified_revisions r
       WHERE r.user_id=${userId} AND r.flight_id=${flightId} ORDER BY r.revision_number,r.id` as Promise<Array<Record<string,unknown>>>,
@@ -109,10 +109,15 @@ export async function voidCertifiedFlightRecord(userId:number,flightId:number,re
       WHERE t.user_id=${userId} AND t.flight_id=${flightId} ORDER BY t.id` as Promise<Array<Record<string,unknown>>>,
     sql`SELECT p.id,p.xmin::text row_xmin,to_jsonb(p) source_data FROM flight_source_provenance p
       WHERE p.source_user_id=${userId} AND p.source_flight_id=${flightId} ORDER BY p.id` as Promise<Array<Record<string,unknown>>>,
+    // The other direction: this flight is itself a copy of another pilot's flight.
+    sql`SELECT p.id,p.xmin::text row_xmin,to_jsonb(p) source_data FROM flight_source_provenance p
+      WHERE p.participant_user_id=${userId} AND p.participant_flight_id=${flightId} ORDER BY p.id` as Promise<Array<Record<string,unknown>>>,
+    sql`SELECT p.id,p.xmin::text row_xmin,to_jsonb(p) source_data FROM flight_participations p
+      WHERE p.participant_user_id=${userId} AND p.participant_flight_id=${flightId} ORDER BY p.id` as Promise<Array<Record<string,unknown>>>,
   ]);
 
   const revisions=rows(revisionRaw),verifications=rows(verificationRaw),approvals=rows(approvalRaw),participations=rows(participationRaw);
-  const crew=rows(crewRaw),shares=rows(shareRaw),expenses=rows(expenseRaw),tracks=rows(trackRaw),provenance=rows(provenanceRaw);
+  const crew=rows(crewRaw),shares=rows(shareRaw),expenses=rows(expenseRaw),tracks=rows(trackRaw),provenance=rows(provenanceRaw),origin=rows(originRaw),originParticipations=rows(originParticipationRaw);
 
   const acceptedMaterialized=participations
     .map(item=>item.data)
@@ -122,6 +127,9 @@ export async function voidCertifiedFlightRecord(userId:number,flightId:number,re
 
   const operationToken=randomUUID();
   const lockQuery=sql`SELECT pg_advisory_xact_lock(hashtextextended(${`certified-void:${userId}:${flightId}`},0))`;
+  // The source of a copy before the copy: its removal changes the origin that is archived here.
+  const originLockQuery=sql`SELECT source.id FROM flight_source_provenance p JOIN flights source ON source.id=p.source_flight_id AND source.user_id=p.source_user_id
+    WHERE p.participant_user_id=${userId} AND p.participant_flight_id=${flightId} FOR SHARE OF source`;
   const tombstoneQuery=sql`WITH candidate AS MATERIALIZED(
       SELECT f.* FROM flights f
       WHERE f.id=${flightId} AND f.user_id=${userId}
@@ -225,9 +233,24 @@ export async function voidCertifiedFlightRecord(userId:number,flightId:number,re
       AND p.xmin::text=${item.xmin} AND to_jsonb(p) IS NOT DISTINCT FROM ${json(item.data)}::jsonb
     ON CONFLICT(voided_flight_id,item_kind,source_key) DO NOTHING`);
 
+  const archiveOrigin=origin.map(item=>sql`INSERT INTO voided_flight_archive_items(voided_flight_id,item_kind,source_key,source_data,source_sha256)
+    SELECT v.id,'SOURCE_PROVENANCE',${String(item.id)},to_jsonb(p),${item.sha256}
+    FROM voided_certified_flights v
+    JOIN flight_source_provenance p ON p.id=${item.id} AND p.participant_user_id=${userId} AND p.participant_flight_id=${flightId}
+    WHERE v.operation_token=${operationToken}::uuid AND v.created_txid=txid_current()
+      AND p.xmin::text=${item.xmin} AND to_jsonb(p) IS NOT DISTINCT FROM ${json(item.data)}::jsonb
+    ON CONFLICT(voided_flight_id,item_kind,source_key) DO NOTHING`);
+  const archiveOriginParticipation=originParticipations.map(item=>sql`INSERT INTO voided_flight_archive_items(voided_flight_id,item_kind,source_key,source_data,source_sha256)
+    SELECT v.id,'PARTICIPATION',${String(item.id)},to_jsonb(p),${item.sha256}
+    FROM voided_certified_flights v
+    JOIN flight_participations p ON p.id=${item.id} AND p.participant_user_id=${userId} AND p.participant_flight_id=${flightId}
+    WHERE v.operation_token=${operationToken}::uuid AND v.created_txid=txid_current()
+      AND p.xmin::text=${item.xmin} AND to_jsonb(p) IS NOT DISTINCT FROM ${json(item.data)}::jsonb
+    ON CONFLICT(voided_flight_id,item_kind,source_key) DO NOTHING`);
+
   const archiveQueries=[
     ...revisionArchive,...verificationArchive,...archiveApproval,...archiveParticipation,...archiveCrew,
-    ...archiveShare,...archiveExpense,...archiveTrack,...archiveProvenance,
+    ...archiveShare,...archiveExpense,...archiveTrack,...archiveProvenance,...archiveOrigin,...archiveOriginParticipation,
   ];
 
   // Each mutation below is independently parent-gated. The final DELETE additionally
@@ -269,6 +292,16 @@ export async function voidCertifiedFlightRecord(userId:number,flightId:number,re
       WHERE p.source_user_id=${userId} AND p.source_flight_id=${flightId}
         AND v.operation_token=${operationToken}::uuid AND v.created_txid=txid_current()
         AND p.source_voided_flight_id IS NULL`,
+    // The invitation that this copy came from is closed, so it cannot add the flight again. A signature request in
+    // another role that only shares the copy stays open. The source pilot's own flight is not touched.
+    sql`WITH closed AS(
+        UPDATE flight_participations p SET status='cancelled',cancelled_at=NOW(),responded_at=COALESCE(p.responded_at,NOW()),
+          decision_note=CASE WHEN NULLIF(TRIM(COALESCE(p.decision_note,'')),'') IS NULL THEN 'The invited pilot removed the certified copy.' ELSE p.decision_note END
+        WHERE p.participant_user_id=${userId} AND p.participant_flight_id=${flightId} AND p.status IN ('pending','accepted')
+          AND NOT EXISTS(SELECT 1 FROM flight_source_provenance o WHERE o.participant_flight_id=p.participant_flight_id AND o.participant_user_id=p.participant_user_id AND o.participant_role<>p.participant_role)
+          AND EXISTS(SELECT 1 FROM voided_certified_flights v WHERE v.operation_token=${operationToken}::uuid AND v.created_txid=txid_current())
+        RETURNING p.id
+      ) UPDATE user_notifications n SET read_at=COALESCE(n.read_at,NOW()),href='' FROM closed WHERE n.user_id=${userId} AND n.href='/connections/shared/'||closed.id::text`,
   ];
 
   const deleteRevisionQuery=sql`DELETE FROM flight_certified_revisions r
@@ -298,12 +331,14 @@ export async function voidCertifiedFlightRecord(userId:number,flightId:number,re
           AND (SELECT COUNT(*) FROM voided_flight_certified_revisions x WHERE x.voided_flight_id=v.id)=${revisions.length}
           AND (SELECT COUNT(*) FROM voided_flight_verifications x WHERE x.voided_flight_id=v.id)=${verifications.length}
           AND (SELECT COUNT(*) FROM voided_flight_archive_items x WHERE x.voided_flight_id=v.id AND x.item_kind='INSTRUCTOR_APPROVAL')=${approvals.length}
-          AND (SELECT COUNT(*) FROM voided_flight_archive_items x WHERE x.voided_flight_id=v.id AND x.item_kind='PARTICIPATION')=${participations.length}
+          AND (SELECT COUNT(*) FROM voided_flight_archive_items x WHERE x.voided_flight_id=v.id AND x.item_kind='PARTICIPATION')=${participations.length+originParticipations.length}
           AND (SELECT COUNT(*) FROM voided_flight_archive_items x WHERE x.voided_flight_id=v.id AND x.item_kind='CONNECTED_CREW')=${crew.length}
           AND (SELECT COUNT(*) FROM voided_flight_archive_items x WHERE x.voided_flight_id=v.id AND x.item_kind='PUBLIC_SHARE')=${shares.length}
           AND (SELECT COUNT(*) FROM voided_flight_archive_items x WHERE x.voided_flight_id=v.id AND x.item_kind='EXPENSE')=${expenses.length}
           AND (SELECT COUNT(*) FROM voided_flight_archive_items x WHERE x.voided_flight_id=v.id AND x.item_kind='TRACK')=${tracks.length}
-          AND (SELECT COUNT(*) FROM voided_flight_archive_items x WHERE x.voided_flight_id=v.id AND x.item_kind='SOURCE_PROVENANCE')=${provenance.length}
+          AND (SELECT COUNT(*) FROM voided_flight_archive_items x WHERE x.voided_flight_id=v.id AND x.item_kind='SOURCE_PROVENANCE')=${provenance.length+origin.length}
+          AND (SELECT COUNT(*) FROM flight_source_provenance p WHERE p.participant_user_id=f.user_id AND p.participant_flight_id=f.id)=${origin.length}
+          AND (SELECT COUNT(*) FROM flight_participations p WHERE p.participant_user_id=f.user_id AND p.participant_flight_id=f.id)=${originParticipations.length}
           AND (SELECT COUNT(*) FROM flight_participations p WHERE p.source_user_id=f.user_id AND p.source_flight_id=f.id)=${participations.length}
           AND (SELECT COUNT(*) FROM instructor_flight_approvals a WHERE a.student_user_id=f.user_id AND a.flight_id=f.id)=${approvals.length}
           AND (SELECT COUNT(*) FROM flight_verifications x WHERE x.flight_user_id=f.user_id AND x.flight_id=f.id)=${verifications.length}
@@ -318,10 +353,10 @@ export async function voidCertifiedFlightRecord(userId:number,flightId:number,re
     RETURNING f.id`;
 
   const queries=[
-    lockQuery,tombstoneQuery,...archiveQueries,...transitionQueries,
+    lockQuery,originLockQuery,tombstoneQuery,...archiveQueries,...transitionQueries,
     deleteRevisionQuery,deleteTracksQuery,finalDeleteQuery,
   ];
-  const tombstoneIndex=1,deleteIndex=queries.length-1;
+  const tombstoneIndex=2,deleteIndex=queries.length-1;
   let results;
   try{
     results=await sql.transaction(queries);
@@ -343,8 +378,6 @@ export async function voidCertifiedFlightRecord(userId:number,flightId:number,re
     return latest.active.certified_at?{status:"stale",flightId}:{status:"not-certified",flightId};
   }
 
-  // The removal is committed. A failed recency refresh must not be reported as a failed removal;
-  // the next refresh or the daily cron corrects the snapshot.
-  try{await refreshRecencySnapshot(userId)}catch(error){console.error("recency-refresh-after-void-failed",{flightId,userId,error})}
-  return{status:"voided",flightId,tombstoneId};
+  // The removal is committed. A failed recency refresh must not be reported as a failed removal.
+  return{status:"voided",flightId,tombstoneId,recencyPending:!await refreshRecencyAfter("void",userId)};
 }
