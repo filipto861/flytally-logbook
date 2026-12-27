@@ -1,2 +1,3 @@
-/* FlyTally v1.38.0 — dashboard insights only; intentionally does not alter global navigation geometry. */.dashboard-route-actions{display:flex;gap:var(--ui-space-2);align-items:center;white-space:nowrap}.dashboard-route-actions .secondary{color:var(--muted)}
+/* FlyTally v1.38.0 — dashboard insights only; intentionally does not alter global navigation geometry. */
+.dashboard-route-actions{display:flex;gap:var(--ui-space-2);align-items:center;white-space:nowrap}.dashboard-route-actions .secondary{color:var(--muted)}
 @media(max-width:760px){.dashboard-route-actions{align-items:flex-end;flex-direction:column;gap:4px}}

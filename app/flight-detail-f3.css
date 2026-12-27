@@ -36,7 +36,6 @@
 .flight-detail-workspace .flight-workflow p{font-size:.76rem;line-height:1.45}
 .flight-detail-workspace .flight-workflow-steps{gap:5px}
 .flight-detail-workspace .flight-workflow-step{min-height:34px;padding:6px 9px;border-radius:9px}
-.flight-detail-workspace .flight-workflow-step strong{font-size:.68rem}
 .flight-detail-workspace .flight-workflow-primary :is(.primary-button,.secondary-button){min-height:44px}
 .flight-detail-workspace .flight-lock-panel{min-width:0}
 .flight-detail-workspace .flight-secondary-panel{min-width:0}

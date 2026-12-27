@@ -5,7 +5,6 @@
   background:var(--panel);color:var(--text);font-weight:850;text-decoration:none;
   transform:translateY(calc(-100% - 20px));transition:transform .14s ease;
 }
-.skip-link:focus{transform:translateY(0)}
 #main-content{min-inline-size:0;outline:none}
 #main-content:focus-visible{outline:none}
 

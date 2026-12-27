@@ -1,15 +1,6 @@
 /* Adaptive Sidebar V3 — shared shell only; the approved Glassless Flights
    panels and meaningful flight-record status rails remain untouched. */
 @media screen and (min-width:821px){
-  .app-grid .sidebar{
-    width:218px;
-    padding:20px 13px 15px;
-    gap:11px;
-  }
-  .app-grid .sidebar.collapsed{
-    width:78px;
-    padding:18px 11px 14px;
-  }
   .app-grid .sidebar-brand{
     min-height:65px;
     padding-bottom:12px;
@@ -18,18 +9,6 @@
     min-height:109px;
     padding-bottom:12px;
     gap:10px;
-  }
-  .app-grid .sidebar nav{
-    overflow-x:hidden;
-    overflow-y:auto;
-    flex:1 1 auto;
-    min-height:0;
-    gap:4px;
-  }
-  .app-grid .sidebar nav a{
-    border-radius:12px;
-    min-height:46px;
-    height:46px;
   }
   .app-grid .sidebar.collapsed nav a{
     min-height:46px;
@@ -58,11 +37,6 @@
     color:var(--text-soft);
     cursor:pointer;
     position:relative;
-  }
-  .app-grid .sidebar.collapsed nav .sidebar-more-trigger.is-current{
-    background:var(--accent-soft);
-    border-color:color-mix(in srgb,var(--accent-strong) 26%,var(--line));
-    color:var(--text);
   }
   .app-grid .sidebar.collapsed nav .sidebar-more-trigger[aria-expanded="true"],
   .app-grid .sidebar.collapsed nav .sidebar-more-trigger:hover{
@@ -124,12 +98,6 @@
     min-height:46px;
     height:46px;
     justify-content:center;
-  }
-  .app-grid .sidebar nav a.active{
-    background:var(--accent-soft);
-    border-color:color-mix(in srgb,var(--accent-strong) 26%,var(--line));
-    box-shadow:none;
-    color:var(--text);
   }
   /* Preserve meaningful focus even without the old decorative left rail. */
   .app-grid .sidebar nav a.active:focus-visible{
@@ -208,7 +176,6 @@
   flex:none;
 }
 @media(prefers-reduced-motion:reduce){
-  .app-grid .sidebar,
   .app-grid .sidebar nav a,
   .app-grid .sidebar .sidebar-layout-controls .sidebar-toggle{
     transition:none;
