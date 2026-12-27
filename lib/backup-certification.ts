@@ -1,6 +1,7 @@
 import { verifyFlightCertification,verifyFstdCertification } from "./certification-integrity.ts";
 import { verificationCryptographicStatus } from "./authority-verification.ts";
 import type { BackupRow,PortableBackup } from "./portable-backup.ts";
+import { voidedRevisionSnapshot } from "./voided-revision.ts";
 
 const text=(value:unknown)=>String(value??"").trim();
 const number=(value:unknown)=>Number(value||0);
@@ -48,8 +49,8 @@ function assertVoidedCertificationEvidence(backup:PortableBackup,sourceUserId:nu
     const result=verifyFlightCertification(candidate,sourceUserId);if(result.status!=="verified")throw new Error(`Voided certified flight ${id} failed fingerprint verification (${result.status}).`);
   }
   for(const revision of backup.voided_flight_certified_revisions??[]){
-    const id=String(revision.id??"?"),snapshot=object(revision.snapshot_data),revisionNumber=Math.max(1,number(revision.revision_number)||1);
-    if(number(snapshot.user_id)!==sourceUserId||Math.max(1,number(snapshot.record_revision)||1)!==revisionNumber)throw new Error(`Voided certified revision ${id} does not match its protected snapshot identity.`);
+    const id=String(revision.id??"?"),snapshot=voidedRevisionSnapshot(revision,(backup.voided_certified_flights??[]).find(row=>String(row.id??"")===String(revision.voided_flight_id??"")));
+    if(!snapshot||number(snapshot.user_id)!==sourceUserId)throw new Error(`Voided certified revision ${id} does not match its protected snapshot identity.`);
     const candidate={...snapshot,certification_hash:text(revision.certification_hash),certification_version:number(revision.certification_version)||1};
     const result=verifyFlightCertification(candidate,sourceUserId);if(result.status!=="verified")throw new Error(`Voided certified revision ${id} failed fingerprint verification (${result.status}).`);
   }

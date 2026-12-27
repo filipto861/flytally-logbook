@@ -8,6 +8,7 @@ import { integrityLabel,verifyFlightCertification } from "@/lib/certification-in
 import { storedObject,verificationCryptographicStatus,verificationIdentity,verificationSource } from "@/lib/authority-verification";
 import { flightSignatureHistory,signatureEntryNote } from "@/lib/signature-history";
 import { voidEvidenceSha256 } from "@/lib/void-evidence";
+import { voidedRevisionSnapshot } from "@/lib/voided-revision";
 
 export const metadata={title:"Voided flight audit | FlyTally"};
 
@@ -83,7 +84,7 @@ export default async function VoidedFlightAuditPage({params}:{params:Promise<{id
       <p className="eyebrow">CERTIFICATION HISTORY</p>
       <h2>Preserved revisions</h2>
       {revisionRows.length?<div className="flight-audit-list">{revisionRows.map(row=>{
-        const data={...storedObject(row.snapshot_data),certification_hash:row.certification_hash,certification_version:row.certification_version} as CertifiedRow;
+        const data={...voidedRevisionSnapshot(row,parent),certification_hash:row.certification_hash,certification_version:row.certification_version} as CertifiedRow;
         const integrity=verifyFlightCertification(data,userId),snapshotHash=voidEvidenceSha256(storedObject(row.snapshot_data)),archiveOk=snapshotHash===text(row.snapshot_sha256);
         return <article key={text(row.id)}><header><div><strong>Revision {text(row.revision_number)}</strong><small>Certified {dateTime(row.certified_at)}{row.superseded_at?` · Superseded ${dateTime(row.superseded_at)}`:""}</small></div><span className={`audit-action ${integrity.status==="verified"&&archiveOk?"created":"deleted"}`}>{integrityLabel(integrity)} · archive {archiveOk?"verified":"mismatch"}</span></header>{row.correction_reason?<p><b>Correction reason:</b> {text(row.correction_reason)}</p>:null}<p className="muted">Certification SHA-256 {text(row.certification_hash)||"—"} · archive SHA-256 {text(row.snapshot_sha256)||"—"}</p></article>;
       })}</div>:<p className="empty-state">No superseded certified revisions preceded the voided current revision.</p>}

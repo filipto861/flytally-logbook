@@ -99,7 +99,18 @@ const paperHash=String(flight(paper).certification_hash),credentialSnapshot={ide
   assert.deepEqual(history(paper).map(entry=>[entry.status,entry.signer_user_id]),[["signed",null]]);
 });
 
-// Before the next test: a backup that contains a corrected and then removed flight is refused for an unrelated reason.
+test("the history outlives a correction and the removal of the certified flight",{skip:!enabled},async()=>{
+  const {source}=await signedTwice("Signed too early"),before=JSON.stringify(history(source));
+  await correctFlight(source);
+  assert.equal(JSON.stringify(history(source)),before,"a correction does not touch the signatures of revision 1");
+  const target=await voidFlight(source),tombstone=/audit=(\d+)/.exec(target)?.[1]??"";
+  assert.ok(tombstone,target);
+  assert.equal(count(`flight_verifications WHERE flight_id=${source}`),0);
+  assert.equal(JSON.stringify(history(source)),before);
+  actAs(PILOT);assert.match(plain(await page("audit/voided-flights/[id]",{id:tombstone})),/Signed too early/);
+  for(const other of [FRIEND,THIRD]){actAs(other);assert.equal(await page("audit/voided-flights/[id]",{id:tombstone}),null)}
+});
+
 test("a backup carries the history of both pilots who took part, and of nobody else",{skip:!enabled},async()=>{
   const {parsePortableBackup}=await importServerModule<{parsePortableBackup:(text:string)=>Promise<{backup:Record<string,unknown>&{version:number}}>}>("lib/portable-backup.ts");
   const {validateBackupCertificationHistory}=await importServerModule<{validateBackupCertificationHistory:(backup:object,userId:number)=>object}>("lib/backup-certification.ts");
@@ -114,18 +125,6 @@ test("a backup carries the history of both pilots who took part, and of nobody e
   }
   const {backup}=await parsePortableBackup(await backupOf(THIRD));
   assert.deepEqual(backup.flight_verification_history,[]);
-});
-
-test("the history outlives a correction and the removal of the certified flight",{skip:!enabled},async()=>{
-  const {source}=await signedTwice("Signed too early"),before=JSON.stringify(history(source));
-  await correctFlight(source);
-  assert.equal(JSON.stringify(history(source)),before,"a correction does not touch the signatures of revision 1");
-  const target=await voidFlight(source),tombstone=/audit=(\d+)/.exec(target)?.[1]??"";
-  assert.ok(tombstone,target);
-  assert.equal(count(`flight_verifications WHERE flight_id=${source}`),0);
-  assert.equal(JSON.stringify(history(source)),before);
-  actAs(PILOT);assert.match(plain(await page("audit/voided-flights/[id]",{id:tombstone})),/Signed too early/);
-  for(const other of [FRIEND,THIRD]){actAs(other);assert.equal(await page("audit/voided-flights/[id]",{id:tombstone}),null)}
 });
 
 test("adding the FI entry later does not sign again",{skip:!enabled},async()=>{

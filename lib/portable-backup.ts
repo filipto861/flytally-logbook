@@ -1,6 +1,7 @@
 import { canonicalEvidenceJson } from "./canonical-evidence.ts";
 import { flightStartKey } from "./flight-dedup.ts";
 import { supportedIsoCurrency } from "./iso4217-currency-registry.ts";
+import { tombstoneHoldsRevision,voidedRevisionSnapshot } from "./voided-revision.ts";
 
 export type BackupRow=Record<string,unknown>;
 export type PortableBackup={
@@ -192,9 +193,7 @@ export function validateVoidHistoryRelationships(backup:PortableBackup){
     for(const row of rows)if(!tombstoneIds.has(String(row.voided_flight_id??"")))throw new Error(`A voided-flight ${label} refers to a missing tombstone.`);
   }
   for(const row of revisions){
-    const parent=tombstoneById.get(String(row.voided_flight_id??""))!,snapshot=row.snapshot_data as BackupRow|undefined;
-    const revisionNumber=Number(row.revision_number||0);
-    if(!snapshot||typeof snapshot!=="object"||Array.isArray(snapshot)||String(snapshot.id??"")!==String(parent.original_flight_id??"")||Number(snapshot.user_id||0)!==Number(parent.user_id||0)||Number(snapshot.record_revision||1)!==revisionNumber||revisionNumber<1||revisionNumber>=Number(parent.record_revision||1))throw new Error("A voided certified revision does not match its source tombstone history.");
+    if(!voidedRevisionSnapshot(row,tombstoneById.get(String(row.voided_flight_id??""))))throw new Error("A voided certified revision does not match its source tombstone history.");
   }
   for(const row of verifications){
     const parent=tombstoneById.get(String(row.voided_flight_id??""))!,source=row.source_data as BackupRow|undefined;
@@ -209,7 +208,7 @@ export function validateVoidHistoryRelationships(backup:PortableBackup){
     const parent=tombstoneById.get(bound);
     if(Number(row.source_user_id||0)===sourceUserId){
       if(!parent)throw new Error("Participant provenance refers to a missing same-account source tombstone.");
-      if(String(parent.original_flight_id??"")!==String(row.source_flight_id??"")||Number(parent.record_revision||1)!==Number(row.source_revision||1)||String(parent.certification_hash??"")!==String(row.source_hash??""))throw new Error("Participant provenance does not match its source tombstone revision/hash.");
+      if(String(parent.original_flight_id??"")!==String(row.source_flight_id??"")||!tombstoneHoldsRevision(parent,revisions,row.source_revision,row.source_hash))throw new Error("Participant provenance does not match its source tombstone revision/hash.");
     }
   }
   return{tombstones:tombstones.length,revisions:revisions.length,verifications:verifications.length,items:items.length,provenance:provenance.length};
