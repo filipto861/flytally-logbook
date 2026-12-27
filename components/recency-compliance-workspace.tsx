@@ -26,6 +26,7 @@ export async function RecencyComplianceWorkspace({detailed=false}:{detailed?:boo
   const state=await getRecencyComplianceWorkspaceForUser(userId);
   const flyingItems=state.items.filter(item=>item.kind==="recency"||item.kind==="setup");
   const attention=flyingItems.filter(item=>item.status!=="current");
+  const hasLicence=state.items.some(item=>item.kind==="licence");
   const currentFlying=flyingItems.filter(item=>item.status==="current");
   const heroLabel=!flyingItems.length?"NOT CONFIGURED":attention.length?"NEEDS ATTENTION":"CURRENT";
   const heroClass=!flyingItems.length?"record-status":attention.some(item=>item.status==="not-current")?"status-off":attention.length?"status-warning":"status-on";
@@ -38,6 +39,6 @@ export async function RecencyComplianceWorkspace({detailed=false}:{detailed?:boo
 
     {currentFlying.length?<details className="compliance-current-monitoring"><summary><span><span className="adaptive-kicker">CURRENT FLYING RECENCY</span><strong>Current monitored privileges</strong><small>{state.activeCategories.length?state.activeCategories.map(categoryLabel).join(" · "):"Active flying recency"}</small></span><b className="status-on">{currentFlying.length} CURRENT</b></summary><div className="compliance-list compliance-list-secondary">{currentFlying.map(item=><WorkspaceRow item={item} key={item.id}/>)}</div></details>:null}
 
-    {!flyingItems.length?<section className="panel compliance-empty"><strong>Nothing to evaluate yet</strong><p className="muted">Recency is intentionally not inferred from flight history alone when the supporting licence, privilege or aircraft context is missing.</p><Link className="secondary-button" href="/credentials?view=records">Open records</Link></section>:null}
+    {!flyingItems.length?<section className="panel compliance-empty"><strong>Nothing to evaluate yet</strong><p className="muted">Recency is intentionally not inferred from flight history alone when the supporting licence, privilege or aircraft context is missing.</p><p>{hasLicence?"Next: add the ratings you hold to your licence.":"Next: add your licence, then the ratings you hold."}</p><Link className="primary-link" href="/credentials?view=licences">{hasLicence?"Open licences & ratings":"Add licence"}</Link></section>:null}
   </main></>;
 }
