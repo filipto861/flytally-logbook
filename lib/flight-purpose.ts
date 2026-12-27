@@ -42,10 +42,6 @@ export function flightPurposeApplicable(code:FlightPurposeCode,context:FlightPur
   return hasInstructor&&generalPurposeCodes.has(code);
 }
 
-export function applicableFlightPurposeCodes(context:FlightPurposeApplicabilityContext){
-  return FLIGHT_PURPOSES.map(item=>item.code).filter(code=>flightPurposeApplicable(code,context));
-}
-
 export function normalizeFlightPurposeCodes(value:unknown):FlightPurposeCode[]{
   const selected=new Set(values(value).map(item=>item.toUpperCase()).filter(item=>known.has(item)) as FlightPurposeCode[]);
   return FLIGHT_PURPOSES.map(item=>item.code).filter(code=>selected.has(code));

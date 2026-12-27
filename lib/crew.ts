@@ -60,6 +60,3 @@ export function validCrewCombination(sourceRole:unknown,participantRole:unknown)
   if(participant==="PIC")return source==="SAFETY PILOT";
   return true;
 }
-
-export const REQUEST_STATES=["pending","accepted","declined","signed","superseded","cancelled","revoked"] as const;
-export function isRequestState(value:unknown){return REQUEST_STATES.includes(String(value??"") as (typeof REQUEST_STATES)[number])}

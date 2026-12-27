@@ -109,7 +109,6 @@ Use `components/nav-icon.tsx` (`<NavIcon name="…"/>`): 24×24 viewBox, `stroke
 - `.form-error`, `.error-banner`, `.danger-notice`: danger.
 - `.form-success`, `.connection-success`, `.saved-next-flight`: success.
 - `.connection-notice`, `.chart-warning`, `.credentials-attention`: warning.
-- `.info-banner`, `.restore-note`: info.
 - Badges: `.status-on`, `.status-off`, `.status-warning`.
 - Field-level messages: `.field-message-error`.
 
@@ -192,7 +191,7 @@ Further rules:
 
 All figures below were measured on this checkout. "Effective" values come from headless Chrome computed styles over the stylesheets concatenated in import order. That is not the live app, so re-verify any value you rely on.
 
-- **47 global stylesheets.** `app/layout.tsx` imports 46 files from `app/` plus `leaflet/dist/leaflet.css`, about 429 KB of app CSS. `globals.css` is 160 KB and is itself 13 concatenated historical files (`/* Source: app/v082.css */` … `v121.css`) with later version sections appended. `ui-system.css` is 78 KB. Next come 30 version-named files (`v1342-…` through `v301-…`) and 8 unversioned feature files. CSS modules are separate: `components/sidebar.module.css`, which both the sidebar and the notification bell use, plus `notifications.module.css` and `print.module.css`.
+- **46 global stylesheets.** `app/layout.tsx` imports 45 files from `app/` plus `leaflet/dist/leaflet.css`, about 384 KB of app CSS. `globals.css` is 125 KB and is itself 13 concatenated historical files (`/* Source: app/v082.css */` … `v121.css`) with later version sections appended. `ui-system.css` is 78 KB. Next come 30 version-named files (`v1342-…` through `v301-…`) and 8 unversioned feature files. CSS modules are separate: `components/sidebar.module.css`, which both the sidebar and the notification bell use, plus `notifications.module.css` and `print.module.css`.
 - **Load order does not match the intended layering.** The order is `globals → leaflet → theme → dashboard-customization → light-interactions → v1342 → v135…v162 → v150 (mid-list) → v250 → v300-* → v301 → v300-u6 → dashboard-editorial → ui-system → flight-detail-f3 → flights-balanced-glassless → sidebar-adaptive-v3 → sidebar-adaptive-v42`. The "final" colour layer (`v150`) is loaded in the middle, and `ui-system.css` is followed by four later files.
 - **Zero-specificity canonical rules lose.** `v150-ui-system.css` (20 `:where()`) and `ui-system.css` (33 `:where()`) define the token contract with zero specificity. Element and class selectors in `globals.css`, especially its `@media screen { … }` "v1.13 aviation workspace" block, therefore override them. Consequences:
   - The primary button is hard-coded to `#4bc9aa` with an 8 px radius in both themes.

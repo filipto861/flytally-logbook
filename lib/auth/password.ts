@@ -25,6 +25,3 @@ export async function verifyAccountPassword(password:string,encoded:string|undef
 }
 export async function hashPassword(password:string){const salt=randomBytes(16),digest=await scrypt(password,salt,32,{N:CURRENT_N,r:CURRENT_R,p:CURRENT_P,maxmem:256*1024*1024});return`scrypt$n=${CURRENT_N},r=${CURRENT_R},p=${CURRENT_P}$${salt.toString("base64url")}$${digest.toString("base64url")}`;}
 export function passwordNeedsRehash(encoded:string){return!encoded.startsWith(`scrypt$n=${CURRENT_N},r=${CURRENT_R},p=${CURRENT_P}$`);}
-
-export const verifyLegacyPassword=verifyPassword;
-export const hashLegacyPassword=hashPassword;

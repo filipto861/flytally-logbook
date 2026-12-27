@@ -9,7 +9,6 @@ test("historical flight list and profile screens do not assign CZK to unknown-de
     "app/(protected)/flights/[id]/page.tsx",
     "components/aircraft-manager.tsx",
     "components/aircraft-share-panel.tsx",
-    "components/dashboard-details.tsx",
     "app/(protected)/statistics/page.tsx",
   ]){
     const content=source(path);

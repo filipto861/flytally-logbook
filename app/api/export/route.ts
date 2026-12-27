@@ -8,13 +8,13 @@ import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 import { landingCount,recordedLandings } from "@/lib/category-print";
 import { isAuxiliaryLogbookRole,logbookScopeIncludesFstd,normalizeLogbookOutputCategory,normalizeLogbookPrintScope } from "@/lib/logbook-print";
 import { normalizeOutputDateRange,outputRangeFileToken } from "@/lib/output-range";
+import { formatEasaDuration } from "@/lib/easa-logbook";
 
 export const dynamic="force-dynamic";
 export const maxDuration=300;
 
 const clean=(value:unknown)=>{const text=String(value??"").trim();return ["nan","null","undefined"].includes(text.toLowerCase())?"":text};
 const xml=(value:unknown)=>clean(value).replace(/[<>&'\"]/g,char=>({"<":"&lt;",">":"&gt;","&":"&amp;","'":"&apos;",'"':"&quot;"}[char]!));
-const hm=(value:unknown)=>{const total=Math.max(0,Math.round(Number(value)||0));return`${Math.floor(total/60)}:${String(total%60).padStart(2,"0")}`};
 const durationMinutes=(value:unknown)=>{const parts=clean(value).split(":").map(Number);return parts.length===2&&parts.every(Number.isFinite)?Math.max(0,(parts[0]||0)*60+(parts[1]||0)):0};
 
 const flightColumns=[
@@ -91,7 +91,7 @@ export async function GET(request:Request){
       AND (${auxiliary}='include' OR UPPER(TRIM(COALESCE(role,''))) NOT IN ('SAFETY PILOT','PAX','OBSERVER'))
     ORDER BY date,off_block,registration
   ` as Array<Record<string,unknown>>;
-  const rows:Array<Record<string,unknown>>=rawRows.map(row=>{const {block_minutes,air_minutes,logged_minutes,starts:_starts,...rest}=row,rate=recordedHourlyRate(row),landings=recordedLandings(row);return{...rest,landings_day:landings.day,landings_night:landings.night,price_per_hour:rate.amount,price_currency_code:rate.currency,block_time:hm(block_minutes),air_time:hm(air_minutes),logged_time:hm(logged_minutes)}});
+  const rows:Array<Record<string,unknown>>=rawRows.map(row=>{const {block_minutes,air_minutes,logged_minutes,starts:_starts,...rest}=row,rate=recordedHourlyRate(row),landings=recordedLandings(row);return{...rest,landings_day:landings.day,landings_night:landings.night,price_per_hour:rate.amount,price_currency_code:rate.currency,block_time:formatEasaDuration(block_minutes),air_time:formatEasaDuration(air_minutes),logged_time:formatEasaDuration(logged_minutes)}});
 
   const fileBase=`flytally-logbook-${scope}-${outputRangeFileToken(range)}`;
   if(format==="xls"){
@@ -104,7 +104,7 @@ export async function GET(request:Request){
       ORDER BY session_date,id
     ` as Array<Record<string,unknown>>;
     let accumulatedFstd=0;
-    const fstdRows=fstdRaw.map(row=>{const minutes=Math.max(0,Math.round(Number(row.total_minutes)||0));accumulatedFstd+=minutes;return{...row,total_time:hm(minutes),accumulated_time:hm(accumulatedFstd)}});
+    const fstdRows=fstdRaw.map(row=>{const minutes=Math.max(0,Math.round(Number(row.total_minutes)||0));accumulatedFstd+=minutes;return{...row,total_time:formatEasaDuration(minutes),accumulated_time:formatEasaDuration(accumulatedFstd)}});
 
     // Auxiliary records are exported as rows, but no total counts them.
     const counted=rows.filter(row=>!isAuxiliaryLogbookRole(row.role)),summarize=(key:(row:Record<string,unknown>)=>string)=>{const map=new Map<string,{flights:number;landings:number}>();for(const row of counted){const itemKey=key(row)||"—",value=map.get(itemKey)??{flights:0,landings:0};value.flights++;value.landings+=landingCount(row);map.set(itemKey,value)}return[...map].map(([name,value])=>({name,...value})).sort((a,b)=>b.flights-a.flights)};
@@ -113,15 +113,15 @@ export async function GET(request:Request){
     const airportCounts=new Map<string,number>();for(const row of counted)for(const airport of [row.departure,row.arrival]){const key=clean(airport);if(key)airportCounts.set(key,(airportCounts.get(key)||0)+1)}
     const airportSummary=[...airportCounts].map(([airport,movements])=>({airport,movements})).sort((a,b)=>b.movements-a.movements);
     const categoryMap=new Map<string,{flights:number;minutes:number}>();for(const row of counted){const key=clean(row.regulatory_category)||"OTHER",value=categoryMap.get(key)??{flights:0,minutes:0};value.flights++;value.minutes+=durationMinutes(row.logged_time);categoryMap.set(key,value)}
-    const categorySummary=[...categoryMap].map(([regulatory_category,value])=>({regulatory_category,flights:value.flights,logged_time:hm(value.minutes)})).sort((a,b)=>b.flights-a.flights||a.regulatory_category.localeCompare(b.regulatory_category));
+    const categorySummary=[...categoryMap].map(([regulatory_category,value])=>({regulatory_category,flights:value.flights,logged_time:formatEasaDuration(value.minutes)})).sort((a,b)=>b.flights-a.flights||a.regulatory_category.localeCompare(b.regulatory_category));
     const totalLoggedMinutes=counted.reduce((total,row)=>total+durationMinutes(row.logged_time),0),totalBlockMinutes=counted.reduce((total,row)=>total+durationMinutes(row.block_time),0),totalAirMinutes=counted.reduce((total,row)=>total+durationMinutes(row.air_time),0),summary=[
       {metric:"Flights",value:counted.length},
       ...(rows.length>counted.length?[{metric:"Safety Pilot / PAX / Observer records (not in totals)",value:rows.length-counted.length}]:[]),
-      {metric:"Logged time",value:hm(totalLoggedMinutes)},
-      {metric:"BLOCK",value:hm(totalBlockMinutes)},
-      {metric:"AIR",value:hm(totalAirMinutes)},
+      {metric:"Logged time",value:formatEasaDuration(totalLoggedMinutes)},
+      {metric:"BLOCK",value:formatEasaDuration(totalBlockMinutes)},
+      {metric:"AIR",value:formatEasaDuration(totalAirMinutes)},
       {metric:"Landings",value:counted.reduce((total,row)=>total+landingCount(row),0)},
-      {metric:"FSTD",value:hm(accumulatedFstd)},
+      {metric:"FSTD",value:formatEasaDuration(accumulatedFstd)},
       {metric:"GPS km",value:counted.reduce((total,row)=>total+Number(row.gps_km||0),0).toFixed(1)}
     ];
     const data=`<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">${worksheet("Flights",flightColumns,rows)}${worksheet("FSTD",fstdColumns,fstdRows)}${worksheet("Summary",["metric","value"],summary)}${worksheet("Categories",["regulatory_category","flights","logged_time"],categorySummary)}${worksheet("Aircraft",["registration","flights","landings"],aircraftSummary)}${worksheet("Routes",["departure","arrival","flights","landings"],routeSummary)}${worksheet("Airports",["airport","movements"],airportSummary)}</Workbook>`;

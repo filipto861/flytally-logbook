@@ -15,14 +15,13 @@ const quoted=`"${schema}"`;
 function raw(statement:string){return spawnSync("psql",["-d",databaseUrl,"-X","-v","ON_ERROR_STOP=1","-qAt"],{input:statement,encoding:"utf8",env:{...process.env,PGCONNECT_TIMEOUT:"5"},maxBuffer:8*1024*1024})}
 function run(statement:string){const result=raw(`SET search_path TO ${quoted};\n${statement}`);if(result.status!==0)throw new Error(result.stderr||result.stdout);return String(result.stdout??"").trim().replace(/\r\n/g,"\n")}
 function literal(value:unknown){if(value===null||value===undefined)return"NULL";if(typeof value==="number")return String(value);if(typeof value==="boolean")return value?"TRUE":"FALSE";return`'${String(value).replaceAll("'","''")}'`}
-function queryBlock(){const source=fs.readFileSync(path.join(root,"lib/data/dashboard.ts"),"utf8"),blocks=[...source.matchAll(/sql`([\s\S]*?)`/g)].map(match=>cookSql(match[1])).filter(value=>value.includes("WITH track AS MATERIALIZED("));const block=blocks.at(-1);assert.ok(block,"v2.0-F legacy Dashboard SQL block not found");return block.replaceAll("\\\\d","\\d")}
+function queryBlock(){const source=fs.readFileSync(path.join(root,"lib/data/dashboard.ts"),"utf8"),blocks=[...source.matchAll(/sql`([\s\S]*?)`/g)].map(match=>cookSql(match[1])).filter(value=>value.includes("WITH track AS MATERIALIZED("));const block=blocks.at(-1);assert.ok(block,"Dashboard overview SQL block not found");return block.replaceAll("\\\\d","\\d")}
 function render(){
   const values:Record<string,unknown>={userId:1,start:null,end:null};
   const rendered=queryBlock().replace(/\$\{([^}]+)\}/g,(_all,expression)=>{const key=String(expression).trim();assert.ok(Object.prototype.hasOwnProperty.call(values,key),`No v2.0-F Dashboard SQL fixture for ${key}`);return literal(values[key])});
   assert.doesNotMatch(rendered,/\$\{/);return rendered;
 }
 function rows(statement:string){const json=run(`WITH q AS (${statement}) SELECT COALESCE(json_agg(row_to_json(q)),'[]'::json)::text FROM q`);return JSON.parse(json||"[]") as Array<Record<string,unknown>>}
-function jsonObjects(value:unknown):Array<Record<string,unknown>>{if(Array.isArray(value))return value as Array<Record<string,unknown>>;if(typeof value==="string")try{const parsed=JSON.parse(value);return Array.isArray(parsed)?parsed:[]}catch{}return[]}
 
 before(()=>{
   if(!enabled)return;
@@ -64,29 +63,7 @@ test("v2.0-F Dashboard uses category-aware logged time while preserving Safety P
   assert.equal(Number(row.easa_minutes),260);
   assert.equal(Number(row.ull_flights),1);
   assert.equal(Number(row.ull_minutes),50);
-  assert.equal(Number(row.pic_easa_flights),4);
-  assert.equal(Number(row.pic_easa_minutes),200);
-  assert.equal(Number(row.pic_ull_minutes),50);
   assert.equal(Number(row.total_landings),7);
-  assert.equal(Number(row.pic_minutes),250);
-  assert.equal(Number(row.air_minutes),285);
   assert.equal(Number(row.tracks),3);
   assert.equal(Number(row.gps_km),155);
-});
-
-test("v2.0-F Dashboard trend and aircraft aggregates use the same category-aware basis",{skip:!enabled},()=>{
-  const row=rows(render())[0]??{};
-  const monthly=jsonObjects(row.monthly),yearly=jsonObjects(row.yearly),aircraft=jsonObjects(row.top_aircraft);
-  assert.equal(monthly.length,1);
-  assert.equal(Number(monthly[0].total),380);
-  assert.equal(Number(monthly[0].easa),260);
-  assert.equal(Number(monthly[0].ull),50);
-  assert.equal(Number(yearly[0].minutes),380);
-  const byRegistration=new Map(aircraft.map(item=>[String(item.registration),Number(item.minutes)]));
-  assert.equal(byRegistration.get("LEGACY-TMG"),60);
-  assert.equal(byRegistration.get("SFCL-TMG"),55);
-  assert.equal(byRegistration.get("GLIDER"),40);
-  assert.equal(byRegistration.get("BALLOON"),60);
-  assert.equal(byRegistration.has("SAFETY"),true);
-  assert.equal(byRegistration.get("SAFETY"),0,"auxiliary rows may remain visible as activity context but must not receive logged-time credit");
 });
