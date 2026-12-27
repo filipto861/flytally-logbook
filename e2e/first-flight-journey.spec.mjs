@@ -132,6 +132,43 @@ test.describe("first flight of a new pilot",()=>{
     await expect(checklist(page)).toHaveCount(0);
   });
 
+  test("the aircraft page asks for the logbook and class of a new aircraft instead of choosing them",async({page})=>{
+    await loginBrowserPilot(page,"/database",EMAIL);
+    const form=page.locator("details.add-aircraft-card form"),logbook=form.locator('select[name="evidence"]'),add=form.getByRole("button",{name:"Add aircraft",exact:true});
+    const count=()=>browserSqlScalar(`SELECT COUNT(*) FROM aircraft WHERE user_id=${PILOT}`),missing=field=>field.evaluate(node=>node.validity.valueMissing);
+    await expect(logbook).toHaveValue("");
+    await expect(form.locator('select[name="aircraft_class"]')).toHaveCount(0);
+    await form.locator('input[name="registration"]').fill("OK-NEW2");
+    await form.getByLabel("Find aircraft type").fill("C172");
+    await form.getByRole("option").filter({hasText:/172/}).first().click();
+    await expect(form.locator('input[name="icao_type"]')).toHaveValue("C172");
+    await expect(form).toContainText("Catalogue hint: SEP");
+    await expect(logbook).toHaveValue("");
+    await add.click();
+    expect(await missing(logbook)).toBe(true);
+    await expect(logbook).toBeFocused();
+
+    await logbook.selectOption("EASA");
+    const aircraftClass=form.locator('select[name="aircraft_class"]'),context=form.locator('select[name="regulatory_category"]');
+    await expect(aircraftClass).toHaveValue("");
+    await add.click();
+    expect(await missing(aircraftClass)).toBe(true);
+    await aircraftClass.selectOption("TMG");
+    await expect(context).toHaveValue("");
+    await aircraftClass.selectOption("SEP");
+    await expectNoHorizontalOverflow(page);
+    expect(count()).toBe("0");
+    await add.click();
+    await expect.poll(()=>browserSqlScalar(`SELECT evidence||'/'||aircraft_class||'/'||regulatory_category FROM aircraft WHERE user_id=${PILOT}`)).toBe("EASA/SEP/AEROPLANE");
+    // The next aircraft is asked again, and the stored one opens with its own values.
+    await expect(form.locator('input[name="registration"]')).toHaveValue("");
+    await expect(logbook).toHaveValue("");
+    await page.getByRole("button",{name:"Manage aircraft"}).click();
+    const profile=page.getByRole("dialog").locator(".aircraft-profile-editor form").first();
+    await expect(profile.locator('select[name="evidence"]')).toHaveValue("EASA");
+    await expect(profile.locator('select[name="aircraft_class"]')).toHaveValue("SEP");
+  });
+
   test("Operation is asked beside the role, starts empty and is saved as chosen",async({page})=>{
     addAircraft();
     await loginBrowserPilot(page,"/flights/new",EMAIL);

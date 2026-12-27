@@ -309,6 +309,25 @@ test("adding an aircraft that is already listed changes nothing",{skip:!enabled}
   assert.equal(psql(`SELECT aircraft_variant FROM aircraft WHERE id=${id}`),"JC");
 });
 
+test("an aircraft without a chosen logbook or class is refused, never stored with a default",{skip:!enabled},async()=>{
+  const registration="OK-NOLOG",missing:Array<Record<string,string>>=[
+    {evidence:"",aircraft_class:"",regulatory_category:""},{evidence:""},{evidence:"",aircraft_class:"ULL",regulatory_category:"ULL"},{evidence:"",regulatory_category:""},
+    {evidence:"OTHER"},{aircraft_class:"",regulatory_category:""},
+  ];
+  for(const values of missing){
+    const refused=await addAircraft(fields({...NEW_AIRCRAFT,registration,...values}));
+    assert.equal(refused.ok,false,JSON.stringify(values));assert.ok(refused.message);
+  }
+  const {evidence:_evidence,aircraft_class:_class,regulatory_category:_category,...unasked}=NEW_AIRCRAFT;
+  assert.deepEqual(await addAircraft(fields({...unasked,registration})),{ok:false,message:"Select a valid normal logbook."});
+  assert.equal(psql(`SELECT COUNT(*) FROM aircraft WHERE registration='${registration}'`),"0");
+  // Editing cannot clear the stored logbook either.
+  assert.equal((await addAircraft(fields({...NEW_AIRCRAFT,registration}))).ok,true);
+  const id=psql(`SELECT id FROM aircraft WHERE registration='${registration}'`);
+  assert.equal((await addAircraft(fields({...NEW_AIRCRAFT,registration,id,rowVersion:await aircraftVersion(id),evidence:"",aircraft_class:"",regulatory_category:""}))).ok,false);
+  assert.equal(psql(`SELECT evidence||'/'||aircraft_class||'/'||regulatory_category FROM aircraft WHERE id=${id}`),"EASA/SEP/AEROPLANE");
+});
+
 test("two simultaneous adds of one registration store one aircraft and one rate",{skip:!enabled},async()=>{
   const add=(make:string,price:string)=>addAircraft(fields({...NEW_AIRCRAFT,registration:"OK-RACE",aircraft_make:make,initial_price_per_hour:price,initial_currency:"EUR",initial_valid_from:"2026-10-01"}));
   const results=await Promise.all([add("First","100"),add("Second","200")]);
