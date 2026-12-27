@@ -130,7 +130,7 @@ export function isImplausiblePositionTransition(a:KmlPoint,b:KmlPoint,durationSe
 /** Not Math.min/max(...values): spreading a very long log exceeds the engine's argument limit. */
 const lowest=(values:number[])=>values.reduce((a,b)=>Math.min(a,b),Infinity),highest=(values:number[])=>values.reduce((a,b)=>Math.max(a,b),-Infinity);
 const seconds=(a:KmlPoint,b:KmlPoint)=>{if(!a.time||!b.time)return 0;const value=(Date.parse(b.time)-Date.parse(a.time))/1000;return Number.isFinite(value)&&value>0?value:0};
-function speeds(points:KmlPoint[]){const raw=points.map((point,index)=>{if(!index)return 0;const duration=seconds(points[index-1],point);return duration?Math.min(900,haversineKm(points[index-1],point)/(duration/3600)):0});return raw.map((_,index)=>{const window=raw.slice(Math.max(0,index-2),Math.min(raw.length,index+3)).sort((a,b)=>a-b);return window[Math.floor(window.length/2)]||0})}
+export function speeds(points:KmlPoint[]){const raw=points.map((point,index)=>{if(!index)return 0;const duration=seconds(points[index-1],point);return duration?Math.min(900,haversineKm(points[index-1],point)/(duration/3600)):0});return raw.map((_,index)=>{const window=raw.slice(Math.max(0,index-2),Math.min(raw.length,index+3)).sort((a,b)=>a-b);return window[Math.floor(window.length/2)]||0})}
 const TOUCH_AND_GO_MIN_SPEED_KMH=28;
 const TOUCH_AND_GO_MAX_SPEED_KMH=145;
 const TOUCH_AND_GO_ALTITUDE_EVIDENCE_M=30;
@@ -143,7 +143,7 @@ const TOUCH_AND_GO_ALTITUDE_EVIDENCE_M=30;
  */
 const GROUND_FLAG_MIN_ELEVATION_M=60;
 function hasGroundFlags(points:KmlPoint[]){return points.some(point=>point.alt===0)&&points.some(point=>point.alt!==null&&point.alt>=GROUND_FLAG_MIN_ELEVATION_M)}
-function withoutGroundFlags(points:KmlPoint[]):KmlPoint[]{
+export function withoutGroundFlags(points:KmlPoint[]):KmlPoint[]{
   if(!hasGroundFlags(points))return points;
   const real=(point:KmlPoint|undefined)=>point!==undefined&&point.alt!==null&&point.alt!==0;
   const before:number[]=[],after:number[]=[];
@@ -158,7 +158,7 @@ function withoutGroundFlags(points:KmlPoint[]):KmlPoint[]{
 
 const GROUND_FLAG_MAX_ROLL_SECONDS=60;
 /** Points the source marks as on the ground. No runway roll is fast for a whole minute: such zeros mean that the altitude is missing. */
-function groundFlags(points:KmlPoint[],speed:number[]){
+export function groundFlags(points:KmlPoint[],speed:number[]){
   const flagged=points.map(point=>point.alt===0);
   if(!hasGroundFlags(points))return flagged.fill(false);
   for(let start=0;start<points.length;start++){
