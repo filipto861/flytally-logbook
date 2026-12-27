@@ -158,6 +158,7 @@ test("F5.3 common Manual PIC keeps an explicit minimal control and helper allowl
     {tag:"input",name:"date",text:""},
     {tag:"select",name:"registration",text:controls[1]?.text??""},
     {tag:"select",name:"role",text:controls[2]?.text??""},
+    {tag:"select",name:"operationType",text:controls[3]?.text??""},
     {tag:"input",name:"departure",text:""},
     {tag:"input",name:"arrival",text:""},
     {tag:"input",name:"offBlock",text:""},

@@ -9,10 +9,12 @@ import type { RecencySnapshot } from "@/lib/recency-service";
 import type { DashboardPaceView } from "@/lib/dashboard-pace";
 import { DashboardPace } from "@/components/dashboard-pace";
 import { PushNotificationOnboarding } from "@/components/push-notification-onboarding";
+import { GettingStarted } from "@/components/getting-started";
+import type { GettingStartedStep } from "@/lib/getting-started";
 
 const numberLabel=(value:number,singular:string,plural:string)=>`${value} ${value===1?singular:plural}`;
 
-export function DashboardEditorial({data,recencySnapshot,actionCount,attentionCount,pace,licences,qualifications,documents,passengerRecency,laplRecency,asOf}:{data:DashboardOverviewData;recencySnapshot:RecencySnapshot|null;actionCount:number;attentionCount:number;pace:DashboardPaceView;licences:DashboardLicenceSummary[];qualifications:DashboardQualificationSummary[];documents:DashboardDocumentSummary[];passengerRecency:DashboardPassengerIndicator[];laplRecency:DashboardLaplIndicator|null;asOf:string}){
+export function DashboardEditorial({data,recencySnapshot,actionCount,attentionCount,pace,licences,qualifications,documents,passengerRecency,laplRecency,gettingStarted,asOf}:{data:DashboardOverviewData;recencySnapshot:RecencySnapshot|null;actionCount:number;attentionCount:number;pace:DashboardPaceView;licences:DashboardLicenceSummary[];qualifications:DashboardQualificationSummary[];documents:DashboardDocumentSummary[];passengerRecency:DashboardPassengerIndicator[];laplRecency:DashboardLaplIndicator|null;gettingStarted:GettingStartedStep[];asOf:string}){
   const flight=data.lastFlight;
   // The persisted snapshot is historical evidence, never a live privilege determination.
   // "not-evaluated" stays neutral: no rule was checked, so it is neither OK nor a problem.
@@ -31,6 +33,7 @@ export function DashboardEditorial({data,recencySnapshot,actionCount,attentionCo
       <div><p className="d1v11-kicker">PILOT WORKSPACE</p><h1>Flight overview.</h1></div>
       <Link href="/flights/new" className="d1v11-mobile-add">＋ Add flight</Link>
     </header>
+    <GettingStarted steps={gettingStarted}/>
     <div className="d1v11-columns">
       <PushNotificationOnboarding/>
       <section className="d1v11-summary" aria-label="Flying summary">

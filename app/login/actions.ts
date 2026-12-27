@@ -8,16 +8,17 @@ import { clearLoginAttempts,loginContext,pruneLoginAttempts,recordAuthEvent,rese
 import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 import { safeLocalReturnTo } from "@/lib/auth/return-to";
 
-type LoginState = { error?: string };
+/** `email` is what was typed, so that a refused sign-in keeps it. The password is never sent back. */
+type LoginState = { error?: string; email?: string };
 
 export async function login(_: LoginState, formData: FormData): Promise<LoginState> {
   const email = String(formData.get("email") ?? "").trim().toLowerCase().slice(0, 254);
   const password = String(formData.get("password") ?? "");
   const returnTo = safeLocalReturnTo(formData.get("returnTo"));
-  if (!email || !password) return { error: "Enter your email and password." };
+  if (!email || !password) return { error: "Enter your email and password.", email };
   await ensureDatabaseOptimizations();
   const context=await loginContext(email);
-  if(!await reserveLoginAttempt(context.emailHash,context.ipHash))return{error:"Sign-in is temporarily unavailable. Please wait 15 minutes and try again."};
+  if(!await reserveLoginAttempt(context.emailHash,context.ipHash))return{error:"Sign-in is temporarily unavailable. Please wait 15 minutes and try again.",email};
 
   const rows = await sql`
     SELECT u.id, u.role, c.password_hash
@@ -30,7 +31,7 @@ export async function login(_: LoginState, formData: FormData): Promise<LoginSta
   const verified = await verifyAccountPassword(password, user?.password_hash);
   if (!user || !verified) {
     // Deliberately use one generic message to avoid account enumeration.
-    return { error: "Invalid email or password." };
+    return { error: "Invalid email or password.", email };
   }
 
   const userId = Number(user.id);

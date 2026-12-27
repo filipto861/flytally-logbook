@@ -19,6 +19,8 @@ import { parseRecencySnapshot } from "@/lib/recency-service";
 import { getIntelligentLogbookAttention } from "@/lib/intelligent-logbook-service";
 import { getPendingActionCount } from "@/lib/pending-actions";
 import { formatDateOnly } from "@/lib/display-format";
+import { getAircraftOptions } from "@/lib/data/aircraft";
+import { gettingStartedDone,gettingStartedSteps } from "@/lib/getting-started";
 
 export const metadata={title:"Dashboard | FlyTally"};
 const periods=[["all","All time"],["year","This year"],["12m","Last 12 months"],["previous","Previous year"]] as const;
@@ -101,7 +103,12 @@ export default async function DashboardPage({searchParams}:{searchParams:Promise
     const passengerPrivileges=classRatingPrivileges(licences.map(row=>row.licenceType),qualificationRows,day);
     const passengerRecency=await loadPassengerRecency({privileges:passengerPrivileges,qualifications:qualificationRows,asOf:day},()=>getDashboardPassengerFlights(session.userId,day));
     const pace=buildDashboardPace(paceSource?.months??null,asOf,paceSource?.invalidWindowDates);
-    return <div className="ui-page-stack"><DashboardEditorial data={data} recencySnapshot={recencySnapshot} attentionCount={attentionItems.length} actionCount={actionCount} pace={pace} licences={licences} qualifications={qualifications} documents={documents} passengerRecency={passengerRecency} laplRecency={laplRecency} asOf={day}/></div>;
+    const progress={hasFlight:data.lastFlight!==null,licences:licences.length};
+    const aircraft=gettingStartedDone(progress)?null:await getAircraftOptions(session.userId).then(rows=>rows.length,()=>{
+      console.error("Dashboard aircraft read for the first steps unavailable");
+      return null;
+    });
+    return <div className="ui-page-stack"><DashboardEditorial data={data} recencySnapshot={recencySnapshot} attentionCount={attentionItems.length} actionCount={actionCount} pace={pace} licences={licences} qualifications={qualifications} documents={documents} passengerRecency={passengerRecency} laplRecency={laplRecency} gettingStarted={gettingStartedSteps({...progress,aircraft})} asOf={day}/></div>;
   }
   const renderWidget=(id:DashboardWidgetId)=>{
     if(id==="total-time")return <article className="hero-metric"><span>Flying time</span><strong>{formatDuration(data.total.minutes)}</strong><p>{data.total.flights} flights · {data.total.landings} landings</p>{data.safetyFlights>0?<small className="dashboard-total-note">Includes {data.safetyFlights} safety pilot {data.safetyFlights===1?"flight":"flights"}, {formatDuration(data.safetyMinutes)} · dashboard only</small>:null}</article>;
