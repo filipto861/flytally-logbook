@@ -17,7 +17,6 @@
 .workflow-status.waiting{border-color:#80662c;background:color-mix(in srgb,#b98b2e 14%,var(--panel));color:var(--warning-text)}
 .workflow-status.shared{border-color:#2f6958;background:color-mix(in srgb,var(--accent) 10%,var(--panel));color:#77d4b8}
 .workflow-status.received{border-color:#2b6079;background:color-mix(in srgb,var(--accent2) 10%,var(--panel));color:var(--link)}
-.flight-open-button{white-space:nowrap}
 
 @media(max-width:760px){
   .flights-table{overflow:visible;background:transparent;border:0}
@@ -35,7 +34,6 @@
   .flights-table .flight-list-row td[data-label="Flight"],.flights-table .flight-list-row td[data-label="Route"],.flights-table .flight-list-row td[data-label="Times"],.flights-table .flight-list-row td[data-label="Role / status"]{grid-column:1/-1}
   .flights-table .flight-list-row td[data-label="Flight"]{grid-template-columns:1fr auto;align-items:center;background:color-mix(in srgb,var(--panel2) 60%,var(--panel))}
   .flights-table .flight-list-row td[data-label="Flight"]:before{align-self:center}
-  .flights-table .flight-list-row td[data-label="Flight"] .flight-open-button{grid-column:2;grid-row:1;min-height:var(--ui-touch-min-height)}
   .flights-table .flight-list-row td[data-label="Route"] strong{font-size:1rem}
   .flights-table .flight-list-row td[data-label="Times"]{grid-template-columns:auto 1fr 1fr;column-gap:12px}
   .flights-table .flight-list-row td[data-label="Times"]:before{grid-column:1/-1}

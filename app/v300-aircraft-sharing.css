@@ -49,7 +49,7 @@
 .share-fixed-row>span{display:grid;width:21px;height:21px;place-items:center;border-radius:50%;background:var(--success-bg);color:var(--success-text);font-size:.72rem;font-weight:900}
 .aircraft-share-privacy{margin:0;padding:10px 12px;border-left:3px solid var(--accent2);border-radius:8px;background:var(--panel2);color:var(--muted);font-size:.72rem;line-height:1.45}
 
-.aircraft-share-review,.aircraft-share-conflict,.aircraft-share-status{display:grid;gap:15px}
+.aircraft-share-review,.aircraft-share-conflict{display:grid;gap:15px}
 .aircraft-share-cover{min-height:260px;display:flex;flex-direction:column;justify-content:flex-end;padding:22px;border:1px solid var(--line);border-radius:15px;background-size:cover;background-position:center;color:#fff;box-shadow:0 14px 34px rgba(0,0,0,.2)}
 .aircraft-share-cover strong{font-size:2rem;letter-spacing:-.03em}.aircraft-share-cover span{color:var(--text-soft)}
 .share-profile-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
