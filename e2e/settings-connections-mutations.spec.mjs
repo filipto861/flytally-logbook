@@ -64,6 +64,9 @@ test("connection acceptance disables duplicate submit and persists",async({page}
 });
 
 
+// The name decides who is PIC in later specs, so it goes back to the fixture value also after a failure.
+test.afterAll(()=>{if(process.env.FLYTALLY_AUTH_BROWSER==="1")resetAccountSettingsFixture()});
+
 test("account settings transaction disables duplicate submit and persists both records",async({page})=>{
   test.skip(!authenticatedBrowser,"Authenticated transaction smoke requires the isolated CI database.");
   resetAccountSettingsFixture();
