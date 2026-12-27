@@ -9,7 +9,11 @@ import { FRIEND,PILOT,THIRD,certifiedFlight,enabled,page,plain,prepare,psql,rows
 // v23: the scripts are the ones production gets. They run here on a database put back to v22, with
 // signatures in every state that v22 can hold.
 const databaseUrl=process.env.DATABASE_URL??"",root=path.resolve(import.meta.dirname,"../..");
-const script=(step:string,database="flytally_currency_test",role="flytally")=>spawnSync("psql",["-d",databaseUrl.replace("//flytally@",`//${role}@`),"-X","-w","-v","ON_ERROR_STOP=1","-v",`expected_database=${database}`,"-f",path.join(root,`sql/migrations/v23-${step}.sql`)],{encoding:"utf8"});
+const urlFor=(role:string)=>databaseUrl.replace("//flytally@",`//${role}@`);
+const script=(step:string,database="flytally_currency_test",role="flytally")=>{
+  const target=urlFor(role);
+  return spawnSync("psql",["-d",target,"-X","-w","-v","ON_ERROR_STOP=1","-v",`expected_database=${database}`,"-f",path.join(root,`sql/migrations/v23-${step}.sql`)],{encoding:"utf8"});
+};
 function passes(step:string){
   const result=script(step);
   assert.equal(result.status,0,`${step}: ${result.stderr}`);
@@ -110,7 +114,7 @@ test("the scripts run only as the owner of the tables, so that the application c
     for(const step of ["preflight","migrate","postflight","migrate","postflight"]){const result=as(OWNER,step);assert.equal(result.status,0,`${step}: ${result.stderr}`)}
     // The application connects as the owner: a signature and its history are written.
     const id=verification("pending","NULL,NULL,''");
-    const signed=spawnSync("psql",["-d",databaseUrl.replace("//flytally@",`//${OWNER}@`),"-X","-v","ON_ERROR_STOP=1","-qAt","-c",`UPDATE flight_verifications SET status='signed',signed_at=NOW() WHERE id=${id}`],{encoding:"utf8"});
+    const owner=urlFor(OWNER),signed=spawnSync("psql",["-d",owner,"-X","-v","ON_ERROR_STOP=1","-qAt","-c",`UPDATE flight_verifications SET status='signed',signed_at=NOW() WHERE id=${id}`],{encoding:"utf8"});
     assert.equal(signed.status,0,signed.stderr);
     assert.equal(psql(`SELECT string_agg(status,',' ORDER BY id) FROM flight_verification_history WHERE verification_id=${id}`),"pending,signed");
     // What a member would have left behind, and rights that were taken away, are found.
