@@ -20,15 +20,27 @@ v23 requires v22. It adds the table `flight_verification_history` with a trigger
 
 The application deployed before v23 works with it unchanged: it does not read the new table, the triggers record its signatures and revocations too, and it never deletes an origin. It cannot restore a shared copy that the new application moved to the Trash; the database refuses that as a whole. So v23 can be applied first and the new application deployed later. `v23-rollback.sql` is for emergencies and only after the previous application version is deployed again. It restores the old function and registry, but keeps the history and its triggers because they are evidence.
 
-Run v23 like this, after a verified backup or branch (`v22` first if the registry is still at 21):
+v23 also lets the source pilot remove a certified flight that was corrected after another pilot had copied an earlier revision. The origin of that copy is bound to the archive only when the archive holds exactly the copied revision with exactly its hash.
+
+### Runbook for v22 and v23
+
+1. Take a **verified backup or branch** of the database.
+2. Connect as **the role that owns the tables**, which is also the role that the application connects as. Membership in that role is not enough: v23 creates a table, and it would belong to the member. The v23 scripts stop with `run this as the role that owns the tables`, and the postflight checks the owner and the rights on the new table, its sequence and the new functions. v22 creates nothing new. It only replaces the body of an existing function, whose owner does not change.
+3. Run v22 completely, and v23 only after the postflight of v22 has said `v22 PASS`:
 
 ```bash
-for step in preflight migrate postflight; do
-  psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v expected_database=<name> -f sql/migrations/v23-$step.sql || break
+set -e
+for version in v22 v23; do
+  for step in preflight migrate postflight; do
+    psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v expected_database=<name> -f sql/migrations/$version-$step.sql
+  done
 done
 ```
 
-The preflight must say `OLD: v23 is needed` and the postflight `v23 PASS`, with as many migrated entries as there are verifications.
+4. Check the output. The preflight of v23 must say `OLD: v23 is needed` and its postflight `v23 PASS`, with as many migrated entries as there are verifications.
+5. Deploy the new application version.
+
+To go back, deploy the **previous application version first**, because the new one does not start without v23. That version works with v22 and v23 in place, so normally nothing else is needed. Only if the schema itself is the problem, run `v23-rollback.sql`, and `v22-rollback.sql` after it only if v22 has to go as well.
 
 ## Order for a new migration
 

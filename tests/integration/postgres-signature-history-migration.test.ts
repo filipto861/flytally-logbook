@@ -9,7 +9,7 @@ import { FRIEND,PILOT,THIRD,certifiedFlight,enabled,page,plain,prepare,psql,rows
 // v23: the scripts are the ones production gets. They run here on a database put back to v22, with
 // signatures in every state that v22 can hold.
 const databaseUrl=process.env.DATABASE_URL??"",root=path.resolve(import.meta.dirname,"../..");
-const script=(step:string,database="flytally_currency_test")=>spawnSync("psql",["-d",databaseUrl,"-X","-w","-v","ON_ERROR_STOP=1","-v",`expected_database=${database}`,"-f",path.join(root,`sql/migrations/v23-${step}.sql`)],{encoding:"utf8"});
+const script=(step:string,database="flytally_currency_test",role="flytally")=>spawnSync("psql",["-d",databaseUrl.replace("//flytally@",`//${role}@`),"-X","-w","-v","ON_ERROR_STOP=1","-v",`expected_database=${database}`,"-f",path.join(root,`sql/migrations/v23-${step}.sql`)],{encoding:"utf8"});
 function passes(step:string){
   const result=script(step);
   assert.equal(result.status,0,`${step}: ${result.stderr}`);
@@ -91,6 +91,42 @@ test("the scripts stop on a wrong database, registry or function and on a partia
   for(const step of ["preflight","migrate"])stops(step,/registry must be/);
   psql("INSERT INTO flytally_schema_migrations(version,name) VALUES(22,'flight purpose codes preserved')");
   passes("migrate");
+});
+
+test("the scripts run only as the owner of the tables, so that the application can write to the history",{skip:!enabled},()=>{
+  const OWNER="flytally_test_owner",MEMBER="flytally_test_member";
+  /** Every table, sequence and function of the application, as in production where one role owns all of them. */
+  const giveTo=(role:string)=>psql(`DO $$ DECLARE item record; BEGIN
+    FOR item IN SELECT oid::regclass::text name FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' LOOP EXECUTE format('ALTER TABLE %s OWNER TO ${role}',item.name); END LOOP;
+    FOR item IN SELECT p.oid::regprocedure::text name FROM pg_proc p WHERE pronamespace='public'::regnamespace AND NOT EXISTS(SELECT 1 FROM pg_depend d WHERE d.objid=p.oid AND d.deptype='e') LOOP EXECUTE format('ALTER FUNCTION %s OWNER TO ${role}',item.name); END LOOP; END $$`);
+  const as=(role:string,step:string)=>script(step,undefined,role);
+  const refused=(role:string,step:string,reason:RegExp)=>{const result=as(role,step);assert.notEqual(result.status,0,`${step} as ${role}`);assert.match(String(result.stderr),reason)};
+  backToV22();
+  psql(`CREATE ROLE ${OWNER} LOGIN;CREATE ROLE ${MEMBER} LOGIN;GRANT ${OWNER} TO ${MEMBER};GRANT USAGE,CREATE ON SCHEMA public TO ${OWNER},${MEMBER}`);
+  try{
+    giveTo(OWNER);
+    for(const step of ["preflight","migrate"])refused(MEMBER,step,/run this as the role that owns the tables \(flytally_test_owner\), not as flytally_test_member/);
+    assert.equal(registry(),"22");assert.equal(psql("SELECT to_regclass('public.flight_verification_history') IS NULL"),"t","nothing was created");
+    for(const step of ["preflight","migrate","postflight","migrate","postflight"]){const result=as(OWNER,step);assert.equal(result.status,0,`${step}: ${result.stderr}`)}
+    // The application connects as the owner: a signature and its history are written.
+    const id=verification("pending","NULL,NULL,''");
+    const signed=spawnSync("psql",["-d",databaseUrl.replace("//flytally@",`//${OWNER}@`),"-X","-v","ON_ERROR_STOP=1","-qAt","-c",`UPDATE flight_verifications SET status='signed',signed_at=NOW() WHERE id=${id}`],{encoding:"utf8"});
+    assert.equal(signed.status,0,signed.stderr);
+    assert.equal(psql(`SELECT string_agg(status,',' ORDER BY id) FROM flight_verification_history WHERE verification_id=${id}`),"pending,signed");
+    // What a member would have left behind, and rights that were taken away, are found.
+    const missing=/does not own the new table, its sequence and the new functions, or cannot write to them/;
+    for(const [damage,repair] of [
+      [`ALTER TABLE flight_verification_history OWNER TO ${MEMBER}`,`ALTER TABLE flight_verification_history OWNER TO ${OWNER}`],
+      [`ALTER FUNCTION flytally_record_verification_history() OWNER TO ${MEMBER}`,`ALTER FUNCTION flytally_record_verification_history() OWNER TO ${OWNER}`],
+      [`REVOKE INSERT ON flight_verification_history FROM ${OWNER}`,`GRANT INSERT ON flight_verification_history TO ${OWNER}`],
+      [`REVOKE SELECT ON flight_verification_history FROM ${OWNER}`,`GRANT SELECT ON flight_verification_history TO ${OWNER}`],
+      [`REVOKE USAGE ON SEQUENCE flight_verification_history_id_seq FROM ${OWNER}`,`GRANT USAGE ON SEQUENCE flight_verification_history_id_seq TO ${OWNER}`],
+    ]){psql(damage);refused(OWNER,"postflight",missing);psql(repair);assert.equal(as(OWNER,"postflight").status,0,repair)}
+  }finally{
+    giveTo("flytally");
+    psql(`DROP OWNED BY ${MEMBER};DROP OWNED BY ${OWNER};DROP ROLE ${MEMBER};DROP ROLE ${OWNER}`);
+  }
+  passes("postflight");
 });
 function passesAfter(repair:string){psql(repair);passes("preflight");passes("postflight")}
 

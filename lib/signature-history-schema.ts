@@ -5,7 +5,7 @@ const TRIGGERS:Readonly<Record<string,string>>={
   "flight_verifications.trg_flytally_record_verification_history":"fc0c2a0f506da593c11cacc191770c2e",
   "flight_verification_history.trg_flytally_protect_verification_history":"674d2eb7ddac7df75bdc27d8212e6a02",
   "deleted_flights.trg_flytally_guard_shared_copy_restore":"da51c23b122b231a13efeb3a3f060316",
-  "flight_source_provenance.trg_logbook_protect_source_provenance":"93f12c4c9b80ddb9b0ed71ee3f636736",
+  "flight_source_provenance.trg_logbook_protect_source_provenance":"a8566f2f02161c619440f29929110565",
 };
 export const SIGNATURE_HISTORY_TRIGGERS=Object.keys(TRIGGERS).map(name=>name.split(".")[1]);
 

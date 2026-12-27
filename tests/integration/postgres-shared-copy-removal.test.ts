@@ -121,6 +121,21 @@ test("the origin of a copy is deleted only together with an archive that holds i
   refuse(archive("'{}'"),/provenance is immutable/);
   refuse(archive("jsonb_build_object('source_provenance',to_jsonb(p)||'{\"source_revision\":2}')"),/provenance is immutable/);
   assert.ok(provenance(copy));
+  // The flight has to be gone as well: a complete archive next to the active copy is not enough.
+  const inTrash=(user:number,restored="NULL")=>`INSERT INTO deleted_flights(user_id,original_flight_id,delete_token,flight_data,restored_at) SELECT ${user},f.id,'evidence-'||f.id||'-'||random(),to_jsonb(f)||jsonb_build_object('source_provenance',to_jsonb(p)),${restored} FROM flights f JOIN flight_source_provenance p ON p.participant_flight_id=f.id WHERE f.id=${copy}`;
+  refuse(`BEGIN;${inTrash(FRIEND)};DELETE FROM flight_source_provenance WHERE participant_flight_id=${copy};COMMIT`,/provenance is immutable/);
+  // A Trash item that was already restored, or that belongs to another pilot, is no evidence for this copy.
+  refuse(`BEGIN;${inTrash(FRIEND,"NOW()")};DELETE FROM flights WHERE id=${copy};COMMIT`,/provenance is immutable/);
+  refuse(`BEGIN;${inTrash(THIRD)};DELETE FROM flights WHERE id=${copy};COMMIT`,/provenance is immutable/);
+  // The same for the archive of a removed flight: written by another transaction, or for another pilot.
+  const tombstone=(user:number)=>`WITH v AS(INSERT INTO voided_certified_flights(user_id,original_flight_id,record_revision,certification_hash,certification_version,certified_at,flight_snapshot,flight_snapshot_sha256,voided_by_user_id,void_reason,operation_token)
+      SELECT ${user},f.id,1,'hash',8,NOW(),to_jsonb(f),repeat('a',64),${user},'Entered by mistake',gen_random_uuid() FROM flights f WHERE f.id=${copy} RETURNING id)
+    INSERT INTO voided_flight_archive_items(voided_flight_id,item_kind,source_key,source_data,source_sha256) SELECT v.id,'SOURCE_PROVENANCE',p.id::text,to_jsonb(p),repeat('a',64) FROM v,flight_source_provenance p WHERE p.participant_flight_id=${copy}`;
+  // Written without triggers, because the application can never store an archive next to an active flight.
+  const plant=(user:number)=>psql(`BEGIN;SET LOCAL session_replication_role=replica;${tombstone(user)};COMMIT`),clear=()=>psql(`BEGIN;SET LOCAL session_replication_role=replica;DELETE FROM voided_flight_archive_items WHERE voided_flight_id IN (SELECT id FROM voided_certified_flights WHERE original_flight_id=${copy});DELETE FROM voided_certified_flights WHERE original_flight_id=${copy};COMMIT`);
+  plant(FRIEND);refuse(`DELETE FROM flights WHERE id=${copy}`,/provenance is immutable/);clear();
+  refuse(`BEGIN;SET LOCAL session_replication_role=replica;${tombstone(THIRD)};SET LOCAL session_replication_role=origin;DELETE FROM flights WHERE id=${copy};COMMIT`,/provenance is immutable/);
+  assert.ok(provenance(copy));
   // An application that does not know about the origin cannot restore half of a copy.
   await toTrash(copy);
   refuse(`UPDATE deleted_flights SET restored_at=NOW(),restored_flight_id=1 WHERE id=${trashOf(copy)}`,/without its source provenance/);

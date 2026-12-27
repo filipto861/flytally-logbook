@@ -11,6 +11,7 @@ import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 import { AccountRestoreConflictError,archivedCertificationConflict,currentCertificationConflict,protectedHistoryConflict,recordIdentityConflict } from "@/lib/recovery-conflict";
 import { SERVER_AUTHORITATIVE_BACKUP_SECTIONS } from "@/lib/backup-authenticity";
 import { EXACT_RESTORE_STATEMENT_LIMIT,RESTORE_BATCH_SIZES } from "@/lib/recovery-scale";
+import { tombstoneHoldsRevision } from "@/lib/voided-revision";
 import { blockFullAccountRestore } from "@/lib/account-restore-containment";
 
 export type ExactRestoreAuthenticity="verified"|"unsigned"|"invalid"|"stored";
@@ -153,7 +154,7 @@ export async function prepareExactAccountRestore(userId:number,backup:PortableBa
     sql`SELECT a.* FROM voided_flight_archive_items a JOIN voided_certified_flights v ON v.id=a.voided_flight_id WHERE v.user_id=${userId}`,
     sql`SELECT * FROM flight_source_provenance WHERE participant_user_id=${userId}`,
     sql`SELECT * FROM flight_verification_history WHERE flight_user_id=${userId} OR signer_user_id=${userId}`,
-    externalVoidIds.length?sql`SELECT id,user_id,original_flight_id,record_revision,certification_hash FROM voided_certified_flights WHERE id IN(SELECT value::bigint FROM jsonb_array_elements_text(${JSON.stringify(externalVoidIds)}::jsonb))`:Promise.resolve([] as BackupRow[]),
+    externalVoidIds.length?sql`SELECT id,user_id,original_flight_id,record_revision,certification_hash,(SELECT COALESCE(jsonb_agg(jsonb_build_object('voided_flight_id',r.voided_flight_id,'revision_number',r.revision_number,'certification_hash',r.certification_hash)),'[]'::jsonb) FROM voided_flight_certified_revisions r WHERE r.voided_flight_id=voided_certified_flights.id) archived_revisions FROM voided_certified_flights WHERE id IN(SELECT value::bigint FROM jsonb_array_elements_text(${JSON.stringify(externalVoidIds)}::jsonb))`:Promise.resolve([] as BackupRow[]),
   ]) as Array<Array<BackupRow>>;
 
   checkExistingCertification(backup.flights,flights,"Flight");checkExistingCertification(backup.fstd_sessions,fstd,"FSTD session");checkExistingRevisionHashes(backup.flight_certified_revisions,flightRevisions,"flight_id","Certified flight revision");checkExistingRevisionHashes(backup.fstd_certified_revisions,fstdRevisions,"fstd_session_id","Certified FSTD revision");
@@ -164,7 +165,7 @@ export async function prepareExactAccountRestore(userId:number,backup:PortableBa
   for(const row of backup.flight_source_provenance??[]){
     const bound=String(row.source_voided_flight_id??"").trim();if(!bound||Number(row.source_user_id||0)===userId)continue;
     const external=externalVoids.find(item=>String(item.id??"")===bound);
-    if(!external||Number(external.user_id||0)!==Number(row.source_user_id||0)||String(external.original_flight_id??"")!==String(row.source_flight_id??"")||Number(external.record_revision||1)!==Number(row.source_revision||1)||String(external.certification_hash??"")!==String(row.source_hash??""))throw new AccountRestoreConflictError(protectedHistoryConflict("Source provenance conflict",`Source flight ${String(row.source_flight_id??"?")}`,"Participant provenance refers to unavailable or mismatched external void history."));
+    if(!external||Number(external.user_id||0)!==Number(row.source_user_id||0)||String(external.original_flight_id??"")!==String(row.source_flight_id??"")||!tombstoneHoldsRevision(external,external.archived_revisions as BackupRow[],row.source_revision,row.source_hash))throw new AccountRestoreConflictError(protectedHistoryConflict("Source provenance conflict",`Source flight ${String(row.source_flight_id??"?")}`,"Participant provenance refers to unavailable or mismatched external void history."));
   }
 
   const sections:[string,BackupRow[],BackupRow[],(row:BackupRow)=>string,string,boolean][]=[

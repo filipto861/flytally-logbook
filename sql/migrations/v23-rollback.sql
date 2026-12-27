@@ -68,10 +68,10 @@ BEGIN
     JOIN pg_trigger t ON t.tgfoid=p.oid AND t.tgrelid=to_regclass('public.flight_source_provenance')
     WHERE t.tgname='trg_logbook_protect_source_provenance' AND t.tgenabled='O' AND t.tgtype=31
       AND p.oid=to_regprocedure('public.logbook_protect_source_provenance()');
-  IF origin_function IS NULL OR origin_function NOT IN ('84301032cfc670cdce9d48cf7ae10668','93f12c4c9b80ddb9b0ed71ee3f636736') THEN
+  IF origin_function IS NULL OR origin_function NOT IN ('84301032cfc670cdce9d48cf7ae10668','a8566f2f02161c619440f29929110565') THEN
     RAISE EXCEPTION 'v23: unexpected logbook_protect_source_provenance(), fingerprint %',COALESCE(origin_function,'none');
   END IF;
-  IF (registered=23)<>(origin_function='93f12c4c9b80ddb9b0ed71ee3f636736') THEN
+  IF (registered=23)<>(origin_function='a8566f2f02161c619440f29929110565') THEN
     RAISE EXCEPTION 'v23: registry and function disagree - partial state';
   END IF;
   IF NOT pg_has_role(current_user,(SELECT proowner FROM pg_proc WHERE oid='public.logbook_protect_source_provenance()'::regprocedure),'USAGE')

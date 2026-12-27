@@ -40,6 +40,7 @@ DECLARE
   registered integer;
   origin_function text;
   parts integer;
+  owners text;
 BEGIN
   IF current_database() IS DISTINCT FROM current_setting('flytally.expected_database',true) THEN
     RAISE EXCEPTION 'v23: wrong database target';
@@ -60,16 +61,19 @@ BEGIN
     JOIN pg_trigger t ON t.tgfoid=p.oid AND t.tgrelid=to_regclass('public.flight_source_provenance')
     WHERE t.tgname='trg_logbook_protect_source_provenance' AND t.tgenabled='O' AND t.tgtype=31
       AND p.oid=to_regprocedure('public.logbook_protect_source_provenance()');
-  IF origin_function IS NULL OR origin_function NOT IN ('84301032cfc670cdce9d48cf7ae10668','93f12c4c9b80ddb9b0ed71ee3f636736') THEN
+  IF origin_function IS NULL OR origin_function NOT IN ('84301032cfc670cdce9d48cf7ae10668','a8566f2f02161c619440f29929110565') THEN
     RAISE EXCEPTION 'v23: unexpected logbook_protect_source_provenance(), fingerprint %',COALESCE(origin_function,'none');
   END IF;
-  IF (registered=23)<>(origin_function='93f12c4c9b80ddb9b0ed71ee3f636736') THEN
+  IF (registered=23)<>(origin_function='a8566f2f02161c619440f29929110565') THEN
     RAISE EXCEPTION 'v23: registry and function disagree - partial state';
   END IF;
-  IF NOT pg_has_role(current_user,(SELECT proowner FROM pg_proc WHERE oid='public.logbook_protect_source_provenance()'::regprocedure),'USAGE')
-    OR NOT pg_has_role(current_user,(SELECT relowner FROM pg_class WHERE oid='public.flight_verifications'::regclass),'USAGE')
-    OR NOT pg_has_role(current_user,(SELECT relowner FROM pg_class WHERE oid='public.deleted_flights'::regclass),'USAGE') THEN
-    RAISE EXCEPTION 'v23: current user does not own the objects to change';
+  -- Membership in the owner role is not enough: the new table would belong to the member, and the application,
+  -- which connects as the owner, could then neither sign nor revoke.
+  SELECT string_agg(DISTINCT pg_get_userbyid(owner),', ') INTO owners FROM (
+    SELECT proowner FROM pg_proc WHERE oid='public.logbook_protect_source_provenance()'::regprocedure
+    UNION ALL SELECT relowner FROM pg_class WHERE oid IN ('public.flight_verifications'::regclass,'public.deleted_flights'::regclass)) existing(owner);
+  IF owners IS DISTINCT FROM current_user::text THEN
+    RAISE EXCEPTION 'v23: run this as the role that owns the tables (%), not as %',owners,current_user;
   END IF;
   -- The parts that v23 adds: all of them (also after a rollback, which keeps the evidence) or none.
   SELECT (SELECT COUNT(*) FROM pg_class WHERE oid=to_regclass('public.flight_verification_history'))
@@ -92,6 +96,15 @@ BEGIN
         ('trg_flytally_guard_shared_copy_restore',to_regclass('public.deleted_flights'),17,'da51c23b122b231a13efeb3a3f060316')))<>3
   ) THEN
     RAISE EXCEPTION 'v23: the history table, a trigger or a function differs from v23';
+  END IF;
+  IF parts=7 THEN
+    IF (SELECT COUNT(*) FROM pg_class WHERE oid IN (to_regclass('public.flight_verification_history'),to_regclass(pg_get_serial_sequence('public.flight_verification_history','id'))) AND pg_get_userbyid(relowner)=owners)
+    +(SELECT COUNT(*) FROM pg_proc WHERE pronamespace='public'::regnamespace AND pg_get_userbyid(proowner)=owners AND proname IN
+      ('flytally_record_verification_history','flytally_protect_verification_history','flytally_guard_shared_copy_restore'))<>5
+    OR NOT has_table_privilege(owners,'public.flight_verification_history','SELECT') OR NOT has_table_privilege(owners,'public.flight_verification_history','INSERT')
+    OR NOT has_sequence_privilege(owners,pg_get_serial_sequence('public.flight_verification_history','id'),'USAGE') THEN
+      RAISE EXCEPTION 'v23: % does not own the new table, its sequence and the new functions, or cannot write to them',owners;
+    END IF;
   END IF;
 END;
 $v23$;

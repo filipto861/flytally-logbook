@@ -262,7 +262,8 @@ const tx=await sql.transaction([
   // The origin comes back with the copy, or the database refuses the whole restore.
   sql`INSERT INTO flight_source_provenance(participant_flight_id,participant_user_id,source_flight_id,source_user_id,source_revision,source_hash,participant_role,pic_commander_basis,accepted_at,source_voided_flight_id,created_at)
     SELECT own.id,own.user_id,origin.source_flight_id,origin.source_user_id,origin.source_revision,origin.source_hash,origin.participant_role,origin.pic_commander_basis,origin.accepted_at,
-      COALESCE(origin.source_voided_flight_id,(SELECT v.id FROM voided_certified_flights v WHERE v.user_id=origin.source_user_id AND v.original_flight_id=origin.source_flight_id AND v.record_revision=origin.source_revision AND v.certification_hash=origin.source_hash)),
+      COALESCE(origin.source_voided_flight_id,(SELECT v.id FROM voided_certified_flights v WHERE v.user_id=origin.source_user_id AND v.original_flight_id=origin.source_flight_id
+        AND ((v.record_revision=origin.source_revision AND v.certification_hash=origin.source_hash) OR EXISTS(SELECT 1 FROM voided_flight_certified_revisions r WHERE r.voided_flight_id=v.id AND r.revision_number=origin.source_revision AND r.certification_hash=origin.source_hash)))),
       origin.created_at
     FROM deleted_flights d JOIN flights own ON own.id=d.restored_flight_id AND own.user_id=d.user_id
     CROSS JOIN LATERAL jsonb_populate_record(NULL::flight_source_provenance,d.flight_data->'source_provenance') origin
