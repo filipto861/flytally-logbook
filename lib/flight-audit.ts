@@ -1,5 +1,3 @@
-export type FlightAuditAction="created"|"updated"|"deleted";
-export type FlightAuditEvent={id:number;flightId:number;action:FlightAuditAction;changedAt:string;actor:string;oldData:Record<string,unknown>|null;newData:Record<string,unknown>|null};
 export type FlightAuditChange={field:string;label:string;before:string;after:string};
 
 const visibleFields=[

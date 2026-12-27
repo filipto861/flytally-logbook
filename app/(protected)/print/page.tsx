@@ -3,7 +3,7 @@ import { PrintButton } from "@/components/print-button";
 import { requireUser } from "@/lib/auth/require-user";
 import { sql } from "@/lib/db";
 import { paginateEasaRecords,type EasaPageTotals,type EasaPrintRecord } from "@/lib/easa-print-layout";
-import { categoryPrintLoggedMinutes,categoryPrintMovementCount,categoryPrintTotals,paginateCategoryPrintRecords,recordedLandings,partitionCategoryPrintRecords,selectCategoryPrintRecords,type CategoryPrintRecord } from "@/lib/category-print";
+import { categoryPrintLoggedMinutes,categoryPrintTotals,paginateCategoryPrintRecords,recordedLandings,partitionCategoryPrintRecords,selectCategoryPrintRecords,type CategoryPrintRecord } from "@/lib/category-print";
 import { aircraftPrintCode,fullAircraftIdentity,isAuxiliaryLogbookRole,logbookOutputCategoryLabel,logbookPrintScopeLabel,logbookScopeIncludesFstd,normalizeLogbookOutputCategory,normalizeLogbookPrintScope,parsePilotPreferences,pilotInCommandName,printIdentity } from "@/lib/logbook-print";
 import { normalizeOutputDateRange } from "@/lib/output-range";
 import { printCoverage,type PrintCoverage } from "@/lib/print-coverage";

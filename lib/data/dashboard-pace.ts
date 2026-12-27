@@ -8,7 +8,7 @@ export type DashboardPaceData={months:PaceMonth[]|null;invalidWindowDates:number
 /**
  * Preview-only, user-scoped 25-calendar-month projection. Never call the full
  * full Statistics history read here. The source formulas below mirror the
- * canonical getDashboardOverviewData/getDashboardData flight role, evidence,
+ * canonical getDashboardOverviewData flight role, evidence,
  * logged_minutes and safety-pilot activity_minutes contracts.
  *
  * Source column comparisons keep `(user_id,date)` index eligibility for\n * PostgreSQL DATE or ISO-format TEXT fixtures. Dates that cannot be placed\n * in the calendar window cannot be assigned to it;

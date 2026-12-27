@@ -99,7 +99,6 @@ test("B1A legacy restore distinguishes a missing historical field from explicit 
 test("B1A aggregate cost models treat untracked billing as zero rather than BLOCK",()=>{
   const dashboard=read("lib/data/dashboard.ts"),flights=read("lib/data/flights.ts"),fast=read("lib/data/flights-fast.ts"),health=read("lib/data/database.ts");
   assert.doesNotMatch(dashboard,/COALESCE\(f[.]billing_basis,'BLOCK'\)/);
-  assert.match(dashboard,/WHEN billing_basis LIKE 'BLOCK%' THEN block_minutes ELSE 0 END/);
   for(const source of [flights,fast]){
     assert.doesNotMatch(source,/COALESCE\(billing_basis,'BLOCK'\)/);
     assert.match(source,/WHEN UPPER\(COALESCE\(billing_basis,''\)\) LIKE 'BLOCK%' THEN block_minutes ELSE 0 END/);

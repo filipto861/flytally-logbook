@@ -7,7 +7,6 @@ export type FlightExpenseInput={category:FlightExpenseCategory;label:string;amou
 export type FlightExpenseRecord={id?:number|string;category:string;label:string;amount_minor:number|string;currency:string;amount_encoding?:string|null;amount_minor_units?:number|null;created_at?:string};
 const LABELS:Record<FlightExpenseCategory,string>={LANDING:"Landing fee",HANDLING:"Handling",PARKING:"Parking",FUEL:"Fuel",OTHER:"Other"};
 export const flightExpenseCategoryLabel=(value:string)=>LABELS[value as FlightExpenseCategory]||"Other";
-export const flightExpenseLabel=(row:Pick<FlightExpenseRecord,"category"|"label">)=>String(row.label||"").trim()||flightExpenseCategoryLabel(String(row.category||"OTHER"));
 
 // v20 expense input uses a fixed 2-digit legacy encoding, irrespective of ISO minor units.
 // Never silently reinterpret old JPY or KWD rows with today's registry exponent.
@@ -63,11 +62,6 @@ export function expenseTotals(expenses:ReadonlyArray<ExpenseCostRow>,_aircraftCo
     totals.set(key,{currency:currency.code,minorUnits,legacy,amountMinor:(previous?.amountMinor??0n)+minor});
   }
   return [...totals.values()].sort((a,b)=>a.currency.localeCompare(b.currency)||a.minorUnits-b.minorUnits);
-}
-export function formatExpenseMinor(amountMinor:number,currency:string,scale=2){
-  if(!Number.isSafeInteger(amountMinor)||amountMinor<0)return"Unavailable";
-  const formatted=formatMoneyAmount({currency,minorUnits:scale,minor:BigInt(amountMinor)});
-  return formatted??"Unavailable";
 }
 export function costTotalsLabel(expenses:ReadonlyArray<ExpenseCostRow>,aircraftCost=0){
   const totals=expenseTotals(expenses),known=totals.map(item=>{

@@ -100,7 +100,6 @@ const BLOCK_BUDGETS:Record<string,number>={
   auditArchivedRevisions500:300, // measured 18
   auditApprovals500:300, // measured 22
   auditVerifications500:300, // measured 21
-  flightAuditLatest100Of5000:300, // measured 10
 };
 function recordMetric(name:string,result:{planningMs:number;executionMs:number;plan:unknown},limitMs:number){
   // limitMs is the historical wall-clock target; it is now only a 3x ceiling. Blocks are the real guard.
@@ -336,8 +335,4 @@ test("v2.3 certified history reads stay bounded on a deep correction/signature c
   for(const [name,query,expected] of [["auditCurrentFlight",current,1],["auditArchivedRevisions500",revisions,500],["auditApprovals500",approvals,500],["auditVerifications500",verifications,500]] as const){
     const result=explain(query);recordMetric(name,result,1_000);assert.equal(Number(run(`SELECT COUNT(*) FROM (${query}) q`)),expected);
   }
-
-  const auditQuery=render(sqlBlock(read("lib/data/flight-audit.ts"),"SELECT a.id,a.flight_id,a.action"),{userId:SCALE_USER,flightId:1});
-  const auditResult=explain(auditQuery);recordMetric("flightAuditLatest100Of5000",auditResult,1_000);
-  assert.equal(Number(run(`SELECT COUNT(*) FROM (${auditQuery}) q`)),100);
 });

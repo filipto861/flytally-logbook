@@ -137,26 +137,11 @@ const TOUCH_AND_GO_ALTITUDE_EVIDENCE_M=30;
 
 function groundEvents(points:KmlPoint[]){const speed=speeds(points),events:Array<{start:number;end:number;duration:number}>=[];let start=-1;for(let i=2;i<speed.length-2;i++){const slow=speed[i]<20;if(slow&&start<0&&speed.slice(Math.max(0,i-10),i).some(value=>value>42))start=i;if(start>=0&&!slow&&speed.slice(i,Math.min(speed.length,i+10)).some(value=>value>42)){const duration=seconds(points[start],points[i]);if(duration>0)events.push({start,end:i,duration});start=-1}}return events}
 
-/** GPS barometric/altitude discontinuities must never become landing evidence. */
-function hasImplausibleAltitudeJump(points:KmlPoint[],index:number){
-  for(let cursor=Math.max(1,index-10);cursor<=Math.min(points.length-1,index+10);cursor++){
-    const before=points[cursor-1].alt,after=points[cursor].alt,duration=seconds(points[cursor-1],points[cursor]);
-    if(before===null||after===null||!Number.isFinite(before)||!Number.isFinite(after)||duration<=0||duration>15)continue;
-    // 25 m/s is roughly 4,900 ft/min. A GA touch-and-go candidate depending
-    // on a larger instantaneous GPS altitude step is sensor discontinuity, not a landing.
-    if(Math.abs(after-before)/duration>25)return true;
-  }
-  return false;
-}
-
 /**
  * Rolling T&G validation must only use altitude continuity from the physical
  * descent/minimum/climb evidence that qualified the candidate. This keeps an
  * unrelated later sensor/timestamp anomaly from invalidating the touchdown
  * merely because sparse sampling leaves it within an arbitrary point count.
- *
- * The generic helper above is intentionally unchanged because take-off
- * evidence also depends on its legacy neighborhood semantics.
  */
 function hasImplausibleAltitudeJumpWithin(points:KmlPoint[],startIndex:number,endIndex:number){
   for(let cursor=Math.max(1,startIndex+1);cursor<=Math.min(points.length-1,endIndex);cursor++){

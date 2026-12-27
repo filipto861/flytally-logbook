@@ -31,13 +31,15 @@ test("D1-V11 bounded categories mirror existing role, safety pilot and flight du
     "role IN ('SAFETY PILOT','PAX','OBSERVER')",
     "WHEN role='SAFETY PILOT' THEN block_minutes ELSE logged_minutes",
     "WHEN resolved_category IN ('SAILPLANE','BALLOON')",
-    "WHERE NOT auxiliary AND evidence='ULL'",
-    "WHERE NOT auxiliary AND evidence='EASA'",
     "INSTRUKTOR",
     "STUDENT",
   ]) {
     assert.ok(bounded.includes(piece),`missing bounded formula: ${piece}`);
     assert.ok(original.includes(piece),`bounded formula not grounded in original: ${piece}`);
+  }
+  for(const evidence of ["ULL","EASA"]){
+    assert.ok(bounded.includes(`WHERE NOT auxiliary AND evidence='${evidence}'`));
+    assert.ok(original.includes(`evidence='${evidence}' AND NOT auxiliary`));
   }
   assert.match(bounded,/valid_date AND date_key<=\$\{currentDate\}/);
   assert.match(bounded,/NOT valid_date\) invalid_window_dates/);

@@ -40,15 +40,12 @@ test("v3.3 design batch 7 formats date-only values without timezone conversion",
 
 test("v3.3 design batch 7 keeps GPS timeline timestamps explicitly UTC",()=>{
   const player=read("components/flight-track-player.tsx");
-  const legacy=read("components/track-profile.tsx");
   const manager=read("components/track-manager.tsx");
   const importReview=read("components/gps-import-review-player.tsx");
   assert.match(player,/formatUtcTime\(current\.time\)/);
-  assert.match(legacy,/formatUtcTime\(current\.time\)/);
   assert.match(manager,/formatUtcDateTime\(t\.startUtc\)/);
   assert.match(importReview,/timeZone:"UTC"\}\)\+" UTC"/);
   assert.doesNotMatch(player,/toLocaleTimeString\("en-GB"/);
-  assert.doesNotMatch(legacy,/toLocaleTimeString\(['"]en-GB['"]/);
   assert.doesNotMatch(manager,/new Date\([^;\n]*\)\.toLocale(?:String|TimeString)\(\s*["\']en-GB["\']/i);
 });
 
@@ -56,16 +53,11 @@ test("v3.3 design batch 7 uses one altitude conversion contract and keeps chart 
   const units=await import("../lib/aviation-units.ts");
   assert.equal(units.METERS_TO_FEET,3.28084);
   assert.equal(units.metersToFeet(1000),3281);
-  for(const file of ["components/track-profile.tsx","components/flight-track-player.tsx","components/gps-import-review-player.tsx"]){
+  for(const file of ["components/flight-track-player.tsx","components/gps-import-review-player.tsx"]){
     const source=read(file);
     assert.match(source,/metersToFeet/);
     assert.doesNotMatch(source,/3[.]28084/);
   }
-  const legacy=read("components/track-profile.tsx");
-  assert.match(legacy,/metersToFeet\(maxAlt\)\} ft · \{Math\.round\(maxAlt\)\} m/);
-  assert.ok(legacy.includes("metersToFeet(current.alt)} ft · ${Math.round(Number(current.alt))} m"));
-  assert.match(legacy,/const line=profile\.map/);
-  assert.doesNotMatch(legacy,/<text\b|axis|tick/i);
 });
 
 test("v3.3 design batch 7 routes audited date-only displays through formatDateOnly",()=>{
@@ -155,11 +147,6 @@ test("v3.3 design batch 7 wires viewer timezone without duplicate component read
   assert.match(qualifications,/formatLocalDateTime\(t\(row\.verified_at\),timeZone\)/);
   assert.doesNotMatch(qualifications,/getUserTimezone|user_settings/);
 
-  const audit=read("components/flight-audit-panel.tsx");
-  assert.match(audit,/FlightAuditPanel\(\{events,timeZone\}:\{events:FlightAuditEvent\[\];timeZone:string\}\)/);
-  assert.match(audit,/formatLocalDateTime\(event\.changedAt,timeZone\)/);
-  assert.doesNotMatch(audit,/getUserTimezone|user_settings|@\/lib\/db/);
-
   const detail=read("app/(protected)/flights/[id]/page.tsx");
   assert.doesNotMatch(detail,/FlightAuditPanel|getFlightAudit/);
 });
@@ -175,8 +162,6 @@ test("v3.3 design batch 7 prevents bare en-GB date-time locale calls on touched 
     "app/(protected)/credentials/legacy-page.tsx",
     "components/recency-panel.tsx",
     "components/aircraft-qualifications-section.tsx",
-    "components/flight-audit-panel.tsx",
-    "components/track-profile.tsx",
     "components/flight-track-player.tsx",
     "components/gps-import-review-player.tsx",
     "components/track-manager.tsx",
@@ -194,7 +179,6 @@ test("v3.3 design batch 7b routes remaining date-only displays through formatDat
   const checks:Record<string,string[]>={
     "components/flight-trash.tsx":["formatDateOnly(flight.date)"],
     "components/aircraft-manager.tsx":["formatDateOnly(t(rate.valid_from))","formatDateOnly(t(item.current_price_valid_from))"],
-    "components/dashboard-details.tsx":["formatDateOnly(row.lastDate)","formatDateOnly(row.firstDate)","formatDateOnly(row.date)"],
     "app/(protected)/connections/aircraft/[id]/page.tsx":["formatDateOnly(snapshot.currentRate.validFrom)"],
   };
   for(const [file,needles] of Object.entries(checks)){const source=read(file);for(const needle of needles)assert.ok(source.includes(needle),`${file}: ${needle}`)}

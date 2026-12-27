@@ -36,4 +36,3 @@ export function nearestCatalogAirports(candidates:Array<{lat:number;lon:number}>
   for(const airport of load()){const value=airportCandidateScore(candidates,airport);if(value.distanceKm>maxKm)continue;const item={...airport,distanceKm:Math.round(value.distanceKm*10)/10,score:value.score},previous=ranked.get(airport.ident);if(!previous||item.score<previous.score)ranked.set(airport.ident,item)}
   return [...ranked.values()].sort((a,b)=>a.score-b.score||a.distanceKm-b.distanceKm||a.ident.localeCompare(b.ident)).slice(0,Math.max(1,limit));
 }
-export function nearestCatalogAirport(candidates:Array<{lat:number;lon:number}>,maxKm=35){const best=nearestCatalogAirports(candidates,maxKm,1)[0];return best?{ident:best.ident,name:best.name,lat:best.lat,lon:best.lon,type:best.type,municipality:best.municipality,country:best.country,region:best.region,distanceKm:best.distanceKm}:null}
