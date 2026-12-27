@@ -71,6 +71,16 @@ test.describe("first flight of a new pilot",()=>{
     await expectNoHorizontalOverflow(page);
   });
 
+  test("a helicopter pilot without a recorded type is led to the aircraft page",async({page})=>{
+    runBrowserSql(`INSERT INTO pilot_licences(user_id,licence_type,licence_number,validity_mode,active) VALUES(${PILOT},'PPL(H)','CZ-H-1','unlimited',TRUE);`);
+    await loginBrowserPilot(page,"/credentials",EMAIL);
+    await page.goto("/credentials?view=recency");
+    const item=page.getByRole("article").filter({hasText:"Helicopter type evidence"});
+    await item.getByRole("link").click();
+    await expect(page.getByRole("heading",{name:"Your aircraft"})).toBeVisible();
+    await expect(page).toHaveURL(/\/database$/);
+  });
+
   test("the dashboard leads from nothing to the first flight and licence, and then the list is gone",async({page})=>{
     test.setTimeout(90_000);
     await loginBrowserPilot(page,"/dashboard",EMAIL);

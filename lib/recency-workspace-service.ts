@@ -70,7 +70,7 @@ export async function getRecencyComplianceWorkspaceForUser(userId:number):Promis
 
   if(helicopter){
     for(const evaluation of[...helicopter.evaluations,...helicopter.passengerEvaluations]){const provenance=evaluationProvenance(evaluation,helicopter.sourceFlights,helicopter.evidence);items.push(evaluationWorkspaceItem({evaluation,today:helicopter.today,category:"helicopter",family:"Part-FCL",evidenceLinks:provenance.links,evidenceSummary:provenance.summary}))}
-    if(helicopter.hasHelicopterLicence&&!helicopter.helicopterTypes.length)items.push(setupWorkspaceItem({id:"helicopter-types",category:"helicopter",family:"Part-FCL",title:"Helicopter type evidence",summary:"Add an active helicopter aircraft profile so type-specific recency can be evaluated without pooling different types.",href:"/aircraft"}));
+    if(helicopter.hasHelicopterLicence&&!helicopter.helicopterTypes.length)items.push(setupWorkspaceItem({id:"helicopter-types",category:"helicopter",family:"Part-FCL",title:"Helicopter type evidence",summary:"Add an active helicopter aircraft profile so type-specific recency can be evaluated without pooling different types.",href:"/database"}));
   }
 
   if(balloon){
