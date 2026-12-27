@@ -322,6 +322,11 @@ test("a ground sample long after the landing is not stored as the landing time",
     const filled=draft();
     await run(flights.attachKmlTrack(filled,{},attachForm(file(),"fillBlank")));
     assert.equal(row(filled).landing,"12:54");
+    // The review shows 12:59 as the estimated On-block, so that value needs the confirmation.
+    const date="2026-10-09",dated=()=>gpx({date,after:11,zeroAfter:11}),shown={part_0_date:date,part_0_offBlock:"11:57",part_0_landing:"12:54",part_0_onBlock:"12:59"},before=count("flights");
+    assert.match((await run(flights.importKmlFlight({},importForm(dated(),{...shown,part_0_blockTimesConfirmed:""})))).error??"",/^Flight 1: Off-block and On-block are estimates/);
+    assert.equal(count("flights"),before);
+    assert.equal(row(savedId(await run(flights.importKmlFlight({},importForm(dated(),shown))))).on_block,"12:59");
   }finally{psql("DELETE FROM airports WHERE ident='ZZEND'")}
 });
 
