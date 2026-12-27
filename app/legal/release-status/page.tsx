@@ -17,7 +17,7 @@ export default function ReleaseStatusPage(){
       <div>
         <p className="eyebrow">LEGAL · RELEASE STATUS</p>
         <h1>FlyTally release status</h1>
-        <p className="muted">The v2.9 technical commercial-release controls are implemented. Commercial availability is enabled only after the complete release gate is cleared.</p>
+        <p className="muted">Commercial availability is enabled only after the complete release gate is cleared.</p>
       </div>
       <Link className="secondary-button" href="/legal">All legal notices</Link>
     </div>
