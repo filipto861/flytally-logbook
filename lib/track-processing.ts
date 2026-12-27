@@ -135,6 +135,42 @@ const TOUCH_AND_GO_MIN_SPEED_KMH=28;
 const TOUCH_AND_GO_MAX_SPEED_KMH=145;
 const TOUCH_AND_GO_ALTITUDE_EVIDENCE_M=30;
 
+/**
+ * Some ADS-B sources write altitude 0 for "on the ground" next to real elevations. Read as a height it
+ * looks like a sensor failure, so for detection such a point takes the altitude of the real sample
+ * nearest in time. The stored and displayed track keeps the source value. Near sea level a genuine 0
+ * differs little from its neighbours, so nothing is lost there.
+ */
+const GROUND_FLAG_MIN_ELEVATION_M=60;
+function hasGroundFlags(points:KmlPoint[]){return points.some(point=>point.alt===0)&&points.some(point=>point.alt!==null&&point.alt>=GROUND_FLAG_MIN_ELEVATION_M)}
+function withoutGroundFlags(points:KmlPoint[]):KmlPoint[]{
+  if(!hasGroundFlags(points))return points;
+  const real=(point:KmlPoint|undefined)=>point!==undefined&&point.alt!==null&&point.alt!==0;
+  const before:number[]=[],after:number[]=[];
+  points.forEach((point,index)=>{before[index]=real(point)?index:before[index-1]??-1});
+  for(let index=points.length-1;index>=0;index--)after[index]=real(points[index])?index:after[index+1]??-1;
+  return points.map((point,index)=>{
+    if(point.alt!==0)return point;
+    const left=before[index],right=after[index],leftIsNearer=right<0||left>=0&&seconds(points[left],point)<=seconds(point,points[right]);
+    return{...point,alt:points[leftIsNearer?left:right].alt};
+  });
+}
+
+const GROUND_FLAG_MAX_ROLL_SECONDS=60;
+/** Points the source marks as on the ground. No runway roll is fast for a whole minute: such zeros mean that the altitude is missing. */
+function groundFlags(points:KmlPoint[],speed:number[]){
+  const flagged=points.map(point=>point.alt===0);
+  if(!hasGroundFlags(points))return flagged.fill(false);
+  for(let start=0;start<points.length;start++){
+    const fast=(index:number)=>index<points.length&&flagged[index]&&speed[index]>=50;
+    if(!fast(start))continue;
+    let end=start;while(fast(end+1))end++;
+    if(seconds(points[start],points[end])>GROUND_FLAG_MAX_ROLL_SECONDS)flagged.fill(false,start,end+1);
+    start=end;
+  }
+  return flagged;
+}
+
 function groundEvents(points:KmlPoint[]){const speed=speeds(points),events:Array<{start:number;end:number;duration:number}>=[];let start=-1;for(let i=2;i<speed.length-2;i++){const slow=speed[i]<20;if(slow&&start<0&&speed.slice(Math.max(0,i-10),i).some(value=>value>42))start=i;if(start>=0&&!slow&&speed.slice(i,Math.min(speed.length,i+10)).some(value=>value>42)){const duration=seconds(points[start],points[i]);if(duration>0)events.push({start,end:i,duration});start=-1}}return events}
 
 /**
@@ -284,7 +320,8 @@ function credibleTouchAndGoGroundEvent(points:KmlPoint[],event:{start:number;end
   return true;
 }
 
-export function touchAndGoEvents(points:KmlPoint[]):TouchAndGoEvent[]{
+export function touchAndGoEvents(track:KmlPoint[]):TouchAndGoEvent[]{
+  const points=withoutGroundFlags(track);
   const events=groundEvents(points).filter(event=>event.duration>5&&event.duration<90&&credibleTouchAndGoGroundEvent(points,event)).map<TouchAndGoEvent>(event=>{const index=Math.round((event.start+event.end)/2);return{index,time:points[index]?.time||null,signal:"speed",confidence:"high"}});
   for(const index of altitudeTouchAndGoIndices(points))if(!events.some(event=>Math.abs(event.index-index)<=10))events.push({index,time:points[index]?.time||null,signal:"altitude",confidence:"medium"});
   return events.sort((a,b)=>a.index-b.index);
@@ -305,7 +342,7 @@ function median(values:number[]){const sorted=[...values].sort((a,b)=>a-b);retur
  * taxi/runway speed spikes out of the logbook time while retaining a speed-only
  * fallback for tracks without useful altitude data.
  */
-function takeoffEvidenceIndex(points:KmlPoint[],speed:number[]){
+function takeoffEvidenceIndex(points:KmlPoint[],speed:number[],evidence=withoutGroundFlags(points)){
   const altitudePoints=points.filter(point=>point.alt!==null&&Number.isFinite(point.alt)).length,altitudeCoverage=points.length?altitudePoints/points.length:0;
   for(let index=0;index<points.length;index++){
     if(speed[index]<40)continue;
@@ -324,7 +361,7 @@ function takeoffEvidenceIndex(points:KmlPoint[],speed:number[]){
         if(Math.max(...future)-baseline<25)continue;
         for(let cursor=index;cursor<=end;cursor++){
           const altitude=points[cursor].alt;
-          if(speed[cursor]>=40&&altitude!==null&&Number.isFinite(altitude)&&altitude>=baseline+8&&!hasImplausibleAltitudeJumpWithin(points,Math.max(0,cursor-1),Math.min(end,cursor+2)))return cursor;
+          if(speed[cursor]>=40&&altitude!==null&&Number.isFinite(altitude)&&altitude>=baseline+8&&!hasImplausibleAltitudeJumpWithin(evidence,Math.max(0,cursor-1),Math.min(end,cursor+2)))return cursor;
         }
         continue;
       }
@@ -357,8 +394,11 @@ export const BLOCK_ESTIMATE_TAXI_MINUTES=5;
 /** Detect the airborne portion without assuming that the file starts/ends at an airport. */
 export function flightEnvelope(points:KmlPoint[]):FlightEnvelope{
   if(points.length<2)return{takeoffIndex:0,landingIndex:0,offBlockUtc:null,takeoffUtc:null,landingUtc:null,onBlockUtc:null,departureCandidates:points,arrivalCandidates:points};
-  const speed=speeds(points),alts=points.map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value)),floor=alts.length?lowest(alts):null;
-  const active=speed.map((value,index)=>value>=50||(value>=18&&floor!==null&&points[index].alt!==null&&points[index].alt!-floor>=45));
+  const speed=speeds(points),flagged=groundFlags(points,speed),alts=points.map(point=>point.alt).filter((value):value is number=>value!==null&&Number.isFinite(value));
+  // The height that matters for the end of the flight is that of the last place, not of a lower airfield
+  // visited earlier. When the source marks the end as ground, no height is needed: what is moving and unmarked is in the air.
+  const floor=flagged.at(-1)?0:alts.at(-1)??null;
+  const active=speed.map((value,index)=>!flagged[index]&&(value>=50||(value>=18&&floor!==null&&points[index].alt!==null&&points[index].alt!-floor>=45)));
   let first=takeoffEvidenceIndex(points,speed),last=-1;if(first<0)first=active.findIndex(Boolean);for(let index=active.length-1;index>=0;index--)if(active[index]){last=index;break}
   if(first<0||last<first){first=0;last=points.length-1}
   const takeoffIndex=Math.max(0,first),landingIndex=Math.min(points.length-1,last),takeoffUtc=points[takeoffIndex].time||points.find(point=>point.time)?.time||null,landingUtc=points[landingIndex].time||[...points].reverse().find(point=>point.time)?.time||null;
