@@ -68,6 +68,7 @@ const filled=(control:Control|undefined,field:DraftField)=>control!==undefined&&
 const submitted=(form:HTMLFormElement,field:DraftField)=>field.checked!==false&&[...form.elements].some(item=>item instanceof HTMLInputElement&&item.type==="hidden"&&item.name===field.name&&item.value===field.value);
 /** True while a field is filled in by this module, so that this does not count as the pilot's own change. */
 let filling=false;
+export const isRestoring=()=>filling;
 /** Fills one field in the way typing does, so that a controlled form reacts to it like to the pilot. */
 function fill(control:Control,field:DraftField){
   if(control.disabled||!isBox(control)&&!(control instanceof HTMLSelectElement)&&control.readOnly)return;

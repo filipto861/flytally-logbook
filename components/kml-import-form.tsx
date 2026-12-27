@@ -10,11 +10,11 @@ import type { AirportCandidate,AirportDetectionResult,AirportDetectionRequest,Fl
 import type { MapTrack,TrackPoint } from "@/lib/data/tracks";
 import type { ImportReviewEvent } from "@/components/gps-import-review-player";
 import { BLOCK_ESTIMATE_TAXI_MINUTES,inspectTrackFile,overview,splitPoints,suggestedSplitDetails,suggestedSplits,trackImportProblem,trackStats,type KmlPoint,type SplitSuggestion,type TrackFileFormat,type TrackQuality,type TrackSource } from "@/lib/track-processing";
-import { airfieldLookupPoints,missingTimeText,type Airfield } from "@/lib/gps-flight-detection";
+import { airfieldLookupPoints,detectGpsFlight,missingTimeText,type Airfield } from "@/lib/gps-flight-detection";
 import { trackTimeBasis,utcParts,type TrackTimeBasis } from "@/lib/track-time";
 import { BILLING_SHARES,parseOptionalBilling } from "@/lib/billing";
 import { useUnsavedFormGuard } from "@/components/use-unsaved-form-guard";
-import { useFormDraft } from "@/components/form-draft";
+import { isRestoring,useFormDraft } from "@/components/form-draft";
 import type { FormDraft } from "@/lib/form-draft";
 import { trackDigest } from "@/lib/track-digest";
 import { describeFlight } from "@/lib/flight-draft-summary";
@@ -24,7 +24,7 @@ import { FLIGHT_NOTE_MAX,LAUNCH_METHODS } from "@/lib/flight-input";
 import { useSelectAddedAircraft } from "@/components/added-aircraft";
 import { pilotFlyingCountError,reviewWithLandingTotal,suggestedPilotFlyingCounts } from "@/lib/pilot-flying";
 import { trackFileSizeError,TRACK_FILE_MAX_BYTES } from "@/lib/track-upload";
-import { blockEstimateUsed,blockTimesReady,gpsSourceReviewReady,landingTotalEntered,partFacts,possibleLandingsOpen,readTrackSource,reviewFor,nightSuggestions,withDetection,withLandingSuggestion,withPilotEdit,withPossibleLanding,withNightSuggestion,type GpsFlightReview as Review } from "@/lib/gps-import-review";
+import { enteredField,suggestedLandings,blockEstimateUsed,blockTimesReady,gpsSourceReviewReady,landingTotalEntered,partFacts,possibleLandingsOpen,readTrackSource,reviewFor,nightSuggestions,withDetection,withLandingSuggestion,withPilotEdit,withPossibleLanding,withNightSuggestion,type GpsFlightReview as Review } from "@/lib/gps-import-review";
 import { PossibleLandings } from "@/components/possible-landings";
 import { PilotFlyingQuestion } from "@/components/pilot-flying-question";
 import { DurationField } from "@/components/duration-field";
@@ -37,7 +37,7 @@ import { type CivilTwilightNightTimeSuggestion } from "@/lib/civil-twilight";
 const GpsImportReviewPlayer=dynamic(()=>import("@/components/gps-import-review-player").then(module=>module.GpsImportReviewPlayer),{ssr:false,loading:()=> <div className="track-map-loading">Loading visual GPS review…</div>});
 
 /** What a kept review needs besides its fields: its file, the splits and the crew overrides. */
-type KeptReview={file:string;/** The recording itself, because another one can have the same name and length. */digest:string;cuts:number[];overrides:PartRoleCrewOverride[]};
+type KeptReview={file:string;/** The recording itself, because another one can have the same name and length. */digest:string;cuts:number[];overrides:PartRoleCrewOverride[];/** The fields of each flight that the pilot changed. */edited?:string[][]};
 type Action=(state:FlightActionState,data:FormData)=>Promise<FlightActionState>;
 type AirportAction=(requests:AirportDetectionRequest[])=>Promise<AirportDetectionResult>;
 type Analysis={name:string;/** Why no flight can be made from this file; "" when it can. */problem:string;points:KmlPoint[];digest:string;suggested:number[];details:SplitSuggestion[];registration:string;timeBasis:TrackTimeBasis;format:TrackFileFormat;source:TrackSource;quality:TrackQuality};
@@ -129,9 +129,9 @@ function Submit({ready,certifyReady,hasTrack,partCount,onReview}:{ready:boolean;
   return <PendingActionButton className="primary-button" name="intent" value="draft" pendingLabel={`Saving ${partCount} drafts…`}>{`Save ${partCount} flight drafts`}</PendingActionButton>;
 }
 
-function AirportReviewField({label,name,value,candidates,onChange}:{label:string;name:string;value:string;candidates:AirportCandidate[];onChange:(value:string)=>void}){
+function AirportReviewField({label,name,value,candidates,note,onChange}:{label:string;name:string;value:string;candidates:AirportCandidate[];/** Why nothing was filled in. */note:string;onChange:(value:string)=>void}){
   return <div className="airport-review-field">
-    <label>{label}<input name={name} value={value} placeholder="LKPR" onChange={event=>onChange(event.target.value.toUpperCase())}/></label>
+    <label>{label}<input name={name} value={value} placeholder="LKPR" onChange={event=>onChange(event.target.value.toUpperCase())}/>{note?<small data-airport-unknown={label.toLowerCase()}>{note} {value?"Entered by you.":"Enter the airport."}</small>:null}</label>
     {candidates.length?<div className="airport-candidate-list" aria-label={`${label} airport candidates`}>{candidates.map(candidate=><button type="button" key={`${name}-${candidate.ident}`} className={value===candidate.ident?"selected":""} onClick={()=>onChange(candidate.ident)} title={`${candidate.name||candidate.ident} · ${candidate.source}`}><b>{candidate.ident}</b><span>{candidate.distanceKm.toFixed(1)} km</span><small>{candidate.confidence}</small></button>)}</div>:null}
   </div>;
 }
@@ -166,7 +166,7 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
   const [state,formAction]=useActionState((previous:FlightActionState,data:FormData)=>send(()=>action(previous,data)) as Promise<FlightActionState>,{}),[analysis,setAnalysis]=useState<Analysis|null>(null),[sourceError,setSourceError]=useState(""),[readingSource,setReadingSource]=useState(false),[cuts,setCuts]=useState<number[]>([]),[reviews,setReviews]=useState<Review[]>([]),[roleCrewOverrides,setRoleCrewOverrides]=useState<PartRoleCrewOverride[]>([]),[overrideResetNotice,setOverrideResetNotice]=useState(""),[registration,setRegistration]=useState(""),[regulatoryCategory,setRegulatoryCategory]=useState(""),[role,setRole]=useState<(typeof GPS_IMPORT_ROLES)[number]>("PIC"),[commonInstructor,setCommonInstructor]=useState(""),[commonCommander,setCommonCommander]=useState(""),[commonActualPicMode,setCommonActualPicMode]=useState<SafetyPilotMode>("manual"),[commonConnectedPicUserId,setCommonConnectedPicUserId]=useState(""),[billing,setBilling]=useState<ImportBillingChoice>(""),[billingShare,setBillingShare]=useState(1),[balloonOperation,setBalloonOperation]=useState(""),[operationType,setOperationType]=useState(""),[engineType,setEngineType]=useState(""),[airportCount,setAirportCount]=useState<number|null>(null),[airportOptions,setAirportOptions]=useState<AirportOptions[]>([]),[detecting,setDetecting]=useState(false),[airfields,setAirfields]=useState<Array<Airfield[]|null>|null>(null),[gpsWarningAcknowledged,setGpsWarningAcknowledged]=useState(false);
   const{dirty,markDirty,beginSubmit}=useUnsavedFormGuard(),errorRef=useRef<HTMLParagraphElement>(null),fileEpoch=useRef(0),acceptedFile=useRef<File|null>(null),sourceInputRef=useRef<HTMLInputElement>(null);
   const parts=useMemo(()=>analysis&&!analysis.problem?splitPoints(analysis.points,cuts):[],[analysis,cuts]),/** null for one flight: its airfields could not be looked up. */facts=useMemo(()=>parts.map((part,index)=>partFacts(part,airfields?.[index]??null)),[parts,airfields]),airfieldsPending=airfields===null;
-  keptReview.current=analysis&&!analysis.problem?{file:analysis.name,digest:analysis.digest,cuts,overrides:roleCrewOverrides}:null;
+  keptReview.current=analysis&&!analysis.problem?{file:analysis.name,digest:analysis.digest,cuts,overrides:roleCrewOverrides,edited:reviews.map(review=>review.edited)}:null;
   const visualTrack=useMemo(()=>analysis?mapTrack(analysis.points,-1,registration,undefined,1800):null,[analysis,registration]);
   const visualEvents=useMemo(()=>analysis?importReviewEvents(analysis,cuts,facts):[],[analysis,cuts,facts]);
 
@@ -203,9 +203,19 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
     const suggestedRegistration=next.registration&&aircraft.some(item=>item.registration===next.registration)?next.registration:"";
     setRegistration(suggestedRegistration);setRegulatoryCategory("");setBalloonOperation("");setOperationType("");setEngineType("");resetParts(next.suggested,next);
   };
-  const updateReview=(index:number,patch:Partial<Review>)=>{markDirty();setReviews(current=>current.map((review,i)=>i===index?withPilotEdit(review,patch):review))};
+  // Restoring a kept entry fills the fields again. Only what the pilot had changed before counts as the pilot's own value.
+  const restoredEdits=useRef<string[][]>([]);
+  const changeReview=(index:number,patch:Partial<Review>,change:(review:Review)=>Review)=>{
+    const restoring=isRestoring(),known=restoredEdits.current[index]??[];
+    markDirty();setReviews(current=>current.map((review,i)=>{
+      if(i!==index)return review;
+      const next=withPilotEdit(change(review),patch);
+      return restoring?{...next,edited:[...new Set([...review.edited,...Object.keys(patch).filter(field=>known.includes(field))])]}:next;
+    }));
+  };
+  const updateReview=(index:number,patch:Partial<Review>)=>changeReview(index,patch,review=>review);
   const answerPossibleLanding=(index:number,event:number,answer:"yes"|"no")=>{markDirty();setReviews(current=>current.map((review,i)=>i===index?withLandingSuggestion(withPossibleLanding(review,facts[index].flight,event,answer),seraLandingSuggestionEnabled?facts[index].landing:undefined):review))};
-  const updateLandingTotal=(index:number,value:string)=>{markDirty();setReviews(current=>current.map((review,i)=>i===index?withPilotEdit(reviewWithLandingTotal(review,value),{starts:value}):review))};
+  const updateLandingTotal=(index:number,value:string)=>changeReview(index,{starts:value},review=>reviewWithLandingTotal(review,value));
   const updateLandingSplit=(index:number,field:"landingsDay"|"landingsNight",value:string)=>{markDirty();setReviews(current=>current.map((review,i)=>i===index?{...review,[field]:value,landingSplitSource:"MANUAL"}:review))};
   const updateRoleCrewOverride=(index:number,next:PartRoleCrewOverride)=>{markDirty();setOverrideResetNotice("");setRoleCrewOverrides(current=>current.map((item,i)=>i===index?next:item))};
 
@@ -220,7 +230,9 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
         if(cancelled)return;
         setAirportCount(result.airportCount);setAirfields(result.parts.map(item=>item.airfields));
         setAirportOptions(result.parts.map(item=>({departureCandidates:item.departureCandidates,arrivalCandidates:item.arrivalCandidates})));
-        setReviews(current=>current.map((review,index)=>({...review,departure:review.departure||result.parts[index]?.departure?.ident||"",arrival:review.arrival||result.parts[index]?.arrival?.ident||""})));
+        // Where a log starts or ends in flight, the nearest airport is not where the aircraft took off or landed.
+        const flights=parts.map((part,index)=>detectGpsFlight(part,result.parts[index]?.airfields??null));
+        setReviews(current=>current.map((review,index)=>({...review,departure:review.departure||!flights[index]?.takeoffMissing&&result.parts[index]?.departure?.ident||"",arrival:review.arrival||!flights[index]?.landingMissing&&result.parts[index]?.arrival?.ident||""})));
       }catch{
         if(!cancelled){setAirportCount(-1);setAirportOptions([]);setAirfields(parts.map(()=>null))}
       }finally{
@@ -246,7 +258,7 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
     setReviews(current=>current.map((review,index)=>withNightSuggestion(review,offeredNight[index])));
   },[analysis,cuts,registration,sourceRequirements?.reviewNightIfr,seraNightTimeSuggestionEnabled,offeredNight]);
   const gpsQualityNeedsAcknowledgement=Boolean(analysis&&(analysis.quality.status!=="good"||facts.some(fact=>fact.quality.status!=="good"))),reviewReadyCount=sourceRequirements?reviews.filter(review=>review.date&&gpsSourceReviewReady(review,sourceRequirements)&&blockTimesReady(review)).length:0,possibleOpen=reviews.map((review,index)=>Boolean(facts[index])&&possibleLandingsOpen(review,facts[index].flight));
-  const ready=Boolean(selectedProfile&&sourceRequirements)&&parts.length>0&&billing!=="INVALID"&&commonRoleCrewReady&&overridesReady&&(!requiresOperationEngine||(operationType!==""&&engineType!==""))&&facts.every(fact=>fact.credible)&&reviews.length===parts.length&&reviews.every(review=>review.date&&gpsSourceReviewReady(review,sourceRequirements!)&&blockTimesReady(review))&&!possibleOpen.includes(true)&&(!selectedBalloon||["FREE","TETHERED"].includes(balloonOperation))&&(!gpsQualityNeedsAcknowledgement||gpsWarningAcknowledged);
+  const ready=Boolean(selectedProfile&&sourceRequirements)&&parts.length>0&&billing!=="INVALID"&&commonRoleCrewReady&&overridesReady&&(!requiresOperationEngine||(operationType!==""&&engineType!==""))&&facts.every(fact=>fact.credible)&&reviews.length===parts.length&&reviews.every(review=>review.date&&gpsSourceReviewReady(review,sourceRequirements!)&&blockTimesReady(review))&&!airfieldsPending&&!possibleOpen.includes(true)&&(!selectedBalloon||["FREE","TETHERED"].includes(balloonOperation))&&(!gpsQualityNeedsAcknowledgement||gpsWarningAcknowledged);
   const pilotFlyingUnanswered=sourceRequirements?.movementMode==="FCL060_PF"&&reviews.some(review=>!review.pfMovement);
   const gpsReviewNeedsAttention=Boolean(analysis&&(gpsQualityNeedsAcknowledgement||analysis.timeBasis==="ambiguous"||parts.length>1)),flightContextNeedsAttention=Boolean(!selectedProfile||profileError||(requiresOperationEngine&&(!operationType||!engineType))||!commonRoleCrewReady||(selectedBalloon&&!balloonOperation)),flightContextSummary=selectedProfile?compactContextSummary([registration,aircraftContextSummary,role,requiresOperationEngine?operationType:"",requiresOperationEngine?engineType:""]):"Select aircraft and flight context",billingSummary=billing==="INVALID"?"Needs configuration":billing?`${billing} · 1/${billingShare}`:"Not tracked";
   const singleReview=parts.length===1?(reviews[0]||reviewFor(parts[0],facts[0].flight)):null,singleRoleCrew=parts.length===1&&roleCrewOverrides[0]?.mode==="OVERRIDE"?roleCrewOverrides[0]:commonRoleCrewBuffer;
@@ -294,9 +306,10 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
     if(selectedBalloon&&!balloonOperation)addGpsIssue("balloon-operation","Balloon operation",'select[name="balloonOperation"]',"details.gps-flight-context");
     if(billing==="INVALID")addGpsIssue("billing","Aircraft billing setting",'select[name="billingBasis"]',"details.gps-cost-details");
     if(gpsQualityNeedsAcknowledgement&&!gpsWarningAcknowledged)addGpsIssue("gps-warning","Review GPS quality warning",'input[name="gpsWarningReviewed"]');
+    if(airfieldsPending)addGpsIssue("airfields","Wait: checking the airfields near the track",".flight-review-card",undefined,0);
     // Without an answer the landing total is incomplete, whatever the aircraft.
     parts.forEach((_,index)=>{
-      if(possibleOpen[index])addGpsIssue(`part-${index}-possible`,airfieldsPending?`Flight ${index+1}: checking airfields`:`Flight ${index+1}: possible landing (Yes / No)`,`[data-possible-landing="unanswered"] input[name^="part_${index}_"]`);
+      if(possibleOpen[index]&&!airfieldsPending)addGpsIssue(`part-${index}-possible`,`Flight ${index+1}: possible landing (Yes / No)`,`[data-possible-landing="unanswered"] input[name^="part_${index}_"]`);
     });
     if(sourceRequirements){
       parts.forEach((_,index)=>{
@@ -337,7 +350,7 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
     target?.scrollIntoView({behavior:"smooth",block:"start"});
     target?.focus({preventScroll:true});
   };
-  restoreReview.current=kept=>{resetParts(kept.cuts);setRoleCrewOverrides(kept.overrides);setOverrideResetNotice("")};
+  restoreReview.current=kept=>{restoredEdits.current=kept.edited??[];resetParts(kept.cuts);setRoleCrewOverrides(kept.overrides);setOverrideResetNotice("")};
   return <form ref={formRef} action={formAction} className="flight-form kml-wizard" onChangeCapture={markDirty} onReset={event=>event.preventDefault()} onSubmitCapture={()=>{setSourceError("");beginSubmit()}}>
     {notice}
     <EntryReviewSummary
@@ -404,11 +417,11 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
           </div>
         </div>
       </details>
-      <div className="section-heading"><div><p className="eyebrow">FLIGHT DETAILS</p><h2>{parts.length===1?"Review flight":`Review ${parts.length} flights`}</h2><p className="muted">{detecting?"Detecting airports…":airportCount===0?"Airport catalogue is empty.":airportCount===-1?"Airport detection unavailable.":"Check the final logbook values below."}</p></div></div>
+      <div className="section-heading"><div><p className="eyebrow">FLIGHT DETAILS</p><h2>{parts.length===1?"Review flight":`Review ${parts.length} flights`}</h2><p className="muted">{detecting?"Detecting airports…":airportCount===0?"Airport catalogue is empty.":airportCount===-1?"Airport detection unavailable. Landings could not be checked against airfields, so answer the questions below and check every total.":"Check the final logbook values below."}</p></div></div>
       <div className="flight-review-list">{parts.map((part,index)=>{
-        const review=reviews[index]||reviewFor(part,facts[index].flight),roleCrewOverride=roleCrewOverrides[index]??({mode:"INHERIT"} as PartRoleCrewOverride),resolvedBuffer:RoleCrewBuffer=roleCrewOverride.mode==="OVERRIDE"?roleCrewOverride:commonRoleCrewBuffer,resolvedRole=resolvedBuffer.role,overrideSpec=selectedProfile?roleCrewSpec(resolvedRole,selectedProfile.evidence):null,overrideInstructorRequired=overrideSpec?.instructor==="required_save",{stats,flight,credible,quality}=facts[index],{touches,possible,ignored}=flight,detectedLandings=1+touches.length,takeoffNote=!airfieldsPending&&flight.takeoffMissing?missingTimeText("take-off",flight.takeoffMissing):"",landingNote=!airfieldsPending&&flight.landingMissing?missingTimeText("landing",flight.landingMissing):"",options=airportOptions[index]||{departureCandidates:[],arrivalCandidates:[]},sourceReady=sourceRequirements?gpsSourceReviewReady(review,sourceRequirements):false,landingSuggestion=seraLandingSuggestionEnabled?facts[index].landing:null,pfOffered=suggestedPilotFlyingCounts(facts[index].pf,review.starts),pfCountError=review.pfMovement==="yes"?pilotFlyingCountError(review,Number(review.starts)):"",pfHelpId=`part-${index}-pf-suggestion`,estimatedBlock=blockEstimateUsed(review),nightTimeSuggestion=offeredNight[index]??null,landingHelpId=`part-${index}-landing-suggestion`,landingTotalMatchesSuggestion=landingSuggestion?.status==="AVAILABLE"&&Number(review.starts)===landingSuggestion.total;
+        const review=reviews[index]||reviewFor(part,facts[index].flight),roleCrewOverride=roleCrewOverrides[index]??({mode:"INHERIT"} as PartRoleCrewOverride),resolvedBuffer:RoleCrewBuffer=roleCrewOverride.mode==="OVERRIDE"?roleCrewOverride:commonRoleCrewBuffer,resolvedRole=resolvedBuffer.role,overrideSpec=selectedProfile?roleCrewSpec(resolvedRole,selectedProfile.evidence):null,overrideInstructorRequired=overrideSpec?.instructor==="required_save",{stats,flight,credible,quality}=facts[index],{touches,possible,ignored}=flight,detectedLandings=Number(suggestedLandings(flight,review.possible)),shownLandings=/^\d+$/.test(review.starts)?Number(review.starts):detectedLandings,airfieldsFailed=airfields?.[index]===null,takeoffNote=!airfieldsPending&&flight.takeoffMissing?missingTimeText("take-off",flight.takeoffMissing):"",landingNote=!airfieldsPending&&flight.landingMissing?missingTimeText("landing",flight.landingMissing):"",options=airportOptions[index]||{departureCandidates:[],arrivalCandidates:[]},sourceReady=sourceRequirements?gpsSourceReviewReady(review,sourceRequirements):false,landingSuggestion=seraLandingSuggestionEnabled?facts[index].landing:null,pfOffered=suggestedPilotFlyingCounts(facts[index].pf,review.starts),pfCountError=review.pfMovement==="yes"?pilotFlyingCountError(review,Number(review.starts)):"",pfHelpId=`part-${index}-pf-suggestion`,estimatedBlock=blockEstimateUsed(review),nightTimeSuggestion=offeredNight[index]??null,landingHelpId=`part-${index}-landing-suggestion`,landingTotalMatchesSuggestion=landingSuggestion?.status==="AVAILABLE"&&Number(review.starts)===landingSuggestion.total;
         return <article className={`flight-review-card${credible?"":" invalid-flight"}`} data-ready={sourceReady&&credible?"true":"false"} key={`${cuts.join("-")}-${index}`} tabIndex={-1}>
-          <header><div><span>{parts.length>1?`FLIGHT ${index+1} OF ${parts.length}`:"FLIGHT"}</span><h2>{review.departure||"?"} → {review.arrival||"?"}</h2><p>{detectedLandings} {detectedLandings===1?"landing":"landings"} · GPS {quality.status.toUpperCase()} · {stats.distanceKm.toFixed(1)} km</p></div></header>
+          <header><div><span>{parts.length>1?`FLIGHT ${index+1} OF ${parts.length}`:"FLIGHT"}</span><h2>{review.departure||"?"} → {review.arrival||"?"}</h2><p>{shownLandings} {shownLandings===1?"landing":"landings"} · GPS {quality.status.toUpperCase()} · {stats.distanceKm.toFixed(1)} km</p></div></header>
           {!credible?<p className="ground-flight-warning">This section contains no credible flight movement. Adjust or remove the split.</p>:quality.status!=="good"?<p className="track-time-warning"><b>Check this GPS section.</b> {quality.warnings.join(" ")}</p>:null}
           <input type="hidden" name={`part_${index}_roleCrew_mode`} value={roleCrewOverride.mode}/>
           <p className="value-origin-note"><span>{roleCrewOverride.mode==="OVERRIDE"?"Flight Role/Crew override":"Common Role/Crew"}</span> {roleCrewSummary(resolvedBuffer,picConnections)}</p>
@@ -419,11 +432,13 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
             <div className="touch-event-list">{touches.map((event,eventIndex)=>{const stamp=utcParts(event.time);return <span key={`${event.index}-${eventIndex}`} title={`${event.confidence} confidence · ${event.signal} profile`}><b>T&amp;G {eventIndex+1}</b>{stamp?`${stamp.time} UTC`:"Detected on profile"}<small>{event.signal}</small></span>})}</div>
           </div>:null}
           {ignored&&!airfieldsPending?<p className="value-origin-note"><span>Not counted</span>{ignored} descent and climb {ignored===1?"pattern":"patterns"} away from an airfield or well above the ground. If {ignored===1?"it was a landing":"any was a landing"}, correct the total.</p>:null}
+          {airfieldsFailed?<p className="value-origin-note" role="status" data-airfields-unchecked><span>Not checked</span>The landings could not be checked against airfields. Check the landing total before you save.</p>:null}
           <PossibleLandings namePrefix={`part_${index}_`} events={possible} answers={review.possible} checking={airfieldsPending} totalEntered={landingTotalEntered(review)} onAnswer={(event,answer)=>answerPossibleLanding(index,event,answer)}/>
           <div className="form-grid review-grid">
             <label><span>Date <span className="field-hint" aria-hidden="true">Required</span></span><input name={`part_${index}_date`} type="date" required value={review.date} onChange={event=>updateReview(index,{date:event.target.value})}/></label>
-            <AirportReviewField label="Departure" name={`part_${index}_departure`} value={review.departure} candidates={options.departureCandidates} onChange={value=>updateReview(index,{departure:value})}/>
-            <AirportReviewField label="Arrival" name={`part_${index}_arrival`} value={review.arrival} candidates={options.arrivalCandidates} onChange={value=>updateReview(index,{arrival:value})}/>
+            <input type="hidden" name={`part_${index}_entered`} value={enteredField(review)}/>
+            <AirportReviewField label="Departure" note={takeoffNote} name={`part_${index}_departure`} value={review.departure} candidates={options.departureCandidates} onChange={value=>updateReview(index,{departure:value})}/>
+            <AirportReviewField label="Arrival" note={landingNote} name={`part_${index}_arrival`} value={review.arrival} candidates={options.arrivalCandidates} onChange={value=>updateReview(index,{arrival:value})}/>
             <label>{selectedBalloon?"Landings total":"Landings / starts total"}<input name={`part_${index}_starts`} type="number" min="0" max="99" value={review.starts} onChange={event=>updateLandingTotal(index,event.target.value)}/><small>GPS suggestion: {detectedLandings}. Classify the reviewed total below.</small></label>
             {sourceRequirements?.landingMode==="DAY_NIGHT"?<><label><span>Day landings <span className="field-hint" aria-hidden="true">Required</span></span><input name={`part_${index}_landingsDay`} type="number" min="0" max="99" required value={review.landingsDay} aria-describedby={seraLandingSuggestionEnabled?landingHelpId:undefined} onChange={event=>updateLandingSplit(index,"landingsDay",event.target.value)}/></label><label><span>Night landings <span className="field-hint" aria-hidden="true">Required</span></span><input name={`part_${index}_landingsNight`} type="number" min="0" max="99" required value={review.landingsNight} aria-describedby={seraLandingSuggestionEnabled?landingHelpId:undefined} onChange={event=>updateLandingSplit(index,"landingsNight",event.target.value)}/><small>Day + night must equal the reviewed total.</small></label>{seraLandingSuggestionEnabled?<p id={landingHelpId} className="value-origin-note wide"><span>{review.landingSplitSource==="SUGGESTED"?"Suggested":review.landingSplitSource==="MANUAL"?"Manual":"Manual required"}</span>{landingSuggestion?.status==="AVAILABLE"?(review.landingSplitSource==="SUGGESTED"?"SERA civil-twilight suggestion · GPS event time/location.":review.landingSplitSource==="MANUAL"?`Pilot-edited Day/Night split · GPS event suggestion was ${landingSuggestion.day} day / ${landingSuggestion.night} night.`:landingTotalMatchesSuggestion?"Enter Day and Night counts manually.":`Automatic split cleared because the reviewed total no longer matches ${landingSuggestion.total} GPS-detected landing ${landingSuggestion.total===1?"event":"events"}.`):"Day/Night split unavailable from the GPS event evidence. Enter Day and Night counts manually."}</p>:null}</>:sourceRequirements?.landingMode==="TOTAL"?<label><span>Landings <span className="field-hint" aria-hidden="true">Required</span></span><input name={`part_${index}_landingsDay`} type="number" min="0" max="99" required value={review.landingsDay} onChange={event=>updateReview(index,{landingsDay:event.target.value})}/><input type="hidden" name={`part_${index}_landingsNight`} value="0"/><small>Must equal the reviewed landing total.</small></label>:null}
             {sourceRequirements?.movementMode==="SAILPLANE_LAUNCH"?<><label><span>Launch method <span className="field-hint" aria-hidden="true">Required</span></span><select name={`part_${index}_launchMethod`} required value={review.launchMethod} onChange={event=>updateReview(index,{launchMethod:event.target.value})}><option value="">Select</option>{LAUNCH_METHODS.map(value=><option key={value} value={value}>{value.replaceAll("_"," ")}</option>)}</select></label><label><span>Launches <span className="field-hint" aria-hidden="true">Required</span></span><input name={`part_${index}_launches`} type="number" min="1" max="99" required value={review.launches} onChange={event=>updateReview(index,{launches:event.target.value})}/></label></>:null}
@@ -448,7 +463,7 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
       <div><span>UTC times</span><strong>{singleReview.offBlock||"—"} / {singleReview.takeoff||"—"} / {singleReview.landing||"—"} / {singleReview.onBlock||"—"}</strong><small>Off-block / Takeoff / Landing / On-block{blockEstimateUsed(singleReview)&&!singleReview.blockTimesConfirmed?" · block times are unconfirmed estimates":""}</small></div>
       <div><span>Evidence</span><strong>{singleLandingSummary} · Night {singleReview.nightTime||"—"} · IFR {singleReview.ifrTime||"—"}</strong></div>
     </div><p className="value-origin-note"><span>Certification</span> Certified flights are locked; later changes are recorded as corrections.</p></section>:null}
-    {analysis?<section className="import-save-summary" aria-live="polite"><div><strong>{parts.length===1?"Flight import":`${parts.length} flight import`}</strong><small>{profileError?"Selected aircraft needs configuration before GPS import can be saved.":requiresOperationEngine&&(!operationType||!engineType)?"Select Operation and Engine before saving.":billing==="INVALID"?"Resolve the stored aircraft billing setting.":gpsQualityNeedsAcknowledgement&&!gpsWarningAcknowledged?"Review the GPS quality warning.":selectedBalloon&&!balloonOperation?"Select free / tethered operation.":ready?(pilotFlyingUnanswered?(parts.length===1?"Ready to save as a draft. Answer whether you were pilot flying to certify.":"Ready to save as drafts. Unanswered pilot-flying questions must be answered before certifying."):"Ready to save."):`${reviewReadyCount} of ${parts.length} flights have complete logbook evidence.`}</small></div><span className={ready?"ready":"needs-attention"}>{ready?"Ready to save":profileError?"Needs configuration":"Needs attention"}</span>{dirty?<small className="unsaved-indicator">Unsaved import</small>:null}</section>:null}
+    {analysis?<section className="import-save-summary" aria-live="polite"><div><strong>{parts.length===1?"Flight import":`${parts.length} flight import`}</strong><small>{profileError?"Selected aircraft needs configuration before GPS import can be saved.":requiresOperationEngine&&(!operationType||!engineType)?"Select Operation and Engine before saving.":billing==="INVALID"?"Resolve the stored aircraft billing setting.":gpsQualityNeedsAcknowledgement&&!gpsWarningAcknowledged?"Review the GPS quality warning.":airfieldsPending?"Checking the airfields near the track.":selectedBalloon&&!balloonOperation?"Select free / tethered operation.":ready?(pilotFlyingUnanswered?(parts.length===1?"Ready to save as a draft. Answer whether you were pilot flying to certify.":"Ready to save as drafts. Unanswered pilot-flying questions must be answered before certifying."):"Ready to save."):`${reviewReadyCount} of ${parts.length} flights have complete logbook evidence.`}</small></div><span className={ready?"ready":"needs-attention"}>{ready?"Ready to save":profileError?"Needs configuration":"Needs attention"}</span>{dirty?<small className="unsaved-indicator">Unsaved import</small>:null}</section>:null}
     
     <div className="form-actions field-actions"><Submit ready={ready} certifyReady={!pilotFlyingUnanswered} hasTrack={Boolean(analysis&&parts.length)} partCount={parts.length} onReview={reviewImported}/></div>
   </form>;

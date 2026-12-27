@@ -77,3 +77,70 @@ test("A log that starts in flight leaves the take-off to the pilot and asks abou
     expect(browserSqlScalar(`SELECT concat_ws('|',off_block,takeoff,starts,landings_day) FROM flights WHERE user_id=9001 AND date='${DATE}'`)).toBe("09:33|09:41|2|2");
   }finally{runBrowserFlightFixtureCleanup(cleanup)}
 });
+
+const lookup=request=>request.method()==="POST"&&(request.postData()??"").includes("airfieldPoints");
+async function openImport(page){
+  await loginBrowserPilot(page,"/flights/new");
+  await page.getByRole("button",{name:"Import GPS track"}).click();
+  const gps=page.locator("form.kml-wizard");
+  await gps.locator('input[name="kml"]').setInputFiles(track());
+  await gps.locator('select[name="registration"]').selectOption("OK-E2E");
+  await gps.locator('select[name="operationType"]').selectOption("SP");
+  await gps.locator('select[name="engineType"]').selectOption("SE");
+  return{gps,part:name=>gps.locator(`[name="part_0_${name}"]`)};
+}
+
+test("An import cannot be saved while the airfields are looked up, and says when that failed",async({page})=>{
+  test.skip(!authenticatedBrowser,"GPS import requires the isolated browser database.");
+  let fail=()=>{};const held=new Promise(resolve=>{fail=resolve});
+  await page.route("**/flights/new**",async route=>{if(!lookup(route.request()))return route.fallback();await held;await route.abort()});
+  const{gps,part}=await openImport(page),summary=gps.getByRole("region",{name:"GPS import review"});
+  // Everything the pilot can fill in is there, with a typed total that settles every question.
+  await part("departure").fill("LKLT");await part("arrival").fill("LKPR");
+  for(const[name,value] of [["offBlock","09:33"],["takeoff","09:41"],["starts","2"],["landingsDay","2"],["landingsNight","0"]])await part(name).fill(value);
+  await part("blockTimesConfirmed").check();
+  await answerPilotFlying(gps,"no","part_0_movementEvidenceRecorded");
+  await expect(summary.getByRole("button",{name:/checking the airfields/})).toBeVisible();
+  await expect(gps.getByRole("button",{name:"Save draft"})).toHaveCount(0);
+
+  fail();
+  await expect(gps.locator("[data-airfields-unchecked]")).toContainText("could not be checked against airfields");
+  await expect(gps.getByText(/Airport detection unavailable\./)).toBeVisible();
+  await expect(summary.getByRole("button",{name:/checking the airfields/})).toHaveCount(0);
+  await expect(gps.getByRole("button",{name:"Save draft"})).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
+
+test("After a failed lookup the possible landing is asked before the import can be saved",async({page})=>{
+  test.skip(!authenticatedBrowser,"GPS import requires the isolated browser database.");
+  await page.route("**/flights/new**",route=>lookup(route.request())?route.abort():route.fallback());
+  const{gps}=await openImport(page);
+  await expect(gps.locator("[data-airfields-unchecked]")).toBeVisible();
+  await expect(gps.locator('[data-possible-landing="unanswered"]')).toHaveCount(1);
+  await expect(gps.getByRole("button",{name:"Save draft"})).toHaveCount(0);
+});
+
+test("A restored entry does not turn a suggested landing total into a typed one",async({page})=>{
+  test.skip(!authenticatedBrowser,"GPS import requires the isolated browser database.");
+  let{gps,part}=await openImport(page);
+  await gps.locator('[data-possible-landing="unanswered"]').getByRole("radio",{name:"Yes"}).check();
+  await expect(part("starts")).toHaveValue("2");
+  await expect(part("departure")).toHaveValue("");
+  await expect(gps.locator('[data-airport-unknown="departure"]')).toContainText("starts in flight");
+  await part("takeoff").fill("09:41");
+  await expect.poll(()=>page.evaluate(()=>Object.keys(localStorage).filter(key=>key.includes("draft")).length)).toBeGreaterThan(0);
+  await page.reload();
+  gps=page.locator("form.kml-wizard");part=name=>gps.locator(`[name="part_0_${name}"]`);
+  if(!await gps.isVisible())await page.getByRole("button",{name:"Import GPS track"}).click();
+  await gps.locator('input[name="kml"]').setInputFiles(track());
+  await gps.getByRole("button",{name:"Restore unsaved entry"}).click();
+  await expect(gps.getByText("Your entry was restored.")).toBeVisible();
+  await expect(part("starts")).toHaveValue("2");
+  await expect(part("takeoff")).toHaveValue("09:41");
+  const entered=(await part("entered").inputValue()).split(",");
+  expect(entered).toContain("takeoff");
+  expect(entered).not.toContain("starts");
+  // The answer still decides the total.
+  await gps.locator("[data-possible-landing]").getByRole("radio",{name:"No"}).check();
+  await expect(part("starts")).toHaveValue("1");
+});
