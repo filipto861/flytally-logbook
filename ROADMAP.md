@@ -5,15 +5,11 @@ Short and current. Update it when the state changes. Old detail is in git histor
 ## Current state (2026-12-28)
 
 - **Version:** 3.8.1 (`package.json`), Next.js 16.5.3, schema **v23** (`lib/migration-plan.ts`).
-- **Production** runs the version deployed on 2026-11-22 (`main@d4ed0e0`), on PostgreSQL 18 with schema **v21** (last read on 2026-12-25).
-- **Release candidate for the closed beta, not deployed:** branch `claude/dazzling-shannon-b45led`.
-  - Sign-in limits and return path, strict time entry, pilot-in-command and pilot-flying evidence, recency corrections, shared flights between pilots, signature history.
-  - Saves that keep the entry when they fail, GPS import values and landing detection, print markers and one definition of logged time, streamed backups, complete account deletion.
-  - Readability and touch targets, the first-flight checklist, removal of dead code and CSS.
-- **Checked on the candidate (2026-12-28, Node 24, PostgreSQL 16, container Chromium):** `npm ci`, `npm audit` (0 vulnerabilities), `npm run verify` (1,264 unit tests), `npm run test:gps-accuracy`, `npm run test:postgres:full` (68 files), full browser suite (223 passed, 2 skipped by design). One walk through the main pilot journeys on phone and desktop sizes.
-- **Not checked:** PostgreSQL 18, Safari and real devices, iPad widths, Google sign-in, delivered e-mail and a completed password reset, helicopter, sailplane and balloon journeys.
-- **Before the next deploy:** apply v22 and then v23 to production ([runbook](sql/migrations/README.md)), then deploy. The new version does not work without them. Rehearse both scripts on PostgreSQL 18 first. Every step needs the owner's approval.
-- **Roll back:** redeploy the previous version; if needed run the v23 rollback and then the v22 rollback from the runbook.
+- **Production** runs this version since 2026-12-28 (`main@a9f395c`), on PostgreSQL 18 with schema **v23**. v22 and v23 were applied with the reviewed scripts after a rehearsal on a branch of the production database; the Neon branch `pre-v22-v23-backup-2026-12-28` holds the state before them.
+- **Checked before the deploy (Node 24, PostgreSQL 16):** `npm audit` (0 vulnerabilities), `npm run verify` (1,264 unit tests), `npm run test:gps-accuracy`, `npm run test:postgres:full` (68 files), full browser suite locally and in CI, one walk through the main pilot journeys on phone and desktop sizes.
+- **Checked after the deploy:** public pages answer, an invitation lookup reaches the database, no runtime errors in the first minutes. Signing in and saving a flight in production were not tried.
+- **Not checked:** Safari and real devices, iPad widths, Google sign-in, delivered e-mail and a completed password reset, helicopter, sailplane and balloon journeys.
+- **Roll back:** redeploy the previous version (`main@d4ed0e0`), which works with v22 and v23 in place. Only if the schema itself is the problem, run the v23 rollback and then the v22 rollback from the [runbook](sql/migrations/README.md).
 - **Tests:** about 1,260 unit tests, 68 PostgreSQL integration files, and browser specs that run on manual dispatch. CI runs on every PR, with PostgreSQL 16 and Node 24.
 
 ## Owner decisions in force
@@ -43,8 +39,7 @@ Short and current. Update it when the state changes. Old detail is in git histor
 | 10 | **Privacy/operations note** | GDPR processing record, retention periods and the incident procedure were dropped from docs during the cleanup. Rewrite them from code if needed. |
 | 11 | **Regulatory doc check** | The Easy Access Rules edition date conflicts in the old sources (Nov 2025 vs Feb 2026). See [REGULATORY §5](docs/REGULATORY.md#5-regulatory-source-snapshot). |
 | 12 | **Vercel secret hygiene** | Owner action: review how the production secrets are stored in Vercel. No code change. |
-| 13 | **Tests on PostgreSQL 18** | Production runs major 18, while CI and local tests use 16. No automated run covers 18. Rerun the v22 and v23 scripts on 18 before applying them. |
-| 14 | **CI run of the candidate** | The local checks ran on Node 24, PostgreSQL 16 and the container's Chromium. Run the CI workflow, including the browser job, before the deploy. |
+| 13 | **Tests on PostgreSQL 18** | Production runs major 18, while CI and local tests use 16. No automated run covers 18; v22 and v23 were rehearsed on 18 by hand. |
 | 15 | **Monitoring after the release** | Nothing reports errors or failed cron jobs on its own yet. |
 | 16 | **Stuck backups** | When several accounts fail every night, they can delay the backups of others. A stored record of attempts would fix it. |
 | 17 | **Backup copy outside the database** | Stored backups are kept in the same database as the logbook. |
