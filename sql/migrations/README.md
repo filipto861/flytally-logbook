@@ -1,6 +1,6 @@
 # Production SQL migrations
 
-These are the manual, schema-first scripts for the production Neon database. All are applied except v22 and v23, which await the owner's approval. The schema registry is the table `flytally_schema_migrations`. The canonical list of versions and names is in `lib/migration-plan.ts` (currently **v23**).
+These are the manual, schema-first scripts for the production Neon database. All are applied; v22 and v23 on 2026-12-28. The schema registry is the table `flytally_schema_migrations`. The canonical list of versions and names is in `lib/migration-plan.ts` (currently **v23**).
 
 | Version | Files | Content |
 |---|---|---|
