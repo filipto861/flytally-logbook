@@ -1,5 +1,7 @@
 import { canonicalEvidenceJson } from "./canonical-evidence.ts";
+import { flightStartKey } from "./flight-dedup.ts";
 import { supportedIsoCurrency } from "./iso4217-currency-registry.ts";
+import { tombstoneHoldsRevision,voidedRevisionSnapshot } from "./voided-revision.ts";
 
 export type BackupRow=Record<string,unknown>;
 export type PortableBackup={
@@ -8,7 +10,7 @@ export type PortableBackup={
   settings:BackupRow[];flight_tracks:BackupRow[];track_points?:BackupRow[];audit_log:BackupRow[];
   fstd_sessions:BackupRow[];flight_certified_revisions:BackupRow[];fstd_certified_revisions:BackupRow[];deleted_flights:BackupRow[];
   pilot_connections?:BackupRow[];flight_participations?:BackupRow[];instructor_flight_approvals?:BackupRow[];pilot_licences?:BackupRow[];pilot_qualifications?:BackupRow[];user_notifications?:BackupRow[];flight_verifications?:BackupRow[];connection_audit_log?:BackupRow[];flight_expenses?:BackupRow[];spl_recency_evidence?:BackupRow[];helicopter_recency_evidence?:BackupRow[];bpl_recency_evidence?:BackupRow[];
-  voided_certified_flights?:BackupRow[];voided_flight_certified_revisions?:BackupRow[];voided_flight_verifications?:BackupRow[];voided_flight_archive_items?:BackupRow[];flight_source_provenance?:BackupRow[];
+  voided_certified_flights?:BackupRow[];voided_flight_certified_revisions?:BackupRow[];voided_flight_verifications?:BackupRow[];voided_flight_archive_items?:BackupRow[];flight_source_provenance?:BackupRow[];flight_verification_history?:BackupRow[];
   integrity:{algorithm:string;payload_sha256:string;signature_version?:number;server_signature?:string};
 };
 
@@ -130,8 +132,11 @@ const v9Arrays=[...v8Arrays,"spl_recency_evidence"] as const;
 const v10Arrays=[...v9Arrays,"helicopter_recency_evidence"] as const;
 const v11Arrays=[...v10Arrays,"bpl_recency_evidence"] as const;
 const v13Arrays=[...currentCoreArrays,"audit_log","fstd_sessions","flight_certified_revisions","fstd_certified_revisions","deleted_flights","pilot_connections","flight_participations","instructor_flight_approvals","pilot_licences","pilot_qualifications","user_notifications","flight_verifications","connection_audit_log","flight_expenses","spl_recency_evidence","helicopter_recency_evidence","bpl_recency_evidence","voided_certified_flights","voided_flight_certified_revisions","voided_flight_verifications","voided_flight_archive_items","flight_source_provenance"] as const;
+/** Every signature and revocation, also those that a later signature replaced (schema v23). */
+const v14Arrays=[...v13Arrays,"flight_verification_history"] as const;
 export function portableBackupRequiredSections(versionInput:number):readonly string[]{
   const version=Math.trunc(Number(versionInput)||0);
+  if(version>=14)return v14Arrays;
   if(version>=13)return v13Arrays;
   if(version>=11)return v11Arrays;
   if(version>=10)return v10Arrays;
@@ -147,7 +152,7 @@ const clean=(value:unknown)=>String(value??"").trim().toUpperCase();
 const timeKey=(value:unknown)=>{const raw=String(value??"").trim();if(!raw)return"";const date=new Date(raw);return Number.isNaN(date.getTime())?raw:date.toISOString()};
 const sourceId=(row:BackupRow)=>String(row.id??"");
 
-export function flightRestoreKey(row:BackupRow){return [String(row.date??"").slice(0,10),clean(row.registration),String(row.off_block??"").trim(),clean(row.departure),clean(row.arrival)].join("|")}
+export function flightRestoreKey(row:BackupRow){return [String(row.date??"").slice(0,10),clean(row.registration),flightStartKey(row.off_block,row.takeoff),clean(row.departure),clean(row.arrival)].join("|")}
 export function trackRestoreKey(flightKey:string,row:BackupRow){return [flightKey,String(row.file_name??"").trim(),timeKey(row.start_utc),timeKey(row.end_utc),Number(row.point_count||0)].join("|")}
 
 export function validateBackupRelationships(backup:Pick<PortableBackup,"flights"|"flight_tracks"|"track_points">&{flight_expenses?:BackupRow[]}){
@@ -188,9 +193,7 @@ export function validateVoidHistoryRelationships(backup:PortableBackup){
     for(const row of rows)if(!tombstoneIds.has(String(row.voided_flight_id??"")))throw new Error(`A voided-flight ${label} refers to a missing tombstone.`);
   }
   for(const row of revisions){
-    const parent=tombstoneById.get(String(row.voided_flight_id??""))!,snapshot=row.snapshot_data as BackupRow|undefined;
-    const revisionNumber=Number(row.revision_number||0);
-    if(!snapshot||typeof snapshot!=="object"||Array.isArray(snapshot)||String(snapshot.id??"")!==String(parent.original_flight_id??"")||Number(snapshot.user_id||0)!==Number(parent.user_id||0)||Number(snapshot.record_revision||1)!==revisionNumber||revisionNumber<1||revisionNumber>=Number(parent.record_revision||1))throw new Error("A voided certified revision does not match its source tombstone history.");
+    if(!voidedRevisionSnapshot(row,tombstoneById.get(String(row.voided_flight_id??""))))throw new Error("A voided certified revision does not match its source tombstone history.");
   }
   for(const row of verifications){
     const parent=tombstoneById.get(String(row.voided_flight_id??""))!,source=row.source_data as BackupRow|undefined;
@@ -205,7 +208,7 @@ export function validateVoidHistoryRelationships(backup:PortableBackup){
     const parent=tombstoneById.get(bound);
     if(Number(row.source_user_id||0)===sourceUserId){
       if(!parent)throw new Error("Participant provenance refers to a missing same-account source tombstone.");
-      if(String(parent.original_flight_id??"")!==String(row.source_flight_id??"")||Number(parent.record_revision||1)!==Number(row.source_revision||1)||String(parent.certification_hash??"")!==String(row.source_hash??""))throw new Error("Participant provenance does not match its source tombstone revision/hash.");
+      if(String(parent.original_flight_id??"")!==String(row.source_flight_id??"")||!tombstoneHoldsRevision(parent,revisions,row.source_revision,row.source_hash))throw new Error("Participant provenance does not match its source tombstone revision/hash.");
     }
   }
   return{tombstones:tombstones.length,revisions:revisions.length,verifications:verifications.length,items:items.length,provenance:provenance.length};
@@ -242,6 +245,7 @@ function validateOwnership(payload:Record<string,unknown>){
     for(const row of payload.voided_certified_flights as BackupRow[])if(Number(row.user_id)!==sourceUserId)throw new Error("Backup contains a voided certified flight from another account.");
     for(const row of payload.flight_source_provenance as BackupRow[])if(Number(row.participant_user_id)!==sourceUserId)throw new Error("Backup contains participant provenance owned by another account.");
   }
+  if(Number(payload.version||0)>=14)for(const row of payload.flight_verification_history as BackupRow[])if(Number(row.flight_user_id)!==sourceUserId&&Number(row.signer_user_id)!==sourceUserId)throw new Error("Backup contains the signature history of an unrelated flight.");
   return sourceUserId;
 }
 
@@ -254,7 +258,7 @@ export async function parsePortableBackup(source:string):Promise<{backup:Portabl
   if(expected!==digest)throw new Error("Integrity check failed. The file is damaged or was modified.");
   const requiredSections=portableBackupRequiredSections(version);for(const key of requiredSections)if(!Array.isArray(payload[key]))throw new Error(`Backup section ${key} is missing.`);
   if((payload.flights as unknown[]).length>20_000||(payload.flight_tracks as unknown[]).length>30_000)throw new Error("Backup exceeds the safe number of flights or GPS tracks.");
-  if(!Array.isArray(payload.track_points))payload.track_points=[];if(!Array.isArray(payload.audit_log))payload.audit_log=[];if(!Array.isArray(payload.fstd_sessions))payload.fstd_sessions=[];if(!Array.isArray(payload.flight_certified_revisions))payload.flight_certified_revisions=[];if(!Array.isArray(payload.fstd_certified_revisions))payload.fstd_certified_revisions=[];if(!Array.isArray(payload.deleted_flights))payload.deleted_flights=[];for(const key of v7Arrays)if(!Array.isArray(payload[key]))payload[key]=[];if(!Array.isArray(payload.flight_expenses))payload.flight_expenses=[];if(!Array.isArray(payload.spl_recency_evidence))payload.spl_recency_evidence=[];if(!Array.isArray(payload.helicopter_recency_evidence))payload.helicopter_recency_evidence=[];if(!Array.isArray(payload.bpl_recency_evidence))payload.bpl_recency_evidence=[];for(const key of ["voided_certified_flights","voided_flight_certified_revisions","voided_flight_verifications","voided_flight_archive_items","flight_source_provenance"] as const)if(!Array.isArray(payload[key]))payload[key]=[];
+  if(!Array.isArray(payload.track_points))payload.track_points=[];if(!Array.isArray(payload.audit_log))payload.audit_log=[];if(!Array.isArray(payload.fstd_sessions))payload.fstd_sessions=[];if(!Array.isArray(payload.flight_certified_revisions))payload.flight_certified_revisions=[];if(!Array.isArray(payload.fstd_certified_revisions))payload.fstd_certified_revisions=[];if(!Array.isArray(payload.deleted_flights))payload.deleted_flights=[];for(const key of v7Arrays)if(!Array.isArray(payload[key]))payload[key]=[];if(!Array.isArray(payload.flight_expenses))payload.flight_expenses=[];if(!Array.isArray(payload.spl_recency_evidence))payload.spl_recency_evidence=[];if(!Array.isArray(payload.helicopter_recency_evidence))payload.helicopter_recency_evidence=[];if(!Array.isArray(payload.bpl_recency_evidence))payload.bpl_recency_evidence=[];for(const key of ["voided_certified_flights","voided_flight_certified_revisions","voided_flight_verifications","voided_flight_archive_items","flight_source_provenance","flight_verification_history"] as const)if(!Array.isArray(payload[key]))payload[key]=[];
   const counts=payload.counts as Record<string,unknown>|undefined;
   for(const key of requiredSections)if(Number(counts?.[key]??-1)!==(payload[key] as unknown[]).length)throw new Error(`Declared ${key} count does not match the backup content.`);
   if(version>=6)validateOwnership(payload);

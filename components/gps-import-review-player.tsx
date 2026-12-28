@@ -10,24 +10,19 @@ import { NavIcon } from "@/components/nav-icon";
 import { mapThemePalette,useResolvedTheme } from "@/components/theme-runtime";
 import { metersToFeet } from "@/lib/aviation-units";
 import {finiteGpsAltitude,gpsAltitudeProfileGeometry,interpolatedGpsAltitude} from "@/lib/gps-altitude-presentation";
+import { chartPolyline,elapsedHours,median,trackBearing,trackLegKm } from "@/lib/track-player-math";
 
-export type ImportReviewEvent={position:number;label:string;kind:"takeoff"|"landing"|"touch-and-go"|"split";detail?:string};
+export type ImportReviewEvent={position:number;label:string;kind:"takeoff"|"landing"|"touch-and-go"|"possible-landing"|"split";detail?:string};
 type Sample=TrackPoint&{distance:number;speed:number;bearing:number};
-const rad=Math.PI/180;
 
-function leg(a:TrackPoint,b:TrackPoint){const dLat=(b.lat-a.lat)*rad,dLon=(b.lon-a.lon)*rad,q=Math.sin(dLat/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dLon/2)**2;return 12742.0176*Math.asin(Math.sqrt(q))}
-function bearing(a:TrackPoint,b:TrackPoint){const y=Math.sin((b.lon-a.lon)*rad)*Math.cos(b.lat*rad),x=Math.cos(a.lat*rad)*Math.sin(b.lat*rad)-Math.sin(a.lat*rad)*Math.cos(b.lat*rad)*Math.cos((b.lon-a.lon)*rad);return(Math.atan2(y,x)/rad+360)%360}
-function elapsed(a?:string,b?:string){if(!a||!b)return 0;const ms=Date.parse(b)-Date.parse(a);return Number.isFinite(ms)&&ms>0?ms/3600000:0}
-function median(values:number[]){const sorted=values.filter(Number.isFinite).sort((a,b)=>a-b);if(!sorted.length)return 0;const middle=Math.floor(sorted.length/2);return sorted.length%2?sorted[middle]:(sorted[middle-1]+sorted[middle])/2}
-function windowedSpeed(points:TrackPoint[],index:number){let start=Math.max(0,index-2),end=Math.min(points.length-1,index+2);if(end===start)return 0;const hours=elapsed(points[start]?.time,points[end]?.time);if(!hours)return 0;let distance=0;for(let i=start+1;i<=end;i++)distance+=leg(points[i-1],points[i]);const value=distance/hours;return Number.isFinite(value)&&value>=0&&value<=2500?value:0}
+function windowedSpeed(points:TrackPoint[],index:number){let start=Math.max(0,index-2),end=Math.min(points.length-1,index+2);if(end===start)return 0;const hours=elapsedHours(points[start]?.time,points[end]?.time);if(!hours)return 0;let distance=0;for(let i=start+1;i<=end;i++)distance+=trackLegKm(points[i-1],points[i]);const value=distance/hours;return Number.isFinite(value)&&value>=0&&value<=2500?value:0}
 function smooth(values:number[]){return values.map((value,index)=>{const local=values.slice(Math.max(0,index-2),Math.min(values.length,index+3)).filter(candidate=>candidate>=0&&candidate<=2500);return local.length>=3?median(local):value})}
-function chartPath(values:number[],width:number,height:number){const finite=values.filter(Number.isFinite),lo=Math.min(...finite,0),hi=Math.max(...finite,1),range=hi-lo||1;return values.map((value,index)=>`${index/Math.max(1,values.length-1)*width},${height-(value-lo)/range*height}`).join(" ")}
 const clamp=(value:number)=>Math.max(0,Math.min(1,Number.isFinite(value)?value:0));
 
 export function GpsImportReviewPlayer({track,events=[]}:{track:MapTrack;events?:ImportReviewEvent[]}){
   const theme=useResolvedTheme(),palette=mapThemePalette(theme);
   const points=track.points;
-  const samples=useMemo<Sample[]>(()=>{const speeds=smooth(points.map((_,index)=>windowedSpeed(points,index)));let distance=0;return points.map((point,index)=>{const prev=points[index-1],next=points[index+1];if(prev)distance+=leg(prev,point);return{...point,distance,speed:speeds[index]??0,bearing:prev?bearing(prev,point):next?bearing(point,next):0}})},[points]);
+  const samples=useMemo<Sample[]>(()=>{const speeds=smooth(points.map((_,index)=>windowedSpeed(points,index)));let distance=0;return points.map((point,index)=>{const prev=points[index-1],next=points[index+1];if(prev)distance+=trackLegKm(prev,point);return{...point,distance,speed:speeds[index]??0,bearing:prev?trackBearing(prev,point):next?trackBearing(point,next):0}})},[points]);
   const cleanEvents=useMemo(()=>events.map(event=>({...event,position:clamp(event.position)})).sort((a,b)=>a.position-b.position),[events]);
   const target=useRef<HTMLDivElement>(null),mapRef=useRef<L.Map|null>(null),markerRef=useRef<L.Marker|null>(null),trackLineRef=useRef<L.Polyline|null>(null);
   const[cursor,setCursor]=useState(0),[playing,setPlaying]=useState(false),[rate,setRate]=useState(1);
@@ -41,7 +36,7 @@ export function GpsImportReviewPlayer({track,events=[]}:{track:MapTrack;events?:
   if(samples.length<2)return null;
 
   const seek=(position:number)=>{setPlaying(false);setCursor(clamp(position)*max)};
-  const width=1000,height=150,alts=samples.map(point=>finiteGpsAltitude(point.alt)),speeds=samples.map(point=>point.speed),altGeometry=gpsAltitudeProfileGeometry(alts,width,height),speedLine=chartPath(speeds,width,height),cursorX=max?cursor/max*width:0,knownAlts=alts.filter((value):value is number=>value!==null),maxAlt=knownAlts.length?Math.max(...knownAlts):null,maxSpeed=speeds.length?Math.max(...speeds):0,currentAltitude=finiteGpsAltitude(current?.alt);
+  const width=1000,height=150,alts=samples.map(point=>finiteGpsAltitude(point.alt)),speeds=samples.map(point=>point.speed),altGeometry=gpsAltitudeProfileGeometry(alts,width,height),speedLine=chartPolyline(speeds,width,height),cursorX=max?cursor/max*width:0,knownAlts=alts.filter((value):value is number=>value!==null),maxAlt=knownAlts.length?Math.max(...knownAlts):null,maxSpeed=speeds.length?Math.max(...speeds):0,currentAltitude=finiteGpsAltitude(current?.alt);
   return <section className="track-player-suite import-review-player">
     <div ref={target} className="track-map responsive-map import-review-map" style={{"--map-height":"390px"} as React.CSSProperties} aria-label="GPS import review map"/>
     <div className="panel track-profile">

@@ -35,13 +35,12 @@ test("F4.0 characterizes Manual and GPS RoleCrew persistence columns before mult
 });
 
 test("F4.0 duplicate identity remains RoleCrew-independent",()=>{
-  const identity={date:"2026-10-02",registration:"OK-F40",offBlock:"10:00",departure:"LKPR",arrival:"LKLT"};
+  const identity={date:"2026-10-02",registration:"OK-F40",offBlock:"10:00",takeoff:"10:05",departure:"LKPR",arrival:"LKLT"};
   const fingerprint=flightFingerprint(9001,identity);
   assert.equal(fingerprint,"9001|2026-10-02|OK-F40|10:00|LKPR|LKLT");
 
-  const source=read("lib/flight-dedup.ts");
-  assert.match(source,/export type FlightIdentity=\{date:unknown;registration:unknown;offBlock:unknown;departure:unknown;arrival:unknown\}/);
-  assert.doesNotMatch(source,/role|commander|instructor|verification/i);
+  const crewed={...identity,role:"DUAL",commander:"A",instructor:"B",verificationName:"C"};
+  assert.equal(flightFingerprint(9001,crewed),fingerprint);
 });
 
 test("F4.0 temporary PIC-only boundary is superseded by F4.1 DUAL and F4.3 Safety Pilot gates",()=>{

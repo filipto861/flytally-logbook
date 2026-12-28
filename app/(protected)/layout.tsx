@@ -34,5 +34,5 @@ export default async function ProtectedLayout({ children }: { children: React.Re
   const{session,appearance}=await getShellContext();
   await ensureRuntimeSchema();
   const[attentionItems,notificationCount]=await Promise.all([getIntelligentLogbookAttention(session.userId),unreadNotificationCount(session.userId)]);
-  return <AppShell role={session.role} attentionCount={attentionItems.length} notificationCount={notificationCount} appearance={appearance}>{children}</AppShell>;
+  return <AppShell userId={session.userId} role={session.role} attentionCount={attentionItems.length} notificationCount={notificationCount} appearance={appearance}>{children}</AppShell>;
 }

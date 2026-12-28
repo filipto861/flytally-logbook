@@ -97,16 +97,17 @@ test("F3.2 TMG allowed contexts expose only the two legitimate regulatory catego
   }
 });
 
-test("F3.2 OTHER allowed contexts expose only the canonical three categories with profile default first",()=>{
-  const result=allowedFlightContexts(profile({
-    aircraft_type:"CUSTOM",
-    aircraft_model:"Custom",
-    aircraft_class:"OTHER",
-    regulatory_category:"OTHER",
-  }));
-  assert.equal(result.error,undefined);
-  assert.deepEqual(result.contexts?.map(item=>item.regulatoryCategory),["OTHER","AEROPLANE","SAILPLANE"]);
-  assert.ok(result.contexts?.every(item=>item.evidence==="EASA"&&item.aircraftClass==="OTHER"));
+test("F3.2 class OTHER stays unresolved and offers no context, whatever category is stored",()=>{
+  for(const category of ["OTHER","AEROPLANE","SAILPLANE"]){
+    const result=allowedFlightContexts(profile({
+      aircraft_type:"CUSTOM",
+      aircraft_model:"Custom",
+      aircraft_class:"OTHER",
+      regulatory_category:category,
+    }));
+    assert.equal(result.contexts,undefined,category);
+    assert.match(result.error??"",/needs a category that FlyTally supports/,category);
+  }
 });
 
 test("F3.2 Balloon class/group remain profile-owned and do not become override dimensions",()=>{

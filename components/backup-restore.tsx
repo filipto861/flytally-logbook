@@ -3,15 +3,26 @@
 import { useState } from "react";
 import type { RestoreState } from "@/app/(protected)/export/actions";
 import { buildRecoveryPreviewSummary } from "@/lib/recovery-preview";
+import { parsePortableBackup } from "@/lib/portable-backup";
 import { formatLocalDateTime } from "@/lib/display-format";
 import { ACCOUNT_RESTORE_UNAVAILABLE_MESSAGE } from "@/lib/account-restore-containment";
 
+/** The server accepts uploads up to 4 MB; the rest is room for the form around the file. */
+const MAX_UPLOAD=4*1024*1024-16*1024;
 type Action=(state:RestoreState,form:FormData)=>Promise<RestoreState>;
 
 export function BackupRestore({action,timeZone}:{action:Action;timeZone:string}){
   const [file,setFile]=useState<File|null>(null),[state,setState]=useState<RestoreState>({}),[pending,setPending]=useState(false);
   const preview=state.preview,summary=preview?buildRecoveryPreviewSummary(preview):null;
-  const run=async()=>{if(pending)return;if(!file){setState({error:"Select a complete JSON backup."});return}const data=new FormData();data.set("backup",file);data.set("intent","preview");setPending(true);try{const next=await action({},data);setState(next)}finally{setPending(false)}};
+  const run=async()=>{if(pending)return;if(!file){setState({error:"Select a complete JSON backup."});return}setState({});setPending(true);
+    try{
+      // The complete file is checked on this device first, so a cut-off or changed file is never reported as a backup.
+      const{backup}=await parsePortableBackup(await file.text());
+      if(file.size>MAX_UPLOAD){setState({success:`The file is complete and undamaged: its SHA-256 digest matches and it holds ${backup.flights.length} flights and ${backup.flight_tracks.length} GPS tracks. It is too large to compare with your account or to check its FlyTally signature here. To do that, use Check backup on a stored backup.`});return}
+      const data=new FormData();data.set("backup",file);data.set("intent","preview");
+      setState(await action({},data).catch(()=>({error:"The backup check could not be completed. Please try again."})));
+    }catch(error){setState({error:error instanceof Error?error.message:"The file could not be read."})}
+    finally{setPending(false)}};
   const certified=preview?.certification;
   return <section className="panel backup-restore"><div><p className="eyebrow">BACKUP CHECK</p><h2>{preview?.accountBound?"Backup checked":"Select a backup"}</h2><p className="muted">Check a JSON backup against this account without starting a full-account restore.</p></div>
     <p className="muted" role="status">{ACCOUNT_RESTORE_UNAVAILABLE_MESSAGE}</p>

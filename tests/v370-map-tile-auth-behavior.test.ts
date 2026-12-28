@@ -82,8 +82,8 @@ function fixture({ session = "expired", token = "LOCAL_SYNTHETIC_TOKEN" }:
     },
   }, { timeout: 2_000 });
 
-  const get = (query: string) => routeModule.exports.GET(
-    new Request("https://fly-tally.com/api/map-tile/3/4/2" + query),
+  const get = (query: string, headers: Record<string, string> = {}) => routeModule.exports.GET(
+    new Request("https://fly-tally.com/api/map-tile/3/4/2" + query, { headers }),
     { params: Promise.resolve({ z: "3", x: "4", y: "2" }) },
   );
   return { get, calls, get sessionChecks() { return sessionChecks; } };
@@ -144,5 +144,29 @@ test("Public Standard remains usable without session, including legacy omitted s
     assert.equal(f.sessionChecks, 0);
     assert.equal(f.calls.length, 1);
     assert.match(f.calls[0].url, /^https:\/\/tile\.openstreetmap\.org\//);
+  }
+});
+
+test("Upstream requests carry only the app origin as Referer, whatever page asked for the tile", async () => {
+  const referers = [
+    undefined,
+    "https://fly-tally.com/f/synthetic-path?view=1",
+    "https://preview.fly-tally.com/flights/42",
+    "https://synthetic-preview.vercel.app/f/synthetic-path",
+    "https://elsewhere.example/page",
+    "not a url",
+  ];
+  for (const [query, session, upstreamCalls] of [["", "expired", 1], ["?style=satellite", "live", 2]] as const) {
+    for (const referer of referers) {
+      const f = fixture({ session });
+      const response = await f.get(query, referer ? { referer } : {});
+      assert.equal(response.status, 200);
+      assert.equal(f.calls.length, upstreamCalls);
+      for (const call of f.calls) {
+        const headers = new Headers(call.init?.headers);
+        assert.equal(headers.get("referer"), "https://fly-tally.com/", `${query} ${referer}`);
+        assert.match(headers.get("user-agent") ?? "", /^FlyTally\//);
+      }
+    }
   }
 });

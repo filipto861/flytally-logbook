@@ -1,5 +1,7 @@
 import type { RecencyEvaluation,RecencyRequirement } from "./recency-engine.ts";
 import { rollingDaysStart,rollingYearsStart } from "./recency-engine.ts";
+import { hasFlightPurpose } from "./flight-purpose.ts";
+import { isCommandRole,isSupervisedRole } from "./recency-role.ts";
 
 export type SplFlight={
   id?:number;
@@ -29,8 +31,8 @@ const rounded=(value:number)=>Math.round(value*100)/100;
 const requirement=(id:string,label:string,current:number,target:number,unit:"hours"|"count"):RecencyRequirement=>({id,label,current:rounded(current),target,unit,met:current>=target});
 const flightTime=(flight:SplFlight)=>Math.max(0,flight.airMinutes||flight.minutes||0);
 const within=(flight:SplFlight,start:string,today:string)=>flight.date>=start&&flight.date<=today;
-const picRole=(flight:SplFlight)=>["PIC","INSTRUCTOR","EXAMINER"].includes(upper(flight.role));
-const experienceRole=(flight:SplFlight)=>picRole(flight)||(["DUAL","SOLO"].includes(upper(flight.role))&&flight.instructorSigned);
+const picRole=(flight:SplFlight)=>isCommandRole(flight.role);
+const experienceRole=(flight:SplFlight)=>picRole(flight)||(isSupervisedRole(flight.role)&&flight.instructorSigned);
 const currentFrom=(requirements:RecencyRequirement[])=>requirements.every(item=>item.met);
 const duration=(hours:number)=>{const mins=Math.max(0,Math.ceil(hours*60));return`${Math.floor(mins/60)}:${String(mins%60).padStart(2,"0")}`};
 const missing=(requirements:RecencyRequirement[])=>requirements.filter(item=>!item.met).map(item=>`${item.label}: ${item.unit==="hours"?duration(item.target-item.current):Math.max(0,Math.ceil(item.target-item.current))} remaining`).join(" · ");
@@ -38,7 +40,7 @@ const latestCheck=(evidence:SplProficiencyEvidence[],context:"SAILPLANE"|"TMG",s
 const sourceIds=(flights:SplFlight[])=>[...new Set(flights.map(flight=>Number(flight.id)||0).filter(Boolean))].join(",");
 
 export function evaluateSplSailplane(flights:SplFlight[],today:string,evidence:SplProficiencyEvidence[]=[]):RecencyEvaluation{
-  const start=rollingYearsStart(today,2),allSailplanes=flights.filter(f=>within(f,start,today)&&upper(f.regulatoryCategory)==="SAILPLANE"),eligible=allSailplanes.filter(experienceRole),nonTmg=eligible.filter(f=>upper(f.aircraftClass)!=="TMG"),training=nonTmg.filter(f=>upper(f.role)==="DUAL"&&f.instructorSigned&&upper(f.purposeCode)==="SPL_SFCL160_TRAINING"),check=latestCheck(evidence,"SAILPLANE",start,today);
+  const start=rollingYearsStart(today,2),allSailplanes=flights.filter(f=>within(f,start,today)&&upper(f.regulatoryCategory)==="SAILPLANE"),eligible=allSailplanes.filter(experienceRole),nonTmg=eligible.filter(f=>upper(f.aircraftClass)!=="TMG"),training=nonTmg.filter(f=>upper(f.role)==="DUAL"&&f.instructorSigned&&hasFlightPurpose(f.purposeCode,"SPL_SFCL160_TRAINING")),check=latestCheck(evidence,"SAILPLANE",start,today);
   const requirements=[
     requirement("flight-time","Flight time",eligible.reduce((sum,f)=>sum+flightTime(f),0)/60,5,"hours"),
     requirement("launches","Launches",nonTmg.reduce((sum,f)=>sum+Math.max(0,f.launches),0),15,"count"),
@@ -49,7 +51,7 @@ export function evaluateSplSailplane(flights:SplFlight[],today:string,evidence:S
 }
 
 export function evaluateSplTmg(flights:SplFlight[],today:string,evidence:SplProficiencyEvidence[]=[],partFclTmgPrivilege=false):RecencyEvaluation{
-  const start=rollingYearsStart(today,2),window=flights.filter(f=>within(f,start,today)&&upper(f.regulatoryCategory)==="SAILPLANE"),eligible=window.filter(experienceRole),tmg=eligible.filter(f=>upper(f.aircraftClass)==="TMG"),training=tmg.filter(f=>upper(f.role)==="DUAL"&&f.instructorSigned&&upper(f.purposeCode)==="SPL_SFCL160_TRAINING"&&flightTime(f)>=60),takeoffs=tmg.reduce((sum,f)=>sum+Math.max(0,f.takeoffsDay)+Math.max(0,f.takeoffsNight),0),landings=tmg.reduce((sum,f)=>sum+Math.max(0,f.landingsDay)+Math.max(0,f.landingsNight),0),check=latestCheck(evidence,"TMG",start,today);
+  const start=rollingYearsStart(today,2),window=flights.filter(f=>within(f,start,today)&&upper(f.regulatoryCategory)==="SAILPLANE"),eligible=window.filter(experienceRole),tmg=eligible.filter(f=>upper(f.aircraftClass)==="TMG"),training=tmg.filter(f=>upper(f.role)==="DUAL"&&f.instructorSigned&&hasFlightPurpose(f.purposeCode,"SPL_SFCL160_TRAINING")&&flightTime(f)>=60),takeoffs=tmg.reduce((sum,f)=>sum+Math.max(0,f.takeoffsDay)+Math.max(0,f.takeoffsNight),0),landings=tmg.reduce((sum,f)=>sum+Math.max(0,f.landingsDay)+Math.max(0,f.landingsNight),0),check=latestCheck(evidence,"TMG",start,today);
   const requirements=[
     requirement("total-time","Total sailplane flight time",eligible.reduce((sum,f)=>sum+flightTime(f),0)/60,12,"hours"),
     requirement("tmg-time","TMG flight time",tmg.reduce((sum,f)=>sum+flightTime(f),0)/60,6,"hours"),

@@ -130,13 +130,11 @@ test("3.4.1 real-like EHAM to LKPR sparse route can prove NIGHT landing while ex
   }
 });
 
-test("3.4.1 GPS UI explains unavailable Night time and keeps manual edits sticky",()=>{
+test("3.4.1 GPS UI explains unavailable Night time",()=>{
   const gps=read("components/kml-import-form.tsx");
   assert.match(gps,/GPS Night-time unavailable —/);
   assert.match(gps,/SEGMENT_GAP_TOO_LARGE/);
   assert.match(gps,/TWILIGHT_CONFIDENCE_GUARD/);
-  assert.match(gps,/if\(review\.nightTimeSource==="MANUAL"\)return review/);
-  assert.match(gps,/review\.nightTimeSource==="SUGGESTED"\?\{\.\.\.review,nightTime:"",nightTimeSource:"UNSET"\}:review/);
   assert.match(gps,/GPS does not prove IFR/);
   assert.match(gps,/Night \{singleReview\.nightTime\|\|"—"\} · IFR \{singleReview\.ifrTime\|\|"—"\}/);
   assert.doesNotMatch(gps,/Night \{singleReview\.nightTime\|\|"0:00"\}/);

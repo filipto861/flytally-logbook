@@ -10,11 +10,18 @@ export function resolveCategoryPrintRecord<T extends Record<string,unknown>>(row
   return {...row,regulatory_category:resolveRegulatoryAircraftCategory({regulatoryCategory:row.regulatory_category,aircraftClass:row.aircraft_class,evidence:row.evidence})};
 }
 
+/** Logged flight time of one record: the TypeScript form of the definition in docs/REGULATORY.md 1.6. */
 export function categoryPrintLoggedMinutes(row:Record<string,unknown>){
   if(isAuxiliaryLogbookRole(row.role))return 0;
   const category=resolveRegulatoryAircraftCategory({regulatoryCategory:row.regulatory_category,aircraftClass:row.aircraft_class,evidence:row.evidence});
   const block=n(row.block_minutes),air=n(row.air_minutes);
   return (category==="SAILPLANE"||category==="BALLOON")&&air>0?air:block;
+}
+
+/** Recorded landings by day and night. Old rows have only the undivided `starts` count, which counts as day landings, as in Statistics. */
+export function recordedLandings(row:Record<string,unknown>){
+  const day=n(row.landings_day),night=n(row.landings_night);
+  return day+night>0?{day,night}:{day:n(row.starts),night:0};
 }
 
 export function selectCategoryPrintRecords<T extends Record<string,unknown>>(rows:T[],category:LogbookOutputCategory){
@@ -37,15 +44,17 @@ export function categoryPrintMovementCount(row:Record<string,unknown>){
   return n(row.takeoffs_day)+n(row.takeoffs_night);
 }
 
+export const landingCount=(row:Record<string,unknown>)=>{const {day,night}=recordedLandings(row);return day+night};
+
 export function categoryPrintTotals(rows:Array<Record<string,unknown>>):CategoryPrintTotals{
   return rows.reduce<CategoryPrintTotals>((total,row)=>({
-    flights:total.flights+1,
+    flights:total.flights+(isAuxiliaryLogbookRole(row.role)?0:1),
     minutes:total.minutes+categoryPrintLoggedMinutes(row),
     picMinutes:total.picMinutes+(isAuxiliaryLogbookRole(row.role)?0:n(row.pic_minutes)),
     dualMinutes:total.dualMinutes+(isAuxiliaryLogbookRole(row.role)?0:n(row.dual_minutes)),
     instructorMinutes:total.instructorMinutes+(isAuxiliaryLogbookRole(row.role)?0:n(row.instructor_minutes)),
     movements:total.movements+(isAuxiliaryLogbookRole(row.role)?0:categoryPrintMovementCount(row)),
-    landings:total.landings+(isAuxiliaryLogbookRole(row.role)?0:n(row.landings_day)+n(row.landings_night)),
+    landings:total.landings+(isAuxiliaryLogbookRole(row.role)?0:landingCount(row)),
   }),{flights:0,minutes:0,picMinutes:0,dualMinutes:0,instructorMinutes:0,movements:0,landings:0});
 }
 

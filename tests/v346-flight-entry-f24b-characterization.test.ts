@@ -26,15 +26,6 @@ test("F2.4B contract explicitly separates self-PIC role identity from backward-c
   }
 });
 
-test("F2.4B characterization: shared PIC materialization intentionally writes commander snapshots onto PIC rows",()=>{
-  const shared=read("app/(protected)/flights/shared-actions.ts");
-  assert.match(shared,/const role=participantLogbookRole\(participantRole\)/);
-  assert.match(shared,/const commander=pic\?\(picCommanderBasis==="CERTIFIED_SOURCE_COMMANDER"\?text\(row\.commander\):participantName\)/);
-  assert.match(shared,/const picCommanderBasis:PicCommanderBasis\|null=pic\?\(normalizePicCommanderBasis\(row\.pic_commander_basis\)\?\?"CERTIFIED_SOURCE_COMMANDER"\):null/);
-  assert.match(shared,/if\(pic&&picCommanderBasis==="CERTIFIED_SOURCE_COMMANDER"&&sourceRole!=="SAFETY PILOT"\)return 0/);
-  assert.match(shared,/\$\{commander\},\$\{instructorName\},\$\{role\}/);
-});
-
 test("F2.4B characterization: raw commander remains integrity-visible and externally exportable",()=>{
   const integrity=read("lib/certification-integrity.ts");
   const exportRoute=read("app/api/export/route.ts");

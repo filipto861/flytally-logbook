@@ -13,8 +13,8 @@ assert.ok(start>=0,"Restore function not found");
 const restoreBlock=restoreSource.slice(start);
 // Parse both canonical branches, then execute ONLY the historical v20 SQL
 // from the explicit currencyRestore=false branch in the isolated v20 fixture.
-// Runtime transaction now passes the selected restoreQuery as its second query.
-const branches=restoreBlock.match(/const restoreQuery=currencyRestore \? sql`(WITH candidate AS MATERIALIZED[\s\S]*?)`\s*:\s*sql`(WITH candidate AS MATERIALIZED[\s\S]*?)`;\s*const tx=await sql\.transaction\(\[\s*sql`([\s\S]*?)`,\s*restoreQuery\],\{isolationLevel:'ReadCommitted'\}\);const rows=tx\[1\] as Array<\{restored_flight_id:number\|string\}>/);
+// Runtime transaction now passes the selected restoreQuery as its fourth query, after the locks for a shared copy.
+const branches=restoreBlock.match(/const restoreQuery=currencyRestore \? sql`(WITH candidate AS MATERIALIZED[\s\S]*?)`\s*:\s*sql`(WITH candidate AS MATERIALIZED[\s\S]*?)`;\s*const tx=await sql\.transaction\(\[\s*sql`([\s\S]*?)`,[\s\S]*?\n\s*restoreQuery,[\s\S]*?\],\{isolationLevel:'ReadCommitted'\}\);const rows=tx\[3\] as Array<\{restored_flight_id:number\|string\}>/);
 assert.ok(branches,"Both guarded currency and legacy restore SQL and their atomic advisory-lock transaction must exist");
 const [,currencyTagged,tagged,advisory]=branches;
 assert.match(currencyTagged,/price_currency_code,price_currency_minor_units,price_per_hour_decimal/);

@@ -25,3 +25,14 @@ test("audit creation contains all populated visible fields",()=>{
   assert.ok(changes.some(change=>change.field==="registration"&&change.after==="OK-BID"));
   assert.equal(changes.some(change=>change.field==="user_id"),false);
 });
+
+test("audit shows the hourly rate in the currency recorded with it and never assumes one",()=>{
+  const rate=(row:Record<string,unknown>)=>flightAuditChanges(null,row).find(change=>change.field==="price_per_hour")?.after;
+  assert.equal(rate({price_per_hour:1250,price_currency_code:"EUR"}),"1,250 EUR/h");
+  assert.equal(rate({price_per_hour:"4200",price_currency_code:"CZK"}),"4,200 CZK/h");
+  for(const unrecorded of [undefined,null,""])assert.equal(rate({price_per_hour:1250,price_currency_code:unrecorded}),"1,250/h");
+  assert.equal(rate({price_per_hour:null,price_currency_code:"EUR"}),undefined);
+  // The same amount in another currency is a change of the rate.
+  assert.deepEqual(flightAuditChanges({price_per_hour:200,price_currency_code:"EUR"},{price_per_hour:200,price_currency_code:"USD"}),
+    [{field:"price_per_hour",label:"Hourly rate",before:"200 EUR/h",after:"200 USD/h"}]);
+});

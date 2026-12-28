@@ -49,7 +49,7 @@ test("flight list wires the SQL cost columns into the summary in the right order
   // The aggregation itself is exercised against PostgreSQL in
   // tests/integration/postgres-flight-cost-summary.test.ts. This only guards the wiring.
   assert.match(source,/costSummarySource:\{buckets:x\.summary_cost_groups\?\?\[\],notTracked:n\(x\.summary_cost_not_tracked\),unknown:n\(x\.summary_cost_unknown\),invalid:n\(x\.summary_cost_invalid\)\}/);
-  assert.match(page,/presentFlightCostSummary\(result\.costSummarySource\.buckets,result\.summary\.flights,result\.costSummarySource\.notTracked,result\.costSummarySource\.unknown,result\.costSummarySource\.invalid\)/);
+  assert.match(page,/presentFlightCostSummary\(result\.costSummarySource\.buckets,result\.total,result\.costSummarySource\.notTracked,result\.costSummarySource\.unknown,result\.costSummarySource\.invalid\)/);
 });
 
 test("Statistics groups flight costs after individual per-flight rounding and split, not before",()=>{

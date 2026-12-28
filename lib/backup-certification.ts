@@ -1,6 +1,7 @@
 import { verifyFlightCertification,verifyFstdCertification } from "./certification-integrity.ts";
 import { verificationCryptographicStatus } from "./authority-verification.ts";
 import type { BackupRow,PortableBackup } from "./portable-backup.ts";
+import { voidedRevisionSnapshot } from "./voided-revision.ts";
 
 const text=(value:unknown)=>String(value??"").trim();
 const number=(value:unknown)=>Number(value||0);
@@ -30,6 +31,15 @@ function assertVerificationEvidence(backup:PortableBackup,sourceUserId:number){
   }
 }
 
+/** Entries outlive their flight, so each one is checked against its own server signature and not against the flight. */
+function assertVerificationHistory(backup:PortableBackup){
+  for(const entry of backup.flight_verification_history??[]){
+    const id=String(entry.id??"?"),status=text(entry.status).toLowerCase(),signature=text(entry.server_signature);
+    if((status==="signed"||status==="revoked")&&!signature)throw new Error(`Signature history entry ${id} is ${status} but has no server signature.`);
+    if(signature){const result=verificationCryptographicStatus(entry);if(result!=="verified")throw new Error(`Signature history entry ${id} failed HMAC verification (${result}).`)}
+  }
+}
+
 function assertVoidedCertificationEvidence(backup:PortableBackup,sourceUserId:number){
   if(Number(backup.version)<13)return;
   for(const tombstone of backup.voided_certified_flights??[]){
@@ -39,8 +49,8 @@ function assertVoidedCertificationEvidence(backup:PortableBackup,sourceUserId:nu
     const result=verifyFlightCertification(candidate,sourceUserId);if(result.status!=="verified")throw new Error(`Voided certified flight ${id} failed fingerprint verification (${result.status}).`);
   }
   for(const revision of backup.voided_flight_certified_revisions??[]){
-    const id=String(revision.id??"?"),snapshot=object(revision.snapshot_data),revisionNumber=Math.max(1,number(revision.revision_number)||1);
-    if(number(snapshot.user_id)!==sourceUserId||Math.max(1,number(snapshot.record_revision)||1)!==revisionNumber)throw new Error(`Voided certified revision ${id} does not match its protected snapshot identity.`);
+    const id=String(revision.id??"?"),snapshot=voidedRevisionSnapshot(revision,(backup.voided_certified_flights??[]).find(row=>String(row.id??"")===String(revision.voided_flight_id??"")));
+    if(!snapshot||number(snapshot.user_id)!==sourceUserId)throw new Error(`Voided certified revision ${id} does not match its protected snapshot identity.`);
     const candidate={...snapshot,certification_hash:text(revision.certification_hash),certification_version:number(revision.certification_version)||1};
     const result=verifyFlightCertification(candidate,sourceUserId);if(result.status!=="verified")throw new Error(`Voided certified revision ${id} failed fingerprint verification (${result.status}).`);
   }
@@ -66,6 +76,6 @@ export function validateBackupCertificationHistory(backup:PortableBackup,current
   let certifiedFlights=0,certifiedFstd=0;
   for(const flight of backup.flights){const revisions=flightRevisionMap.get(String(flight.id??""))??[];assertCompleteRevisionChain(flight,revisions,"flight");const certified=Boolean(text(flight.certified_at)),hash=text(flight.certification_hash);if(certified){certifiedFlights++;const result=verifyFlightCertification(flight,sourceUserId);if(result.status!=="verified")throw new Error(`Certified flight ${String(flight.id??"?")} failed fingerprint verification (${result.status}).`)}else if(hash)throw new Error(`Flight ${String(flight.id??"?")} is not certified but still contains a certification fingerprint.`);for(const revision of revisions){const snapshot=object(revision.snapshot_data),revisionNumber=number(revision.revision_number);if(number(snapshot.id)!==number(flight.id)||number(snapshot.user_id)!==sourceUserId||number(snapshot.record_revision||1)!==revisionNumber)throw new Error(`Flight ${String(flight.id??"?")} revision ${revisionNumber} does not match its archived snapshot identity.`);const candidate={...snapshot,certification_hash:text(revision.certification_hash),certification_version:number(revision.certification_version)||1};const result=verifyFlightCertification(candidate,sourceUserId);if(result.status!=="verified")throw new Error(`Flight ${String(flight.id??"?")} revision ${revisionNumber} failed fingerprint verification (${result.status}).`)}}
   for(const session of backup.fstd_sessions){const revisions=fstdRevisionMap.get(String(session.id??""))??[];assertCompleteRevisionChain(session,revisions,"FSTD");const certified=Boolean(text(session.certified_at)),hash=text(session.certification_hash);if(certified){certifiedFstd++;const result=verifyFstdCertification(session,sourceUserId);if(result.status!=="verified")throw new Error(`Certified FSTD session ${String(session.id??"?")} failed fingerprint verification (${result.status}).`)}else if(hash)throw new Error(`FSTD session ${String(session.id??"?")} is not certified but still contains a certification fingerprint.`);for(const revision of revisions){const snapshot=object(revision.snapshot_data),revisionNumber=number(revision.revision_number);if(number(snapshot.id)!==number(session.id)||number(snapshot.user_id)!==sourceUserId||number(snapshot.record_revision||1)!==revisionNumber)throw new Error(`FSTD session ${String(session.id??"?")} revision ${revisionNumber} does not match its archived snapshot identity.`);const candidate={...snapshot,certification_hash:text(revision.certification_hash),certification_version:number(revision.certification_version)||1};const result=verifyFstdCertification(candidate,sourceUserId);if(result.status!=="verified")throw new Error(`FSTD session ${String(session.id??"?")} revision ${revisionNumber} failed fingerprint verification (${result.status}).`)}}
-  assertVerificationEvidence(backup,sourceUserId);assertVoidedCertificationEvidence(backup,sourceUserId);
+  assertVerificationEvidence(backup,sourceUserId);assertVerificationHistory(backup);assertVoidedCertificationEvidence(backup,sourceUserId);
   return{certifiedFlights,flightRevisions:backup.flight_certified_revisions.length,certifiedFstd,fstdRevisions:backup.fstd_certified_revisions.length};
 }

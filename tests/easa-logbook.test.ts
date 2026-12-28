@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {allocatedFunctionTimes,defaultEngineType,durationMinutes,formatEasaDuration} from "../lib/easa-logbook.ts";
+import {allocatedFunctionTimes,defaultEngineType,formatEasaDuration} from "../lib/easa-logbook.ts";
+import {parseDurationInput} from "../lib/duration-input.ts";
 
-test("EASA duration fields accept H:MM and remain bounded",()=>{
-  assert.equal(durationMinutes("1:25"),85);
-  assert.equal(durationMinutes("99:00"),1440);
+test("EASA duration fields accept H:MM and refuse more than 24 hours",()=>{
+  assert.deepEqual(parseDurationInput("1:25","Night time"),{minutes:85});
+  assert.deepEqual(parseDurationInput("24:00","Night time"),{minutes:1440});
+  assert.deepEqual(parseDurationInput("99:00","Night time"),{error:"Night time cannot exceed 24 hours."});
   assert.equal(formatEasaDuration(85),"1:25");
 });
 

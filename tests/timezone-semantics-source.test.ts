@@ -16,15 +16,12 @@ test("saveable calendar authority stays separate from resilient display timezone
 });
 
 test("settings validates timezone before any account settings transaction",()=>{
-  const actions=read("app/(protected)/profile/actions.ts"),page=read("app/(protected)/profile/page.tsx");
-  const account=actions.slice(actions.indexOf("export async function saveAccountSettings"),actions.indexOf("// Legacy licence actions"));
+  const actions=read("app/(protected)/profile/actions.ts");
+  const account=actions.slice(actions.indexOf("export async function saveAccountSettings"),actions.indexOf("export async function toggleExpiry"));
   const validation=account.indexOf("normalizeSaveableTimeZone");
-  const transaction=account.indexOf("sql.transaction");
+  const transaction=account.indexOf("saveAccountSettingsIfCurrent");
   assert.ok(validation>=0&&transaction>validation,"timezone validation must happen before account settings writes");
-  assert.match(account,/if\(!timezone\)redirect\("\/profile\?settingsError=timezone"\)/);
-  assert.match(page,/settingsError\?:string/);
-  assert.match(page,/Enter a valid named time zone/);
-  assert.match(page,/Numeric offsets such as \+02:00 are not supported/);
+  assert.match(account,/if\(!timezone\)return\{error:"Enter a valid named time zone[^"]*Numeric offsets such as \+02:00 are not supported\."\}/);
 });
 
 test("P1.4 aircraft and rate defaults use strict server calendar authority",()=>{
@@ -49,21 +46,6 @@ test("P1.4 aircraft and rate defaults use strict server calendar authority",()=>
   assert.match(quick,/name="initial_valid_from" value=\{initialRateDate\}/);
   assert.doesNotMatch(quick,/timeZone:"Europe\/Prague"|const today=|new Date\(\)/);
 });
-
-test("P1.4 rejects a rate-bearing aircraft save before persistence when the effective date is invalid",()=>{
-  const actions=read("app/(protected)/database/actions.ts");
-  const start=actions.indexOf("async function persistAircraft");
-  const end=actions.indexOf("export async function saveAircraft",start);
-  const persist=actions.slice(start,end);
-  const validation=persist.indexOf("initialRateDateError");
-  const transaction=persist.indexOf("await sql.transaction(queries)");
-
-  assert.ok(validation>=0&&transaction>validation,"initial rate date validation must happen before the aircraft/rate transaction");
-  assert.match(persist,/if\(initialRateError\)return\{ok:false,message:initialRateError\}/);
-  assert.match(persist,/if\(initialPrice!==null&&initialPrice>0\)queries\.push\(sql`INSERT INTO rates/);
-  assert.doesNotMatch(persist,/initialPrice!==null&&initialPrice>0&&validIsoDate\(validFrom\)/);
-});
-
 
 test("P1.5 active GPS timestamp consumers stay on UTC authority",()=>{
   const kml=read("lib/kml.ts");

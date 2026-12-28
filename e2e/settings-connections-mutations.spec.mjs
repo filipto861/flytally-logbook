@@ -64,6 +64,9 @@ test("connection acceptance disables duplicate submit and persists",async({page}
 });
 
 
+// The name decides who is PIC in later specs, so it goes back to the fixture value also after a failure.
+test.afterAll(()=>{if(process.env.FLYTALLY_AUTH_BROWSER==="1")resetAccountSettingsFixture()});
+
 test("account settings transaction disables duplicate submit and persists both records",async({page})=>{
   test.skip(!authenticatedBrowser,"Authenticated transaction smoke requires the isolated CI database.");
   resetAccountSettingsFixture();
@@ -101,6 +104,10 @@ test("account settings transaction disables duplicate submit and persists both r
   await page.getByLabel("Time zone").fill("+02:00");
   await page.getByRole("button",{name:"Save changes"}).click();
   await expect(page.getByText("Enter a valid named time zone")).toBeVisible();
+  // The refused values stay in the form, and nothing of them is stored.
+  await expect(page.locator('input[name="display_name"]')).toHaveValue("Must Not Persist");
+  await expect(page.getByLabel("Time zone")).toHaveValue("+02:00");
+  await page.reload();
   await expect(page.locator('input[name="display_name"]')).toHaveValue("Browser Transaction Pilot");
   await expect(page.getByLabel("Time zone")).toHaveValue("Europe/Prague");
 });

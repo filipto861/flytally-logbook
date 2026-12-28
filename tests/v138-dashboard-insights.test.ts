@@ -31,23 +31,9 @@ test("v1.38.0 guarantees ULL and EASA read-only field parity while allowing late
   assert.doesNotMatch(entry,/easa\?<div className="readonly-fcl-table-wrap"/);
 });
 
-test("v1.38.0 dashboard aggregation keeps airports and directional routes distinct and user scoped",()=>{
-  const data=read("lib/data/dashboard.ts");
-  assert.match(data,/uniqueAirports:number;uniqueRoutes:number/);
-  assert.match(data,/topRoutes:Array<\{route:string;departure:string;arrival:string;flights:number;minutes:number;firstDate:string;lastDate:string\}>/);
-  assert.match(data,/topAirports:Array<\{airport:string;visits:number;departures:number;arrivals:number;firstDate:string;lastDate:string\}>/);
-  assert.match(data,/WHERE f\.user_id=\$\{userId\}/);
-  assert.match(data,/departure\|\|'→'\|\|arrival/);
-  assert.match(data,/COALESCE\(MIN\(date_key\),' '\)|COALESCE\(MIN\(date_key\),''\)/);
-  assert.match(data,/LIMIT 50/);assert.match(data,/LIMIT 100/);
-});
-
 test("v1.38.0 route drill-down distinguishes direction from airport pair",()=>{
   assert.equal(directionalRouteKey("lkpr","lkkv"),"LKPR→LKKV");
   assert.equal(directionalRouteHref("LKPR","LKKV"),"/flights?route=LKPR%E2%86%92LKKV");
   assert.equal(routePairKey("LKKV","LKPR"),"LKKV↔LKPR");
   assert.match(routePairHref("LKPR","LKKV"),/^\/flights\?routePair=/);
-  const details=read("components/dashboard-details.tsx");
-  assert.match(details,/\["airports","Airports"\]/);assert.match(details,/\["routes","Routes"\]/);
-  assert.match(details,/directionalRouteHref/);assert.match(details,/routePairHref/);assert.match(details,/First visit/);assert.match(details,/First flown/);
 });

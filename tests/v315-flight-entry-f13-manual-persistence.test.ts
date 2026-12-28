@@ -21,7 +21,6 @@ const gps=actionBlock("importKmlFlight","updateFlight");
 const update=actionBlock("updateFlight","saveFlightExpenses");
 
 test("F1.3 keeps parseFlightInput as the Manual compatibility boundary",()=>{
-  assert.match(parser,/export function parseFlightInput\(form:FormData,options:[\s\S]*return normalizeFlightDraft\(manualFlightCandidate\(form,options\.existingPurposeCodes\?\?\[\]\)\)/);
   for(const [name,block] of [["create",create],["update",update]] as const){
     assert.equal((block.match(/parseFlightInput\(form(?:,\{existingPurposeCodes\})?\)/g)||[]).length,1,name);
     assert.equal((block.match(/parseFlightExpenses\(form\)/g)||[]).length,1,name);
@@ -35,8 +34,9 @@ test("F1.3 Manual actions do not re-read semantic flight fields from FormData af
   const createGets=[...create.matchAll(/form\.get(?:All)?\("([^"]+)"/g)].map(match=>match[1]);
   const updateGets=[...update.matchAll(/form\.get(?:All)?\("([^"]+)"/g)].map(match=>match[1]);
   assert.deepEqual(createGets,["intent"]);
+  // The version of the expense list only decides whether the save may proceed.
   // Intent is workflow metadata, not a semantic FlightInput field; only the explicit certification branch may read it.
-  assert.deepEqual(updateGets,["intent"]);
+  assert.deepEqual(updateGets,["expensesVersion","intent"]);
   assert.match(update,/if\(String\(form\.get\("intent"\)\|\|"draft"\)==="certify"\)/);
   assert.doesNotMatch(actions,/function connectedPicSelection/);
   assert.match(actions,/resolveSafetyPilotPicForSave\(\{sourceUserId:userId,role:f\.role,evidence:f\.evidence,commander:f\.commander,form\}\)/);
@@ -93,10 +93,10 @@ test("F2.3 preserves connected Actual-PIC validation and child-link semantics th
 });
 
 test("F1.3 preserves create duplicate protection from normalized identity",()=>{
-  assert.match(create,/flightFingerprint\(userId,\{date:f\.date,registration:f\.registration,offBlock:f\.offBlock,departure,arrival\}\)/);
+  assert.match(create,/flightFingerprint\(userId,\{date:f\.date,registration:f\.registration,offBlock:f\.offBlock,takeoff:f\.takeoff,departure,arrival\}\)/);
   assert.match(create,/pg_advisory_xact_lock\(hashtextextended\(\$\{fingerprint\},0\)\)/);
   assert.match(create,/AND NOT EXISTS\(SELECT 1 FROM flights WHERE user_id=\$\{userId\} AND date::text=\$\{f\.date\}/);
-  assert.match(create,/This flight already exists\. Duplicate submission was blocked\./);
+  assert.match(create,/return\{error:ALREADY_SAVED_FLIGHT,/);
 });
 
 test("F1.3 preserves update lock, correction and stored-price boundaries",()=>{

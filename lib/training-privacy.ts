@@ -1,6 +1,8 @@
 import "server-only";
 
 import { createTrainingPrivacyErasureAssertion } from "@/lib/auth/training-identity";
+import { sql } from "@/lib/db";
+import { ensureV290Schema } from "@/lib/v290-schema";
 
 function trainingOrigin():URL{
   const configured=process.env.TRAINING_APP_URL?.trim();
@@ -8,6 +10,18 @@ function trainingOrigin():URL{
   const url=new URL(configured);
   if(process.env.NODE_ENV==="production"&&url.protocol!=="https:")throw new Error("TRAINING_APP_URL must use HTTPS in production.");
   return url;
+}
+
+/**
+ * Whether Training must confirm its erasure before the account is deleted. Logbook does not record who used
+ * Training, so with a connected Training app the answer is always yes. Without one there is nobody to ask, and
+ * only a Training entitlement of the pilot's own (also an expired or revoked one) still blocks the deletion.
+ */
+export async function trainingErasureRequired(userId:number):Promise<boolean>{
+  if(process.env.TRAINING_APP_URL?.trim())return true;
+  await ensureV290Schema();
+  const own=await sql`SELECT 1 FROM account_entitlements WHERE user_id=${userId} AND entitlement_key='training.access' LIMIT 1`;
+  return Boolean(own[0]);
 }
 
 /**

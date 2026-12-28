@@ -1,6 +1,8 @@
 import "server-only";
 import { sql } from "@/lib/db";
-import { flightEnvelope,landingCount,localParts } from "@/lib/kml";
+import { flightEnvelope,localParts } from "@/lib/kml";
+import { missingTimeText } from "@/lib/gps-flight-detection";
+import { detectTrackFlight } from "@/lib/track-airfields";
 import { getFlightTracks,type MapTrack } from "@/lib/data/tracks";
 import type { KmlPoint } from "@/lib/track-processing";
 
@@ -22,6 +24,10 @@ export type FlightGpsInference={
   landing:string;
   onBlock:string;
   landings:number;
+  /** Possible landings that are not in `landings`. */
+  possibleLandings:number;
+  /** Why times are blank. */
+  notes:string[];
 };
 
 export type FlightTrackReview={tracks:MapTrack[];inference:FlightGpsInference|null};
@@ -58,8 +64,10 @@ export async function getFlightTrackReview(userId:number,flightId:number):Promis
   const row=rows[0],points=rawPoints(row?.coordinates_json);
   if(!row||points.length<2)return{tracks,inference:null};
   try{
-    const envelope=flightEnvelope(points),off=localParts(envelope.offBlockUtc),takeoff=localParts(envelope.takeoffUtc),landing=localParts(envelope.landingUtc),on=localParts(envelope.onBlockUtc);
-    if(!off||!takeoff||!landing||!on)return{tracks,inference:null};
-    return{tracks,inference:{trackId:Number(row.id),offBlock:off.time,takeoff:takeoff.time,landing:landing.time,onBlock:on.time,landings:landingCount(points)}};
+    const movement=flightEnvelope(points);
+    if(!localParts(movement.takeoffUtc)||!localParts(movement.landingUtc))return{tracks,inference:null};
+    const flight=await detectTrackFlight(userId,points),time=(iso:string|null)=>localParts(iso)?.time??"",{envelope}=flight;
+    const notes=[flight.takeoffMissing&&missingTimeText("take-off",flight.takeoffMissing),flight.landingMissing&&missingTimeText("landing",flight.landingMissing)].filter((note):note is string=>Boolean(note));
+    return{tracks,inference:{trackId:Number(row.id),offBlock:time(envelope.offBlockUtc),takeoff:time(envelope.takeoffUtc),landing:time(envelope.landingUtc),onBlock:time(envelope.onBlockUtc),landings:1+flight.touches.length,possibleLandings:flight.possible.length,notes}};
   }catch{return{tracks,inference:null}}
 }

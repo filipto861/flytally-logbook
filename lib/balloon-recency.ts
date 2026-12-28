@@ -1,5 +1,7 @@
 import type { RecencyEvaluation,RecencyRequirement } from "./recency-engine.ts";
 import { rollingYearsStart } from "./recency-engine.ts";
+import { hasFlightPurpose } from "./flight-purpose.ts";
+import { isCommandRole,isSupervisedRole,recencyRole } from "./recency-role.ts";
 
 export type BalloonClass="HOT_AIR_BALLOON"|"GAS_BALLOON"|"HOT_AIR_AIRSHIP"|"MIXED_BALLOON";
 export type BalloonGroup="A"|"B"|"C"|"D"|"";
@@ -30,13 +32,13 @@ const slug=(value:string)=>upper(value).toLowerCase().replace(/[^a-z0-9]+/g,"-")
 const requirement=(id:string,label:string,current:number,target:number,unit:"hours"|"count"):RecencyRequirement=>({id,label,current:rounded(current),target,unit,met:current>=target});
 const within=(date:string,start:string,today:string)=>date>=start&&date<=today;
 const classMatch=(value:string,balloonClass:string)=>upper(value)===upper(balloonClass);
-const signedSupervised=(flight:BalloonFlight)=>["DUAL","SOLO"].includes(upper(flight.role))&&flight.instructorSigned;
-const eligibleExperience=(flight:BalloonFlight)=>upper(flight.role)==="PIC"||signedSupervised(flight);
+const signedSupervised=(flight:BalloonFlight)=>isSupervisedRole(flight.role)&&flight.instructorSigned;
+const eligibleExperience=(flight:BalloonFlight)=>recencyRole(flight.role)==="PIC"||signedSupervised(flight);
 const flightHours=(flights:BalloonFlight[])=>flights.reduce((sum,flight)=>sum+Math.max(0,flight.airMinutes),0)/60;
 const movementPairs=(flights:BalloonFlight[])=>Math.min(flights.reduce((sum,flight)=>sum+Math.max(0,flight.takeoffs),0),flights.reduce((sum,flight)=>sum+Math.max(0,flight.landings),0));
 const duration=(hours:number)=>{const mins=Math.max(0,Math.ceil(hours*60));return`${Math.floor(mins/60)}:${String(mins%60).padStart(2,"0")}`};
 const missing=(requirements:RecencyRequirement[])=>requirements.filter(item=>!item.met).map(item=>`${item.label}: ${item.unit==="hours"?duration(item.target-item.current):Math.max(0,Math.ceil(item.target-item.current))} remaining`).join(" · ");
-const latestTraining=(flights:BalloonFlight[],balloonClass:string,start:string,today:string)=>flights.filter(flight=>within(flight.date,start,today)&&classMatch(flight.balloonClass,balloonClass)&&upper(flight.regulatoryCategory)==="BALLOON"&&upper(flight.purposeCode)==="BPL_BFCL160_TRAINING"&&flight.instructorSigned).sort((a,b)=>b.date.localeCompare(a.date))[0];
+const latestTraining=(flights:BalloonFlight[],balloonClass:string,start:string,today:string)=>flights.filter(flight=>within(flight.date,start,today)&&classMatch(flight.balloonClass,balloonClass)&&upper(flight.regulatoryCategory)==="BALLOON"&&hasFlightPurpose(flight.purposeCode,"BPL_BFCL160_TRAINING")&&flight.instructorSigned).sort((a,b)=>b.date.localeCompare(a.date))[0];
 const latestCheck=(evidence:BalloonProficiencyEvidence[],balloonClass:string,start:string,today:string)=>evidence.filter(item=>classMatch(item.balloonClass,balloonClass)&&within(item.date,start,today)).sort((a,b)=>b.date.localeCompare(a.date))[0];
 const validGroup=(value:unknown):BalloonGroup=>["A","B","C","D"].includes(upper(value))?upper(value) as BalloonGroup:"";
 const sourceIds=(flights:BalloonFlight[])=>[...new Set(flights.map(flight=>Number(flight.id)||0).filter(Boolean))].join(",");
@@ -52,7 +54,7 @@ export function evaluateBplAdditionalClass(flights:BalloonFlight[],today:string,
 }
 
 export function evaluateBplTetheredRating(flights:BalloonFlight[],today:string):RecencyEvaluation{
-  const start48=rollingYearsStart(today,4),eligible=flights.filter(flight=>within(flight.date,start48,today)&&upper(flight.regulatoryCategory)==="BALLOON"&&upper(flight.balloonClass)==="HOT_AIR_BALLOON"&&upper(flight.balloonOperation)==="TETHERED"&&flight.airMinutes>0&&Math.min(Math.max(0,flight.takeoffs),Math.max(0,flight.landings))>0&&(["PIC","FI","INSTRUCTOR","EXAMINER"].includes(upper(flight.role))||signedSupervised(flight))),requirements=[requirement("tethered-flight","Tethered hot-air balloon flight",eligible.length,1,"count")],current=requirements[0].met,latest=[...eligible].sort((a,b)=>b.date.localeCompare(a.date))[0];
+  const start48=rollingYearsStart(today,4),eligible=flights.filter(flight=>within(flight.date,start48,today)&&upper(flight.regulatoryCategory)==="BALLOON"&&upper(flight.balloonClass)==="HOT_AIR_BALLOON"&&upper(flight.balloonOperation)==="TETHERED"&&flight.airMinutes>0&&Math.min(Math.max(0,flight.takeoffs),Math.max(0,flight.landings))>0&&(isCommandRole(flight.role)||signedSupervised(flight))),requirements=[requirement("tethered-flight","Tethered hot-air balloon flight",eligible.length,1,"count")],current=requirements[0].met,latest=[...eligible].sort((a,b)=>b.date.localeCompare(a.date))[0];
   return{id:"bpl-tethered-bfcl200",code:"BFCL.200",title:"Tethered hot-air balloon",status:current?"current":"not-current",badge:current?"CURRENT":"NOT CURRENT",summary:current?`Tethered privilege current${latest?` · latest flight ${latest.date}`:""}`:"No qualifying tethered flight in the preceding 48 months",windowLabel:"Tethered rating · preceding 48 months",requirements,note:"If recency lapses, BFCL.200 requires a tethered flight dual or supervised solo under FI(B) supervision before exercising the privilege again. Ground-only tether activity is not counted as a flight.",meta:{balloonClass:"HOT_AIR_BALLOON",tetheredRating:true,evidenceFlightIds:sourceIds(eligible)}};
 }
 

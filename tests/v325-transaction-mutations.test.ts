@@ -26,10 +26,7 @@ test("v3.2 U6 local transaction parser requires a left identifier boundary befor
 });
 
 test("v3.2 U6 browser fixture supports settings and connection updates",()=>{
-  const bootstrap=read("tooling/bootstrap-browser-smoke-db.mjs");
   const helper=read("e2e/browser-db.mjs");
-  assert.match(bootstrap,/updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW\(\)/);
-  assert.match(bootstrap,/CREATE TABLE connection_audit_log/);
   assert.match(helper,/resetAccountSettingsFixture/);
   assert.match(helper,/resetConnectionManagerFixture/);
   assert.match(helper,/DELETE FROM connection_audit_log/);

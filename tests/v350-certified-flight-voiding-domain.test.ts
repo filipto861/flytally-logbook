@@ -57,7 +57,7 @@ test("3.5.0 M2 supersedes pending workflow, revokes shares, binds provenance and
   assert.match(service,/UPDATE flight_public_shares[\s\S]*revoked_at=COALESCE/);
   assert.match(service,/UPDATE flight_source_provenance[\s\S]*source_voided_flight_id=v\.id/);
   assert.match(service,/UPDATE user_notifications[\s\S]*read_at=COALESCE/);
-  assert.match(service,/await refreshRecencySnapshot\(userId\)/);
+  assert.match(service,/await refreshRecencyAfter\("void",userId\)/);
 });
 
 test("3.5.0 M5 notification history cannot retain dead source-workflow links after void",()=>{

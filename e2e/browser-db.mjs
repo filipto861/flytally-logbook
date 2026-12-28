@@ -84,19 +84,6 @@ export function resetConnectionManagerFixture(){
 
 export function resetIntelligentReviewFormScopeFixture(){
   runBrowserSql(`
-    CREATE TABLE IF NOT EXISTS airports(
-      id BIGSERIAL PRIMARY KEY,
-      user_id BIGINT NOT NULL DEFAULT 0,
-      ident TEXT NOT NULL,
-      name TEXT NOT NULL DEFAULT '',
-      latitude_deg DOUBLE PRECISION,
-      longitude_deg DOUBLE PRECISION,
-      elevation_ft DOUBLE PRECISION,
-      active INTEGER NOT NULL DEFAULT 1,
-      closed INTEGER NOT NULL DEFAULT 0,
-      source TEXT NOT NULL DEFAULT ''
-    );
-    ALTER TABLE airports ADD COLUMN IF NOT EXISTS elevation_ft DOUBLE PRECISION;
     DELETE FROM flights WHERE user_id=9001 AND id IN (9911,9912,9913);
     DELETE FROM aircraft WHERE user_id=9001 AND registration='OK-HST1';
     INSERT INTO aircraft(user_id,registration,aircraft_type,aircraft_make,aircraft_model,aircraft_class,regulatory_category,evidence,default_role,billing_basis,default_price_per_hour,active)
@@ -225,7 +212,6 @@ export function mutateF35ProfileAfterRender(){
 
 export function resetF24VerificationFixture(){
   runBrowserSql(`
-    ALTER TABLE flight_participations ADD COLUMN IF NOT EXISTS approval_id BIGINT;
     UPDATE users SET display_name='Browser Instructor' WHERE id=9002;
     UPDATE pilot_connections
     SET relationship='pilot',status='accepted',requester_label='friend',recipient_label='instructor',
@@ -257,6 +243,17 @@ export function resetF24VerificationFixture(){
     );
   `);
   signCertifiedBrowserFixture(9904);
+}
+
+/** A certified DUAL flight of its own for every run: the signature history of a flight can never be cleared. */
+export function newSignatureHistoryFlight(){
+  resetF24VerificationFixture();
+  const id=Number(browserSqlScalar("SELECT COALESCE(MAX(id),99049)+1 FROM flights WHERE id BETWEEN 99050 AND 99099"));
+  const columns=browserSqlScalar("SELECT string_agg(quote_ident(column_name),',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='public' AND table_name='flights' AND column_name<>'id'");
+  const values=columns.replace(/\bcertification_hash\b/,"'PENDING_FIXTURE_SIGNATURE'");
+  runBrowserSql(`INSERT INTO flights(id,${columns}) SELECT ${id},${values} FROM flights WHERE id=9904;`);
+  signCertifiedBrowserFixture(id);
+  return id;
 }
 
 export function resetSafetyPilotPicFixture(){
@@ -301,11 +298,12 @@ function browserFixtureCertification(mode,row){
   return String(result.stdout??"").trim();
 }
 
-// Canonical signing for the two exact, disposable browser-only certified fixtures.
+// Canonical signing for the exact, disposable browser-only certified fixtures:
+// 9903, 9904 and the signature history flights 99050 to 99099.
 // Backup/restore exercises the whole account; even unrelated certified fixtures
 // must carry a verifiable hash, not merely look like certified records.
 function signCertifiedBrowserFixture(flightId){
-  if(flightId!==9903&&flightId!==9904)throw new Error("Unexpected signed browser fixture ID");
+  if(flightId!==9903&&flightId!==9904&&!(flightId>=99050&&flightId<=99099))throw new Error("Unexpected signed browser fixture ID");
   const rowSql=`SELECT row_to_json(f)::text FROM flights f WHERE id=${flightId} AND user_id=9001`;
   const unsignedRow=JSON.parse(browserSqlScalar(rowSql));
   const signature=browserFixtureCertification("sign",unsignedRow);
@@ -353,6 +351,8 @@ export function resetSafetyPilotPicInviteFixture(){
 export function resetE14LegacyTaskFixture(){
   runBrowserSql(`
     UPDATE users SET display_name='Browser Friend' WHERE id=9002;
+    -- A shared flight can be reviewed only while the two pilots are connected.
+    UPDATE pilot_connections SET status='accepted',accepted_at=NOW(),updated_at=NOW() WHERE id=7001;
   `);
   runBrowserFlightFixtureCleanup(`
     DELETE FROM flight_participations WHERE id=9915 OR source_flight_id IN (9914,9915);
@@ -383,7 +383,7 @@ export function resetE14LegacyTaskFixture(){
       id,source_flight_id,source_user_id,participant_user_id,participant_role,
       source_revision,source_hash,status
     ) VALUES(
-      9915,9915,9002,9001,'COPILOT',1,'browser-e14-shared-hash','pending'
+      9915,9915,9002,9001,'OBSERVER',1,'browser-e14-shared-hash','pending'
     );
   `);
 }
@@ -393,6 +393,7 @@ export function clearE14LegacyTaskFixture(){
     DELETE FROM flight_participations WHERE id=9915 OR source_flight_id IN (9914,9915);
     DELETE FROM flights WHERE id IN (9914,9915);
   `);
+  runBrowserSql("UPDATE pilot_connections SET status='pending',accepted_at=NULL,updated_at=NOW() WHERE id=7001;");
 }
 
 export function revokeSafetyPilotPicInviteConnectionFixture(){

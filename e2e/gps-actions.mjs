@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { ensureDetailsOpen } from "./browser-actions.mjs";
+import { ensureDetailsOpen,expectPilotFlyingUnanswered } from "./browser-actions.mjs";
 
 export async function openGpsFlightContext(gpsForm){
   await ensureDetailsOpen(gpsForm.locator("details.gps-flight-context"));
@@ -44,6 +44,6 @@ export async function completeF43GpsPart(gpsForm,index,{offBlock,takeoff,landing
   await starts.fill(total);
   await gpsForm.locator('input[name="part_'+index+'_landingsDay"]').fill(total);
   await gpsForm.locator('input[name="part_'+index+'_landingsNight"]').fill("0");
-  await expect(gpsForm.locator('input[name="part_'+index+'_movementEvidenceRecorded"]')).not.toBeChecked();
+  await expectPilotFlyingUnanswered(gpsForm,"part_"+index+"_movementEvidenceRecorded");
   await gpsForm.locator('textarea[name="part_'+index+'_note"]').fill(note);
 }

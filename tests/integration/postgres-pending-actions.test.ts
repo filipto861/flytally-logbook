@@ -45,10 +45,11 @@ before(()=>{
     CREATE TABLE instructor_flight_approvals(id BIGSERIAL PRIMARY KEY,flight_id BIGINT NOT NULL,student_user_id BIGINT NOT NULL,instructor_user_id BIGINT NOT NULL,status TEXT NOT NULL,record_revision INTEGER NOT NULL,flight_hash TEXT);
 
     INSERT INTO flights VALUES
-      (100,41,NOW(),1,'h1'),(101,41,NOW(),2,'new-hash'),(200,44,NOW(),1,'h2'),(201,44,NOW(),1,'h3');
+      (100,43,NOW(),1,'h1'),(101,43,NOW(),2,'new-hash'),(102,41,NOW(),1,'h4'),(200,44,NOW(),1,'h2'),(201,44,NOW(),1,'h3');
     INSERT INTO flight_participations(source_flight_id,source_user_id,participant_user_id,participant_role,source_revision,source_hash,status) VALUES
-      (100,41,42,'PAX',1,'h1','pending'),
-      (101,41,42,'PAX',1,'old-hash','pending'),
+      (100,43,42,'PAX',1,'h1','pending'),
+      (101,43,42,'PAX',1,'old-hash','pending'),
+      (102,41,42,'PAX',1,'h4','pending'),
       (201,44,42,'INSTRUCTOR',1,'h3','pending');
     INSERT INTO pilot_connections(requester_user_id,recipient_user_id,status) VALUES
       (41,42,'pending'),
@@ -73,5 +74,5 @@ test("v2.2 pending-action count follows authoritative workflow state",{skip:!ena
   const rendered=render(query,{userId:42});
   const result=rawPsql(`SET search_path TO ${quotedSchema};\n${rendered}`);
   assert.equal(result.status,0,result.stderr||result.stdout);
-  assert.equal(Number(result.stdout.trim()),5,"expected current shared flight + canonical instructor participation + incoming connection + connected training signature + non-duplicated legacy approval");
+  assert.equal(Number(result.stdout.trim()),5,"expected current shared flight of a connected pilot + canonical instructor participation + incoming connection + connected training signature + non-duplicated legacy approval");
 });

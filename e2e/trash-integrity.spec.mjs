@@ -193,7 +193,7 @@ test("M0-A browser: signed v13 backup remains checkable while full restore is bl
     const response=await fetch(href,{credentials:"same-origin",cache:"no-store"});
     return {status:response.status,error:response.ok?"":(await response.text()).slice(0,300)};
   },await downloadLink.getAttribute("href"));
-  expect(downloadStatus.status,"Signed v13 browser-origin download GET: "+downloadStatus.error).toBe(200);
+  expect(downloadStatus.status,"Signed browser-origin download GET: "+downloadStatus.error).toBe(200);
   const downloadPromise=page.waitForEvent("download",{timeout:15000});
   await downloadLink.click();
   const downloaded=await downloadPromise;
@@ -202,7 +202,7 @@ test("M0-A browser: signed v13 backup remains checkable while full restore is bl
   const chunks=[];
   for await(const chunk of stream)chunks.push(Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk));
   const backup=JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  expect(backup.version).toBe(13);
+  expect(backup.version).toBe(14);
   expect(backup.integrity.signature_version).toBe(1);
   expect(backup.integrity.server_signature).toMatch(/^[a-fA-F0-9]{64}$/);
   expect(backup.flights.find(row=>Number(row.id)===flightId)?.price_currency_code).toBe("KWD");

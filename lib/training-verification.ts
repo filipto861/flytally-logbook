@@ -25,7 +25,7 @@ export async function upsertInstructorRequest(studentUserId:number,flightId:numb
       AND NOT EXISTS(SELECT 1 FROM flight_verifications v WHERE v.flight_id=f.id AND v.flight_user_id=f.user_id AND v.record_revision=COALESCE(f.record_revision,1) AND v.flight_hash=f.certification_hash AND v.status='signed' AND v.verification_role=CASE WHEN UPPER(COALESCE(f.role,''))='DUAL' THEN 'INSTRUCTOR' ELSE 'SUPERVISING PIC' END)
       AND EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND
         ((c.requester_user_id=${studentUserId} AND c.recipient_user_id=${instructorUserId} AND (c.requester_label='instructor' OR c.relationship='recipient_instructor')) OR
-         (c.recipient_user_id=${studentUserId} AND c.requester_user_id=${instructorUserId} AND (c.recipient_label='instructor' OR c.relationship='requester_instructor'))))
+         (c.recipient_user_id=${studentUserId} AND c.requester_user_id=${instructorUserId} AND (c.recipient_label='instructor' OR c.relationship='requester_instructor'))) FOR SHARE)
     ON CONFLICT(source_flight_id,source_revision,participant_user_id) DO UPDATE SET participant_role='INSTRUCTOR',source_hash=EXCLUDED.source_hash,status='pending',created_at=NOW(),responded_at=NULL,cancelled_at=NULL,superseded_at=NULL,decision_note='',approval_id=NULL
       WHERE flight_participations.status IN ('pending','accepted','declined','cancelled','superseded')
     RETURNING id` as Array<{id:number|string}>;

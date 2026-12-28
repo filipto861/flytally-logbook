@@ -111,8 +111,9 @@ before(()=>{
       verification_name TEXT NOT NULL DEFAULT '',verification_reference TEXT NOT NULL DEFAULT '',
       certified_at TIMESTAMPTZ,certified_by_user_id BIGINT,certification_hash TEXT NOT NULL DEFAULT '',certification_version INTEGER NOT NULL DEFAULT 3,
       locked_at TIMESTAMPTZ,locked_by_user_id BIGINT,record_revision INTEGER NOT NULL DEFAULT 1,correction_reason TEXT NOT NULL DEFAULT '',
-      correction_opened_at TIMESTAMPTZ,correction_opened_by_user_id BIGINT
+      correction_opened_at TIMESTAMPTZ,correction_opened_by_user_id BIGINT,UNIQUE(id,user_id)
     );
+    ${block("CREATE TABLE IF NOT EXISTS flight_connected_crew")};
     ${block("CREATE TABLE IF NOT EXISTS flight_certified_revisions")};
     ${block("CREATE TABLE IF NOT EXISTS voided_certified_flights")};
     ${block("CREATE OR REPLACE FUNCTION logbook_protect_locked_flight()","last")};

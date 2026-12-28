@@ -8,9 +8,9 @@ const read=(file:string)=>fs.readFileSync(path.join(root,file),"utf8");
 
 test("v3.0 U4 makes Save hand off directly to final Logbook review",()=>{
   const actions=read("app/(protected)/flights/actions.ts"),page=read("app/(protected)/flights/new/page.tsx"),form=read("components/flight-form.tsx"),panel=read("components/intelligent-flight-entry-panel.tsx");
-  assert.match(actions,/intent=String\(form\.get\("intent"\)\|\|"draft"\)/);assert.match(actions,/if\(intent==="certify"\)/);assert.match(actions,/redirect\(`\/flights\/\$\{id\}\?certified=1`\)/);
+  assert.match(actions,/intent=String\(form\.get\("intent"\)\|\|"draft"\)/);assert.match(actions,/if\(intent==="certify"\)/);assert.match(actions,/redirect\(`\/flights\/\$\{id\}\?certified=1\$\{/);
   assert.match(actions,/`\/flights\/\$\{id\}\?tab=logbook&saved=1`/);
-  assert.match(actions,/if\(completionIntent==="certify"&&prepared\.length===1\)/);assert.match(actions,/redirect\(`\/flights\/\$\{lastId\}\?certified=1`\)/);assert.match(actions,/redirect\(`\/flights\/\$\{lastId\}\?tab=logbook&saved=1`\)/);
+  assert.match(actions,/if\(completionIntent==="certify"&&prepared\.length===1\)/);assert.match(actions,/redirect\(`\/flights\/\$\{lastId\}\?certified=1\$\{/);assert.match(actions,/redirect\(`\/flights\/\$\{lastId\}\?tab=logbook&saved=1`\)/);
   assert.doesNotMatch(page,/takes you to review before certification/);
   assert.match(form,/Save draft keeps the record editable/);
   assert.match(form,/Save &amp; certify flight/);
@@ -55,7 +55,7 @@ test("flight correction cannot discard a dirty edit by switching workflow tabs w
   assert.match(workspace,/if\(unsaved&&!window\.confirm\([^\n]+\)\)return false/);
   assert.match(workspace,/if\(selectTab\(nextTab\)\)document\.getElementById\(`flight-tab-\$\{nextTab\}`\)\?\.focus\(\)/);
   assert.match(workspace,/unsaved&&!window\.confirm\("You have unsaved flight changes\. Switch tabs and discard them\?"\)/);
-  assert.match(workspace,/if\(unsaved\)setUnsaved\(false\)/);
+  assert.match(workspace,/if\(unsaved\)\{setUnsaved\(false\);window\.dispatchEvent\(new Event\(DISCARD_UNSAVED\)\)\}/);
   assert.match(form,/useFlightEditState\(\)/);
   assert.match(form,/onChangeCapture=\{markFormDirty\}/);
   assert.match(form,/onSubmitCapture=\{beginFormSubmit\}/);

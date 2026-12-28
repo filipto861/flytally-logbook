@@ -4,6 +4,7 @@ import { ensureDatabaseOptimizations } from "@/lib/db-optimization";
 import { countActiveFlightShares, ensureFlightSharingSchema, purgeRevokedFlightShares, revokeAllFlightShares } from "@/lib/flight-sharing";
 import { ensureV290Schema } from "@/lib/v290-schema";
 import { ensurePushSchema } from "@/lib/push-schema";
+import { ensureV300AircraftSharingSchema } from "@/lib/v300-aircraft-sharing-schema";
 
 export type AccountPrivacySummary=Readonly<{
   activePublicShares:number;
@@ -53,14 +54,30 @@ export async function runPrivacyRetentionSweep(){
 }
 
 export async function eraseAccountForPrivacy(userId:number){
-  await Promise.all([ensureDatabaseOptimizations(),ensureFlightSharingSchema(),ensureV290Schema(),ensurePushSchema()]);
+  await Promise.all([ensureDatabaseOptimizations(),ensureFlightSharingSchema(),ensureV290Schema(),ensurePushSchema(),ensureV300AircraftSharingSchema()]);
   const replacement=`deleted-${userId}@flytally.invalid`;
   await sql.transaction([
+    // Orders the deletion against a backup being stored for this account (createStoredBackup).
+    sql`SELECT id FROM users WHERE id=${userId} FOR UPDATE`,
     sql`UPDATE pilot_connections SET status='cancelled',revoked_at=COALESCE(revoked_at,NOW()),updated_at=NOW(),requester_shares_logbook=CASE WHEN requester_user_id=${userId} THEN FALSE ELSE requester_shares_logbook END,recipient_shares_logbook=CASE WHEN recipient_user_id=${userId} THEN FALSE ELSE recipient_shares_logbook END,requester_label=CASE WHEN requester_user_id=${userId} THEN 'Deleted pilot' ELSE requester_label END,recipient_label=CASE WHEN recipient_user_id=${userId} THEN 'Deleted pilot' ELSE recipient_label END WHERE requester_user_id=${userId} OR recipient_user_id=${userId}`,
     sql`UPDATE flight_participations SET status='cancelled',cancelled_at=COALESCE(cancelled_at,NOW()),responded_at=COALESCE(responded_at,NOW()),decision_note='Account deleted.' WHERE status='pending' AND (source_user_id=${userId} OR participant_user_id=${userId})`,
     sql`UPDATE instructor_flight_approvals SET status='cancelled',decided_at=COALESCE(decided_at,NOW()),decision_note='Account deleted.' WHERE status='pending' AND (student_user_id=${userId} OR instructor_user_id=${userId})`,
     sql`UPDATE flight_verifications SET status='cancelled',cancelled_at=COALESCE(cancelled_at,NOW()),decision_note='Account deleted.' WHERE status='pending' AND (flight_user_id=${userId} OR signer_user_id=${userId})`,
     sql`UPDATE connection_audit_log SET details='{}'::jsonb WHERE actor_user_id=${userId} OR subject_user_id=${userId}`,
+    // Other pilots keep their notifications and signed evidence, but the notification text stops naming this pilot.
+    sql`UPDATE user_notifications SET body=regexp_replace(body,'^.* signed ','Deleted pilot signed ') WHERE user_id<>${userId} AND (
+      dedupe_key IN (SELECT 'approval-signed:'||id FROM instructor_flight_approvals WHERE instructor_user_id=${userId})
+      OR dedupe_key IN (SELECT 'participation-signed:'||id FROM flight_participations WHERE participant_user_id=${userId})
+      OR dedupe_key IN (SELECT 'aircraft-training-signed:'||id FROM pilot_qualifications WHERE verified_by_user_id=${userId}))`,
+    sql`DELETE FROM user_notifications WHERE href IN (SELECT '/connections/aircraft/'||id FROM aircraft_profile_shares WHERE source_user_id=${userId})`,
+    // Deleting an aircraft also deletes its shares, so those notifications have no row to be found by. A
+    // notification does not store who caused it; what is left is the name, among pilots connected to this one.
+    sql`UPDATE user_notifications n SET body='Deleted pilot'||substr(n.body,length(BTRIM(u.display_name))+1) FROM users u
+      WHERE u.id=${userId} AND BTRIM(u.display_name)<>'' AND n.user_id<>u.id AND n.kind='aircraft_share' AND starts_with(n.body,BTRIM(u.display_name)||' shared an aircraft profile with you.')
+        AND EXISTS(SELECT 1 FROM pilot_connections c WHERE (c.requester_user_id=u.id AND c.recipient_user_id=n.user_id) OR (c.recipient_user_id=u.id AND c.requester_user_id=n.user_id))`,
+    sql`DELETE FROM aircraft_profile_shares WHERE source_user_id=${userId} OR recipient_user_id=${userId}`,
+    sql`DELETE FROM aircraft_photos WHERE user_id=${userId}`,
+    sql`DELETE FROM auth_invites WHERE used_by_user_id=${userId} OR LOWER(BTRIM(email))=(SELECT LOWER(BTRIM(email)) FROM users WHERE id=${userId})`,
     sql`DELETE FROM flight_public_shares WHERE user_id=${userId}`,
     sql`DELETE FROM account_backups WHERE user_id=${userId}`,
     sql`DELETE FROM account_entitlements WHERE user_id=${userId}`,

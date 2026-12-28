@@ -1,4 +1,5 @@
 import { BackupCenter } from "@/components/backup-center";
+import { BackupDownloadLink } from "@/components/backup-download-link";
 import { BackupRestore } from "@/components/backup-restore";
 import { FlightTrash } from "@/components/flight-trash";
 import { LOGBOOK_OUTPUT_CATEGORIES,LOGBOOK_PRINT_SCOPES } from "@/lib/logbook-print";
@@ -24,7 +25,7 @@ export function DataHub({view,timeZone,backups=[],deletedFlights=[],createAction
     <section className="u32-workspace-heading"><div><p className="eyebrow">BACKUP & RESTORE</p><h2>Keep a recoverable copy of your logbook</h2><p className="muted">Create, check and download backups. Full account restore is temporarily unavailable.</p></div></section>
     <section className="u32-recovery-grid">
       <div className="u32-recovery-primary"><BackupCenter backups={backups} createAction={createAction} restoreAction={restoreStoredAction} timeZone={timeZone}/></div>
-      <aside className="panel u32-portable-backup"><div><p className="eyebrow">PORTABLE COPY</p><h2>Download complete backup</h2><p className="muted">A complete JSON account backup for your own archive. Full account restore is temporarily unavailable.</p></div><a className="primary-button" href="/api/export?format=json">Download JSON backup</a><details><summary>What is included?</summary><p className="muted">The portable backup keeps the account data needed by FlyTally recovery, including logbook records, protected certification history and supported settings. Shared workflow state remains subject to recovery authenticity rules.</p></details></aside>
+      <aside className="panel u32-portable-backup"><div><p className="eyebrow">PORTABLE COPY</p><h2>Download complete backup</h2><p className="muted">A complete JSON account backup for your own archive. Full account restore is temporarily unavailable.</p></div><BackupDownloadLink className="primary-button" href="/api/export?format=json">Download JSON backup</BackupDownloadLink><details><summary>What is included?</summary><p className="muted">The portable backup keeps the account data needed by FlyTally recovery, including logbook records, protected certification history and supported settings. Shared workflow state remains subject to recovery authenticity rules.</p></details></aside>
     </section>
     <section className="u32-file-restore">
       <header className="u32-section-heading"><div><p className="eyebrow">CHECK BACKUP FILE</p><h2>Check an existing FlyTally backup</h2><p className="muted">The file can be checked against this account. Full account restore is temporarily unavailable.</p></div></header>

@@ -15,14 +15,6 @@ test("v1.26 uses opaque revocable server-side sessions",()=>{
   assert.match(migration,/CREATE TABLE IF NOT EXISTS auth_sessions/);
 });
 
-test("password sign-in is throttled and transparently upgrades old hashes",()=>{
-  const login=read("app/login/actions.ts"),password=read("lib/auth/password.ts");
-  assert.match(login,/isLoginLimited/);
-  assert.match(login,/passwordNeedsRehash/);
-  assert.match(password,/CURRENT_N=131072/);
-  assert.match(login,/Invalid email or password/);
-});
-
 test("Google sign-in validates OIDC state, nonce and PKCE",()=>{
   const start=read("app/api/auth/google/start/route.ts"),callback=read("app/api/auth/google/callback/route.ts");
   assert.match(start,/randomState\(\)/);

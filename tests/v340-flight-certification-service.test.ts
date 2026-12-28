@@ -9,7 +9,7 @@ const read=(file:string)=>fs.readFileSync(path.join(root,file),"utf8");
 test("the certification action delegates to certifyStoredFlight and never fingerprints itself",()=>{
   // certifyStoredFlight itself runs in tests/integration/postgres-certify-stored-flight.test.ts.
   const action=read("app/(protected)/flights/certification-actions.ts");
-  assert.match(action,/certifyStoredFlight\(userId,flightId\)/);
+  assert.match(action,/certifyStoredFlight\(userId,flightId,version\)/);
   assert.doesNotMatch(action,/flightCertificationHash/);
   assert.match(action,/revalidateFlightCertificationViews\(flightId\)/);
 });
@@ -19,7 +19,7 @@ test("3.4.0 keeps explicit legacy certification able to unlock a ready locked dr
   const action=read("app/(protected)/flights/certification-actions.ts");
   assert.match(action,/if\(result\.status==="locked"\)/);
   assert.match(action,/SET locked_at=NULL,locked_by_user_id=NULL/);
-  assert.match(action,/result=await certifyStoredFlight\(userId,flightId\)/);
+  assert.match(action,/result=await certifyStoredFlight\(userId,flightId,unlocked\[0\]\.row_xmin\)/);
 });
 
 test("3.4.0 shared certification service has no invitation or sharing side effect",()=>{
@@ -40,7 +40,7 @@ test("3.4.0 Manual entry makes draft the implicit submit and certification expli
   assert.match(form,/certifyDisabled=\{missing\.length>0\}/);
   assert.match(actions,/intent=String\(form\.get\("intent"\)\|\|"draft"\)/);
   assert.match(actions,/if\(intent==="certify"\)/);
-  assert.match(actions,/certifyStoredFlight\(userId,id\)/);
+  assert.match(actions,/certifyStoredFlight\(userId,id/);
   assert.match(actions,/certify=\$\{outcome\}/);
 });
 
@@ -54,10 +54,10 @@ test("certified correction Save & certify seals exactly the row returned by the 
   assert.match(update,/flight\.locked_at IS NULL AND flight\.certified_at IS NULL/);
   assert.match(update,/RETURNING flight\.id,flight\.xmin::text row_xmin,COALESCE\(flight\.record_revision,1\)::int record_revision/);
   assert.match(update,/if\(String\(form\.get\("intent"\)\|\|"draft"\)==="certify"\)/);
-  assert.match(update,/certifyStoredFlight\(userId,id,String\(rows\[0\]\.row_xmin\?\?""\)\)/);
+  assert.match(update,/certifyStoredFlight\(userId,id,String\(rows\[0\]\.row_xmin\?\?""\)/);
   assert.match(service,/expectedRowXmin\?:string/);
   assert.match(service,/expectedRowXmin!==undefined&&String\(row\.row_xmin\?\?""\)!==expectedRowXmin\)return\{status:"stale"/);
-  assert.match(update,/if\(certification\.status==="certified"\)[\s\S]*revalidateFlightCertificationViews\(id\);[\s\S]*redirect\(`\/flights\/\$\{id\}\?certified=1`\)/);
+  assert.match(update,/if\(certification\.status==="certified"\)[\s\S]*revalidateFlightCertificationViews\(id\);[\s\S]*redirect\(`\/flights\/\$\{id\}\?certified=1\$\{/);
   assert.match(update,/Changes saved as a draft, but certification was blocked/);
   assert.match(update,/certification status could not be confirmed/);
   assert.match(update,/certification did not complete or the record changed concurrently/);

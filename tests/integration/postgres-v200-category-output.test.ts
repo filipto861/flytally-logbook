@@ -32,11 +32,11 @@ before(()=>{
       id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL,date TEXT,evidence TEXT,regulatory_category TEXT,registration TEXT,
       aircraft_make TEXT,aircraft_model TEXT,aircraft_variant TEXT,aircraft_type TEXT,aircraft_class TEXT,operation_type TEXT,engine_type TEXT,
       departure TEXT,arrival TEXT,off_block TEXT,takeoff TEXT,landing TEXT,on_block TEXT,
-      launch_method TEXT,launches INTEGER DEFAULT 0,takeoffs_day INTEGER DEFAULT 0,takeoffs_night INTEGER DEFAULT 0,landings_day INTEGER DEFAULT 0,landings_night INTEGER DEFAULT 0,
+      launch_method TEXT,launches INTEGER DEFAULT 0,takeoffs_day INTEGER DEFAULT 0,takeoffs_night INTEGER DEFAULT 0,starts INTEGER DEFAULT 0,landings_day INTEGER DEFAULT 0,landings_night INTEGER DEFAULT 0,
       balloon_class TEXT,balloon_group TEXT,balloon_operation TEXT,night_minutes INTEGER DEFAULT 0,ifr_minutes INTEGER DEFAULT 0,role TEXT,
       pic_minutes INTEGER DEFAULT 0,copilot_minutes INTEGER DEFAULT 0,dual_minutes INTEGER DEFAULT 0,instructor_minutes INTEGER DEFAULT 0,
       commander TEXT,instructor TEXT,verification_name TEXT,verification_reference TEXT,task TEXT,note TEXT,certified_at TIMESTAMP,record_revision INTEGER DEFAULT 1,
-      correction_reason TEXT,price_per_hour NUMERIC DEFAULT 0,billing_basis TEXT
+      correction_reason TEXT,price_per_hour NUMERIC DEFAULT 0,price_currency_code TEXT,price_currency_minor_units SMALLINT,price_per_hour_decimal NUMERIC,billing_basis TEXT
     );
     CREATE TABLE flight_tracks(user_id BIGINT NOT NULL,flight_id BIGINT NOT NULL,distance_km NUMERIC DEFAULT 0);
     INSERT INTO flights(user_id,date,evidence,regulatory_category,registration,aircraft_type,aircraft_class,operation_type,engine_type,departure,arrival,off_block,takeoff,landing,on_block,launch_method,launches,takeoffs_day,takeoffs_night,landings_day,landings_night,balloon_class,balloon_group,balloon_operation,role,pic_minutes) VALUES

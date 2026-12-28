@@ -4,18 +4,22 @@ import { formatDateOnly } from "@/lib/display-format";
 import { buildCredentialOverview,type DashboardLicenceSummary,type DashboardQualificationSummary,type DashboardDocumentSummary } from "@/lib/dashboard-credential-overview";
 import type { DashboardPassengerIndicator } from "@/lib/dashboard-passenger-overview";
 import type { DashboardLaplIndicator } from "@/lib/dashboard-lapl-overview";
+import { dashboardRecencyView } from "@/lib/recency-status-view";
 import type { RecencySnapshot } from "@/lib/recency-service";
 import type { DashboardPaceView } from "@/lib/dashboard-pace";
 import { DashboardPace } from "@/components/dashboard-pace";
+import { PushNotificationOnboarding } from "@/components/push-notification-onboarding";
+import { GettingStarted } from "@/components/getting-started";
+import type { GettingStartedStep } from "@/lib/getting-started";
 
 const numberLabel=(value:number,singular:string,plural:string)=>`${value} ${value===1?singular:plural}`;
 
-export function DashboardEditorial({data,recencySnapshot,actionCount,attentionCount,pace,licences,qualifications,documents,passengerRecency,laplRecency,asOf}:{data:DashboardOverviewData;recencySnapshot:RecencySnapshot|null;actionCount:number;attentionCount:number;pace:DashboardPaceView;licences:DashboardLicenceSummary[];qualifications:DashboardQualificationSummary[];documents:DashboardDocumentSummary[];passengerRecency:DashboardPassengerIndicator[];laplRecency:DashboardLaplIndicator|null;asOf:string}){
+export function DashboardEditorial({data,recencySnapshot,actionCount,attentionCount,pace,licences,qualifications,documents,passengerRecency,laplRecency,gettingStarted,asOf}:{data:DashboardOverviewData;recencySnapshot:RecencySnapshot|null;actionCount:number;attentionCount:number;pace:DashboardPaceView;licences:DashboardLicenceSummary[];qualifications:DashboardQualificationSummary[];documents:DashboardDocumentSummary[];passengerRecency:DashboardPassengerIndicator[];laplRecency:DashboardLaplIndicator|null;gettingStarted:GettingStartedStep[];asOf:string}){
   const flight=data.lastFlight;
   // The persisted snapshot is historical evidence, never a live privilege determination.
+  // "not-evaluated" stays neutral: no rule was checked, so it is neither OK nor a problem.
   // "attention" covers incomplete evidence too: it must NOT be relabelled "Not current".
-  const recencyTone=recencySnapshot?.status==="ok"?"ok":recencySnapshot?.status==="warning"?"warning":recencySnapshot?.status==="attention"?"review":"unknown";
-  const recencyHeadline=recencyTone==="ok"?"Last check: OK":recencyTone==="warning"?"Last check: Due soon":recencyTone==="review"?"Last check: Needs review":"Not assessed";
+  const{tone:recencyTone,headline:recencyHeadline}=dashboardRecencyView(recencySnapshot?.status);
   const credentialOverview=buildCredentialOverview({licences,qualifications,documents,asOf,laplRecency});
   const laplRatingStatus=["CURRENT","NOT CURRENT","UNVERIFIED"].includes(credentialOverview.ratings.status);
   const credentialCategories=[
@@ -29,12 +33,14 @@ export function DashboardEditorial({data,recencySnapshot,actionCount,attentionCo
       <div><p className="d1v11-kicker">PILOT WORKSPACE</p><h1>Flight overview.</h1></div>
       <Link href="/flights/new" className="d1v11-mobile-add">＋ Add flight</Link>
     </header>
+    <GettingStarted steps={gettingStarted}/>
     <div className="d1v11-columns">
+      <PushNotificationOnboarding/>
       <section className="d1v11-summary" aria-label="Flying summary">
         <div className="d1v11-summary-header"><span className="d1v11-kicker">TOTAL FLYING TIME</span><span className="d1v11-pill">ALL TIME</span></div>
         <strong className="d1v11-total">{formatDuration(data.total.minutes)}</strong>
         <p className="d1v11-counts">{numberLabel(data.total.flights,"flight","flights")} · {numberLabel(data.total.landings,"landing","landings")}</p>
-        {data.safetyMinutes>0?<p className="d1v11-safety-note">Includes {formatDuration(data.safetyMinutes)} safety pilot time (Dashboard only)</p>:null}
+        {data.safetyFlights>0?<p className="d1v11-safety-note">Includes {numberLabel(data.safetyFlights,"safety pilot flight","safety pilot flights")}, {formatDuration(data.safetyMinutes)} (Dashboard only)</p>:null}
         <div className="d1v11-categories">
           <div><span className="d1v11-kicker">ULL</span><strong>{formatDuration(data.ull.minutes)}</strong><small>{numberLabel(data.ull.flights,"flight","flights")} · {numberLabel(data.ull.landings,"landing","landings")}</small></div>
           <div><span className="d1v11-kicker">EASA</span><strong>{formatDuration(data.easa.minutes)}</strong><small>{numberLabel(data.easa.flights,"flight","flights")} · {numberLabel(data.easa.landings,"landing","landings")}</small></div>
@@ -81,7 +87,7 @@ export function DashboardEditorial({data,recencySnapshot,actionCount,attentionCo
               <span className="d1v11-passenger-class">{item.label}</span>
               <span className="d1v11-passenger-value">
                 <span className={`d1v11-credential-status d1v11-credential-status--${item.tone}`}><span className="d1v11-credential-dot" aria-hidden="true"/>{item.status}</span>
-                <small>{item.until?`${item.dueSoon?"Due soon · ":""}Recorded through ${formatDateOnly(item.until)}`:item.status==="UNVERIFIED"?"Insufficient recorded evidence":item.status==="NOT CURRENT"?"Not met in recorded flights":"Open recency details"}</small>
+                <small>{item.ratingIssue?item.ratingIssue:item.until?`${item.dueSoon?"Due soon · ":""}Recorded through ${formatDateOnly(item.until)}`:item.status==="UNVERIFIED"?"Insufficient recorded evidence":item.status==="NOT CURRENT"?"Not met in recorded flights":"Open recency details"}</small>
               </span>
             </Link>
           ):<p className="d1v11-passenger-empty">No SEP/TMG passenger assessment available</p>}

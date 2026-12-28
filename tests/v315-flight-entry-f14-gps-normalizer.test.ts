@@ -79,7 +79,7 @@ test("F1.4 flight INSERT consumes normalized FlightInput semantics rather than s
 });
 
 test("F1.4 duplicate identity uses the same normalized semantic record",()=>{
-  assert.match(gpsAction,/flightFingerprint\(userId,\{date:input\.date,registration:input\.registration,offBlock:input\.offBlock,departure:input\.departure,arrival:input\.arrival\}\)/);
+  assert.match(gpsAction,/flightFingerprint\(userId,\{date:input\.date,registration:input\.registration,offBlock:input\.offBlock,takeoff:input\.takeoff,departure:input\.departure,arrival:input\.arrival\}\)/);
   assert.match(gpsAction,/date::text=\$\{item\.input\.date\}/);
   assert.match(gpsAction,/UPPER\(TRIM\(registration\)\)=\$\{item\.input\.registration\}/);
 });

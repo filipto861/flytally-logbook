@@ -31,13 +31,15 @@ test("D1-V11 bounded categories mirror existing role, safety pilot and flight du
     "role IN ('SAFETY PILOT','PAX','OBSERVER')",
     "WHEN role='SAFETY PILOT' THEN block_minutes ELSE logged_minutes",
     "WHEN resolved_category IN ('SAILPLANE','BALLOON')",
-    "WHERE NOT auxiliary AND evidence='ULL'",
-    "WHERE NOT auxiliary AND evidence='EASA'",
     "INSTRUKTOR",
     "STUDENT",
   ]) {
     assert.ok(bounded.includes(piece),`missing bounded formula: ${piece}`);
     assert.ok(original.includes(piece),`bounded formula not grounded in original: ${piece}`);
+  }
+  for(const evidence of ["ULL","EASA"]){
+    assert.ok(bounded.includes(`WHERE NOT auxiliary AND evidence='${evidence}'`));
+    assert.ok(original.includes(`evidence='${evidence}' AND NOT auxiliary`));
   }
   assert.match(bounded,/valid_date AND date_key<=\$\{currentDate\}/);
   assert.match(bounded,/NOT valid_date\) invalid_window_dates/);
@@ -90,7 +92,8 @@ test("D1-V11 LAPL recency reads signed certified flights for two years without m
   assert.match(source,/rollingYearsStart\(asOf,2\)/);
   assert.match(source,/f\.user_id=\$\{userId\} AND f\.certified_at IS NOT NULL/);
   assert.match(source,/f\.date>=\$\{start\} AND f\.date<=\$\{asOf\}/s);
-  assert.match(source,/v\.verification_role='INSTRUCTOR' AND v\.status='signed'/);
+  assert.match(source,/v\.flight_hash=f\.certification_hash\s+AND v\.status='signed'/);
+  assert.match(source,/instructorSignatureCounts\(row\.role,row\.signed_roles\)/);
   assert.match(source,/resolveMovementCompatibility/);
   assert.doesNotMatch(source,/getRecencyStateForUser|ensureDatabaseOptimizations|UPDATE|DELETE|INSERT/);
   assert.match(status,/evaluateLaplA/);
@@ -104,7 +107,6 @@ test("D1-V11 passenger recency uses bounded certified owner-scoped 90-day moveme
   const view=read("components/dashboard-editorial.tsx");
   const css=read("app/dashboard-editorial.css");
   assert.match(page,/!classic\?getDashboardPaceData/);
-  assert.match(page,/passengerClasses\.length\?await getDashboardPassengerFlights\(session\.userId/);
   assert.match(page,/passengerRecency=\{passengerRecency\}/);
   assert.match(source,/rollingDaysStart\(asOf,90\)/);
   assert.match(source,/f\.user_id=\$\{userId\} AND f\.certified_at IS NOT NULL/);

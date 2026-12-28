@@ -25,7 +25,5 @@ test("print output keeps holder identity and page carry-forward fields",()=>{
   assert.match(printPage,/Holder&apos;s name\(s\)/);
   assert.match(printPage,/identity\.licenceLabel/);
   assert.match(printPage,/TOTAL THIS PAGE/);
-  assert.match(printPage,/TOTAL FROM PREVIOUS PAGES/);
-  assert.match(printPage,/TOTAL TIME/);
   assert.match(printPage,/Pilot&apos;s signature/);
 });

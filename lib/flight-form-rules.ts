@@ -44,6 +44,7 @@ export function resolveFlightEntryAircraftProfileDefaults(input:FlightEntryAircr
   return{profile:validated.profile};
 }
 
-export function shouldApplyAircraftProfileDefaults(editing:boolean,initialRegistration:unknown,nextRegistration:unknown){
-  return !editing||normalizeRegistration(initialRegistration)!==normalizeRegistration(nextRegistration);
+/** `classRepaired`: a draft with class OTHER whose aircraft has a supported class by now (see aircraftContextRepairable). */
+export function shouldApplyAircraftProfileDefaults(editing:boolean,initialRegistration:unknown,nextRegistration:unknown,classRepaired=false){
+  return !editing||classRepaired||normalizeRegistration(initialRegistration)!==normalizeRegistration(nextRegistration);
 }

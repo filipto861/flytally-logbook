@@ -13,7 +13,6 @@ test("v1.35 selectable built-in monitors and custom rules remain supported",()=>
   const panel=read("components/recency-panel.tsx"),actions=read("app/(protected)/credentials/recency-actions.ts"),service=read("lib/recency-service.ts");
   assert.match(credentialsSource(),/RecencyPanel/);
   assert.match(panel,/saveRecencyMonitors/);
-  assert.match(service,/hasSep&&hasNight/);
   assert.match(service,/sep-passenger-night/);
   assert.match(actions,/recency_monitors/);
   assert.match(read("app/layout.tsx"),/v135-recency[.]css/);

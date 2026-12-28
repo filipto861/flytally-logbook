@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { before,test } from "node:test";
 import { bootstrapProductionSchema,importServerModule } from "./server-modules.ts";
 
-// Behavioural test of the portable account backup. It calls the real buildAccountBackup()
+// Behavioural test of the portable account backup. It reads the real openAccountBackup() stream
 // from lib/account-backup.ts on the full production-like schema, with two other pilots'
 // data in every section, and checks tenant scope, completeness, the profile projection,
 // the Trash filter and the server signature.
@@ -38,17 +38,16 @@ before(async()=>{
     INSERT INTO airports(user_id,ident,name) VALUES(${A},'ZZZA','A'),(${B},'ZZZB','X');
     INSERT INTO user_expiries(user_id,label,expiry_date) VALUES(${A},'A','2027-01-01'),(${B},'X','2027-01-01');
     INSERT INTO flight_tracks(user_id,flight_id,file_name) VALUES(${A},9101,'A'),(${B},9201,'X');
-    INSERT INTO flight_audit_log(flight_id,user_id,action) VALUES(9101,${A},'created'),(9201,${B},'created');
     INSERT INTO fstd_sessions(id,user_id,session_date,device_type,total_minutes,remarks) VALUES(9111,${A},'2026-09-02','FNPT II',60,'A'),(9211,${B},'2026-09-02','FNPT II',60,'X');
     INSERT INTO flight_expenses(user_id,flight_id,category,label,amount_minor,currency) VALUES(${A},9101,'FUEL','A',100,'EUR'),(${B},9201,'FUEL','X',100,'EUR');
     INSERT INTO deleted_flights(user_id,original_flight_id,delete_token,flight_data) VALUES(${A},8101,'A-active','{"note":"A"}');
     INSERT INTO deleted_flights(user_id,original_flight_id,delete_token,flight_data,restored_at) VALUES(${A},8102,'A-restored','{"note":"X"}',NOW());
     INSERT INTO deleted_flights(user_id,original_flight_id,delete_token,flight_data,purge_after) VALUES(${A},8103,'A-expired','{"note":"X"}',NOW()-INTERVAL '1 day');
     INSERT INTO deleted_flights(user_id,original_flight_id,delete_token,flight_data) VALUES(${B},8201,'B-active','{"note":"X"}');
-    INSERT INTO pilot_connections(requester_user_id,recipient_user_id,status) VALUES(${B},${C},'pending');
-    INSERT INTO flight_participations(source_flight_id,source_user_id,participant_user_id,participant_role,status) VALUES
-      (9101,${A},${B},'INSTRUCTOR','pending'),(9201,${B},${A},'PIC','pending'),(9301,${B},${C},'PIC','pending');
-    INSERT INTO instructor_flight_approvals(flight_id,student_user_id,instructor_user_id) VALUES(9101,${A},${B}),(9201,${B},${A}),(9301,${C},${B});
+    INSERT INTO pilot_connections(requester_user_id,recipient_user_id,relationship,status) VALUES(${B},${C},'pilot','pending');
+    INSERT INTO flight_participations(source_flight_id,source_user_id,participant_user_id,participant_role,source_revision,source_hash,status) VALUES
+      (9101,${A},${B},'INSTRUCTOR',1,'A','pending'),(9201,${B},${A},'PIC',1,'A','pending'),(9301,${B},${C},'PIC',1,'X','pending');
+    INSERT INTO instructor_flight_approvals(flight_id,student_user_id,instructor_user_id,record_revision,flight_hash) VALUES(9101,${A},${B},1,'A'),(9201,${B},${A},1,'A'),(9301,${C},${B},1,'X');
     INSERT INTO pilot_licences(user_id,licence_type,licence_number,validity_mode) VALUES(${A},'PPL(A)','A','unlimited'),(${B},'PPL(A)','X','unlimited');
     INSERT INTO pilot_qualifications(user_id,qualification_type,validity_mode) VALUES(${A},'SEP','unlimited'),(${B},'SEP','unlimited');
     INSERT INTO user_notifications(user_id,kind,title,body,href,dedupe_key) VALUES(${B},'info','X','X','/','x-only');
@@ -91,8 +90,10 @@ before(async()=>{
     ALTER TABLE voided_flight_verifications ENABLE TRIGGER USER;
     ALTER TABLE voided_flight_archive_items ENABLE TRIGGER USER;
     COMMIT;`);
-  const {buildAccountBackup}=await importServerModule<{buildAccountBackup:(userId:number)=>Promise<{backup:Backup;json:string;digest:string}>}>("lib/account-backup.ts");
-  ({backup,json,digest}=await buildAccountBackup(A));
+  const {openAccountBackup}=await importServerModule<{openAccountBackup:(userId:number)=>Promise<{text:AsyncGenerator<string,string>}>}>("lib/account-backup.ts");
+  const {text}=await openAccountBackup(A);
+  for(;;){const next=await text.next();if(next.done){digest=next.value;break}json+=next.value}
+  backup=JSON.parse(json);
 });
 
 const sections=(b:Backup)=>Object.entries(b).filter(([,value])=>Array.isArray(value)) as Array<[string,Array<Record<string,unknown>>]>;
@@ -105,6 +106,7 @@ test("every backup section holds only the pilot's own rows or rows the pilot tak
     flight_participations:row=>[row.source_user_id,row.participant_user_id].map(ids).includes(A),
     instructor_flight_approvals:row=>[row.student_user_id,row.instructor_user_id].map(ids).includes(A),
     flight_verifications:row=>[row.flight_user_id,row.signer_user_id].map(ids).includes(A),
+    flight_verification_history:row=>[row.flight_user_id,row.signer_user_id].map(ids).includes(A),
     connection_audit_log:row=>[row.actor_user_id,row.subject_user_id].map(ids).includes(A),
     flight_source_provenance:row=>ids(row.participant_user_id)===A,
     voided_flight_certified_revisions:row=>voidedIds.has(ids(row.voided_flight_id)),
@@ -112,7 +114,7 @@ test("every backup section holds only the pilot's own rows or rows the pilot tak
     voided_flight_archive_items:row=>voidedIds.has(ids(row.voided_flight_id)),
   };
   const all=sections(backup);
-  assert.equal(all.length,29,"backup v13 has 29 data sections");
+  assert.equal(all.length,30,"backup v14 has 30 data sections");
   for(const [name,rows] of all){
     const belongs=owner[name]??(row=>ids(row.user_id)===A);
     for(const row of rows)assert.ok(belongs(row),`${name} leaks a row that is not the pilot's: ${JSON.stringify(row).slice(0,160)}`);
@@ -125,6 +127,21 @@ test("every backup section holds only the pilot's own rows or rows the pilot tak
   for(const secret of ["third-secret-hash","scrypt$","password_hash","OK-BBB","OK-CCC","OK-XBB","ZZZB","ZZZN","B-active","x-only"])assert.ok(!json.includes(secret),`backup contains ${secret}`);
 });
 
+test("the page query of every section refuses rows of other pilots, whatever ids it is given",{skip:!enabled},async()=>{
+  type Section={name:string;page?:(userId:number,ids:string)=>Promise<Array<Record<string,unknown>>>};
+  const {BACKUP_SECTIONS}=await importServerModule<{BACKUP_SECTIONS:Section[]}>("lib/account-backup.ts");
+  // Every seeded id of every pilot is below 10000.
+  const everyId=`{${Array.from({length:10_000},(_,id)=>id).join(",")}}`,ids=(rows:Array<Record<string,unknown>>)=>rows.map(row=>String(row.id));
+  assert.equal(BACKUP_SECTIONS.length,30);
+  for(const {name,page} of BACKUP_SECTIONS){
+    if(!page){assert.equal(name,"settings");continue}
+    const mine=new Set(ids(await page(A,everyId))),foreign=ids([...await page(B,everyId),...await page(C,everyId)]).filter(id=>!mine.has(id));
+    for(const id of ids(backup[name] as Array<Record<string,unknown>>))assert.ok(mine.has(id),`${name} misses ${id}`);
+    assert.ok(foreign.length>0,`${name} has rows of other pilots only`);
+    assert.deepEqual(await page(A,`{${foreign.join(",")}}`),[],name);
+  }
+});
+
 test("each section carries rows of its own table",{skip:!enabled},()=>{
   // A column only that table has, so a mislabelled section cannot pass the ownership check.
   const marker:Record<string,string>={
@@ -132,7 +149,7 @@ test("each section carries rows of its own table",{skip:!enabled},()=>{
     flight_tracks:"coordinates_json",audit_log:"action",fstd_sessions:"device_type",flight_certified_revisions:"snapshot_data",
     fstd_certified_revisions:"fstd_session_id",deleted_flights:"delete_token",pilot_connections:"requester_user_id",
     flight_participations:"participant_role",instructor_flight_approvals:"student_user_id",pilot_licences:"licence_number",
-    pilot_qualifications:"qualification_type",user_notifications:"dedupe_key",flight_verifications:"signer_user_id",
+    pilot_qualifications:"qualification_type",user_notifications:"dedupe_key",flight_verifications:"signer_user_id",flight_verification_history:"verification_id",
     connection_audit_log:"event_type",flight_expenses:"amount_minor",spl_recency_evidence:"aircraft_context",
     helicopter_recency_evidence:"helicopter_type",bpl_recency_evidence:"balloon_class",voided_certified_flights:"void_reason",
     voided_flight_certified_revisions:"source_revision_id",voided_flight_verifications:"source_verification_id",
@@ -147,11 +164,12 @@ test("each section carries rows of its own table",{skip:!enabled},()=>{
 
 test("every section includes all of the pilot's rows, and Trash only what can still be restored",{skip:!enabled},()=>{
   const count=(name:string)=>(backup[name] as unknown[]).length;
+  // The audit trigger wrote one 'created' row for each of the pilot's two flights.
   const expected:Record<string,number>={
-    rates:1,airports:1,expiries:1,flight_tracks:1,audit_log:1,fstd_sessions:1,flight_expenses:1,pilot_licences:1,pilot_qualifications:1,
+    rates:1,airports:1,expiries:1,flight_tracks:1,audit_log:2,fstd_sessions:1,flight_expenses:1,pilot_licences:1,pilot_qualifications:1,
     spl_recency_evidence:1,helicopter_recency_evidence:1,bpl_recency_evidence:1,flight_certified_revisions:1,fstd_certified_revisions:1,
     voided_certified_flights:1,voided_flight_certified_revisions:1,voided_flight_verifications:1,voided_flight_archive_items:1,
-    flight_participations:2,instructor_flight_approvals:2,flight_verifications:2,connection_audit_log:2,flight_source_provenance:1,
+    flight_participations:2,instructor_flight_approvals:2,flight_verifications:2,flight_verification_history:2,connection_audit_log:2,flight_source_provenance:1,
     pilot_connections:1,deleted_flights:1,settings:1,
   };
   for(const [name,value] of Object.entries(expected))assert.equal(count(name),value,name);
@@ -169,7 +187,7 @@ test("the profile exposes only the account's public identity",{skip:!enabled},()
 test("the backup is server-signed for this pilot and any change breaks the signature",{skip:!enabled},async()=>{
   const {portableBackupAuthenticity}=await importServerModule<{portableBackupAuthenticity:(b:unknown,d:string)=>string}>("lib/backup-authenticity.ts");
   const {portableBackupDigest}=await importServerModule<{portableBackupDigest:(text:string)=>Promise<string>}>("lib/portable-backup.ts");
-  assert.equal(backup.version,13);
+  assert.equal(backup.version,14);
   assert.equal(portableBackupAuthenticity(backup,digest),"verified");
   const {integrity:_integrity,...payload}=backup;
   assert.equal(await portableBackupDigest(JSON.stringify(payload)),digest,"the digest covers the exported payload");

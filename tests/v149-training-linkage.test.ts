@@ -39,7 +39,7 @@ test("documented FCL.740.A refresher exemption can replace the one-hour refreshe
 
 test("v1.49 refreshes recency when authoritative flight evidence changes",()=>{
   const certification=read("app/(protected)/flights/certification-actions.ts"),instructor=read("app/(protected)/flights/instructor-actions.ts"),shared=read("app/(protected)/flights/shared-actions.ts"),inPerson=read("app/(protected)/flights/[id]/in-person-signature/page.tsx");
-  assert.match(certification,/refreshRecencySnapshot\(userId\)/);assert.match(instructor,/refreshRecencySnapshot\(payload\.flightUserId\)/);assert.match(instructor,/refreshRecencySnapshot\(Number\(rows\[0\]\.flight_user_id\)\)/);assert.match(shared,/refreshRecencySnapshot\(payload\.flightUserId\)/);assert.match(inPerson,/refreshRecencySnapshot\(userId\)/);
+  assert.match(certification,/refreshRecencyAfter\("correction",userId\)/);assert.match(instructor,/refreshRecencyAfter\("signature",payload\.flightUserId\)/);assert.match(instructor,/refreshRecencyAfter\("revocation",Number\(rows\[0\]\.flight_user_id\)\)/);assert.match(shared,/refreshRecencyAfter\("signature",payload\.flightUserId\)/);assert.match(inPerson,/refreshRecencyAfter\("signature",userId\)/);
 });
 
 test("v1.49 links READY recency to explicit rating validity instead of mutating it",()=>{

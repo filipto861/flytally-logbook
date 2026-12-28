@@ -46,8 +46,6 @@ test("3.5.0 M5 live collaboration requires a live certified source and notificat
   const pending=read("lib/pending-actions.ts");
   assert.ok(pending.includes("flight_participations p JOIN flights f ON f.id=p.source_flight_id AND f.user_id=p.source_user_id"));
   assert.ok(pending.includes("f.certified_at IS NOT NULL"));
-  const review=read("app/(protected)/connections/shared/[id]/page.tsx");
-  assert.ok(review.includes("flight_participations p JOIN flights f ON f.id=p.source_flight_id AND f.user_id=p.source_user_id"));
   const service=read("lib/flight-voiding.ts");
   assert.ok(service.includes("href='/audit/voided-flights/'||v.id::text"));
   assert.ok(service.includes("UPDATE user_notifications n SET read_at=COALESCE(n.read_at,NOW()),href=''"));

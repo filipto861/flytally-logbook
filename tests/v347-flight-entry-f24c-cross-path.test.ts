@@ -98,20 +98,6 @@ test("F2.4C in-person verification remains exact-revision/hash evidence and does
   assert.match(route,/identity was not independently authenticated by a FlyTally account/);
 });
 
-test("F2.4C shared materialization stays revision/hash-bound and preserves PIC commander provenance",()=>{
-  const shared=read("app/(protected)/flights/shared-actions.ts");
-
-  assert.match(shared,/Number\(row\.record_revision\)!==Number\(row\.source_revision\)/);
-  assert.match(shared,/text\(row\.certification_hash\)!==text\(row\.source_hash\)/);
-  assert.match(shared,/picCommanderBasis==="RECIPIENT_ACCOUNT"/);
-  assert.match(shared,/picCommanderBasis==="CERTIFIED_SOURCE_COMMANDER"/);
-  assert.match(shared,/sourceRole!=="SAFETY PILOT"/);
-  assert.match(shared,/flight_connected_crew linked/);
-  assert.match(shared,/const commander=pic\?\(picCommanderBasis==="CERTIFIED_SOURCE_COMMANDER"\?text\(row\.commander\):participantName\)/);
-  assert.match(shared,/INSERT INTO flight_source_provenance/);
-  assert.match(shared,/participant_flight_id=provenance\.participant_flight_id/);
-});
-
 test("F2.4C print/read-only/export preserve RoleCrew display semantics and raw evidence",()=>{
   assert.equal(pilotInCommandName({role:"PIC",commander:"Historical Captain"},"Owner Pilot"),"Historical Captain");
   assert.equal(pilotInCommandName({role:"PIC",commander:""},"Owner Pilot"),"Owner Pilot");

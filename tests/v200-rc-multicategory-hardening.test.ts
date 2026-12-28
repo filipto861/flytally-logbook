@@ -48,7 +48,6 @@ test("v2.0-RC shared-flight credit uses conservative legacy resolution without r
   assert.equal(sharedFlightCreditMinutes({...time,regulatory_category:"",aircraft_class:"BALLOON"}),40);
   assert.equal(sharedFlightCreditMinutes({...time,evidence:"ULL",regulatory_category:"",aircraft_class:"ULL"}),80);
   const sharing=read("app/(protected)/flights/shared-actions.ts");
-  assert.match(sharing,/sharedFlightCreditMinutes\(row\)/);
   assert.match(sharing,/\$\{text\(row\.regulatory_category\)\}/,"participant copy must preserve the source regulatory-category snapshot rather than rewriting history");
 });
 

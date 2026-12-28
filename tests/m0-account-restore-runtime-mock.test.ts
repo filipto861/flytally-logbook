@@ -16,6 +16,7 @@ const mock: Record<string,string> = {
   "@/lib/recovery-conflict": 'export class AccountRestoreConflictError extends Error{};export const archivedCertificationConflict=()=>{};export const currentCertificationConflict=()=>{};export const protectedHistoryConflict=()=>{};export const recordIdentityConflict=()=>{};',
   "@/lib/backup-authenticity": 'export const portableBackupAuthenticity=()=>"verified";export const SERVER_AUTHORITATIVE_BACKUP_SECTIONS=[];',
   "@/lib/backup-certification": 'export const validateBackupCertificationHistory=()=>({certifiedFlights:0,flightRevisions:0,certifiedFstd:0,fstdRevisions:0});',
+  "@/lib/voided-revision": 'export const tombstoneHoldsRevision=()=>true;',
   "@/lib/db-optimization": 'export const ensureDatabaseOptimizations=async()=>{};',
   "@/lib/v162-schema":'export const ensureV162Schema=async()=>{};',
   "@/lib/v163-schema":'export const ensureV163Schema=async()=>{};',

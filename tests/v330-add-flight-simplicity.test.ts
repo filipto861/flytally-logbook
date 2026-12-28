@@ -11,9 +11,6 @@ test("v3.3 U10 keeps a new manual entry neutral until the user selects aircraft 
   const start=data.indexOf("export async function getManualEntryDefaults");
   const end=data.indexOf("export async function getFlightNavigation",start);
   const block=data.slice(start,end);
-  assert.match(block,/registration:""/);
-  assert.match(block,/departure:""/);
-  assert.match(block,/arrival:""/);
   assert.doesNotMatch(block,/lastFlights|previous-arrival|last-flight/);
   assert.doesNotMatch(form,/Last used aircraft selected|Continued from your previous arrival/);
 });

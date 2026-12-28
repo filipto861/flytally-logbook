@@ -19,7 +19,7 @@ export function aircraftProfileRegulatoryCategory(evidenceInput:string,aircraftC
   if(aircraftClass==="BALLOON")return "BALLOON";
   if(["SEP","MEP","SET"].includes(aircraftClass))return "AEROPLANE";
   if(aircraftClass==="TMG")return current==="SAILPLANE"?"SAILPLANE":"AEROPLANE";
-  if(aircraftClass==="OTHER"&&current&&["AEROPLANE","SAILPLANE","OTHER"].includes(current))return current;
+  // OTHER never inherits the category of a previously selected class.
   return "OTHER";
 }
 

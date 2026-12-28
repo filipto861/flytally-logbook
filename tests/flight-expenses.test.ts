@@ -68,7 +68,7 @@ test("saved expenses project encoding and exponent before displaying or rewritin
   assert.match(detailPage,/e\.created_at::text created_at FROM flight_expenses e WHERE e\.user_id=/);
   assert.doesNotMatch(detailPage,/SELECT id,category,label,amount_minor,currency,amount_encoding,amount_minor_units,created_at::text/);
   assert.match(detailPage,/const expenses=expenseRows as FlightExpenseRecord\[\]/);
-  assert.match(detailPage,/FlightExpensesStandalone action=/);
+  assert.match(detailPage,/FlightExpensesStandalone flightId=\{id\} action=/);
 });
 
 test("invalid expense currencies and precision never disappear from financial summary",()=>{

@@ -49,7 +49,8 @@ test("F3.4 Manual multi-context choice comes only from the profile-supported A+ 
     aircraft_class:"OTHER",
     regulatory_category:"OTHER",
   }));
-  assert.deepEqual(other.contexts?.map(context=>context.regulatoryCategory),["OTHER","AEROPLANE","SAILPLANE"]);
+  assert.equal(other.contexts,undefined);
+  assert.match(other.error??"",/needs a category that FlyTally supports/);
 
   const form=read("components/flight-form.tsx");
   assert.match(form,/profileContexts\.length>1&&!snapshotAuthority/);
@@ -61,7 +62,6 @@ test("F3.4 Manual multi-context choice comes only from the profile-supported A+ 
 test("F3.4 browser fixture carries authority provenance and exercises compact Manual/GPS states",()=>{
   const bootstrap=read("tooling/bootstrap-browser-smoke-db.mjs");
   const browser=read("e2e/manual-authority-certification.spec.mjs");
-  for(const column of ["part_fcl_credit_class","part_fcl_credit_basis","part_fcl_credit_from"])assert.match(bootstrap,new RegExp(column+" TEXT NOT NULL DEFAULT ''"));
   assert.match(bootstrap,/OK-TMG1/);
   assert.match(browser,/F3\.4 Manual compact context exposes only A\+ choice and blocks invalid profiles/);
   assert.match(browser,/details\.aircraft-context-section/);

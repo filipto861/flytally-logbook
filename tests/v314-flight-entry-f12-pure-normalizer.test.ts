@@ -44,7 +44,15 @@ test("F1.2 parseFlightInput is a compatibility wrapper over the pure normalizer"
   form.set("task","Line check");
   form.set("note","wrapper parity");
 
+  assert.ok(parseFlightInput(form).data);
   assert.deepEqual(parseFlightInput(form),normalizeFlightDraft(manualFlightCandidate(form)));
+
+  // Stored purpose codes reach the normalizer: a PIC flight keeps one only when it was already stored.
+  form.set("purposeCode","LAPL_FCL140A_REFRESHER");
+  const existingPurposeCodes=["LAPL_FCL140A_REFRESHER"];
+  assert.deepEqual(parseFlightInput(form,{existingPurposeCodes}),normalizeFlightDraft(manualFlightCandidate(form,existingPurposeCodes)));
+  assert.equal(parseFlightInput(form,{existingPurposeCodes}).data?.purposeCode,"LAPL_FCL140A_REFRESHER");
+  assert.equal(parseFlightInput(form).data?.purposeCode,"");
 });
 
 test("F1.2 pure normalizer preserves canonical Manual SEP semantics",()=>{
@@ -185,5 +193,4 @@ test("F1.2 normalizer body has no FormData, DB or account dependency",()=>{
   assert.ok(start>=0&&end>start);
   const normalizer=source.slice(start,end);
   assert.doesNotMatch(normalizer,/FormData|sql\`|requireUser|requireAuth|process\.env/);
-  assert.match(source,/return normalizeFlightDraft\(manualFlightCandidate\(form,options\.existingPurposeCodes\?\?\[\]\)\)/);
 });

@@ -6,6 +6,7 @@ import path from "node:path";
 import { after,before,test } from "node:test";
 import { assertScaleBudget } from "./scale-budget.ts";
 import { cookSql } from "./production-sql.ts";
+import { signatureHistoryTable,SIGNATURE_HISTORY_ROWS } from "./signature-history-table.ts";
 
 const enabled=process.env.FLYTALLY_POSTGRES_INTEGRATION==="1";
 const databaseUrl=process.env.DATABASE_URL??"";
@@ -99,8 +100,7 @@ const BLOCK_BUDGETS:Record<string,number>={
   auditCurrentFlight:300, // measured 9
   auditArchivedRevisions500:300, // measured 18
   auditApprovals500:300, // measured 22
-  auditVerifications500:300, // measured 21
-  flightAuditLatest100Of5000:300, // measured 10
+  auditSignatureHistory550:300, // measured 22
 };
 function recordMetric(name:string,result:{planningMs:number;executionMs:number;plan:unknown},limitMs:number){
   // limitMs is the historical wall-clock target; it is now only a 3x ceiling. Blocks are the real guard.
@@ -151,6 +151,7 @@ before(()=>{
       flight_hash TEXT NOT NULL,credential_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,payload_hash TEXT NOT NULL DEFAULT '',server_signature TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'signed',
       requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),signed_at TIMESTAMPTZ,declined_at TIMESTAMPTZ,cancelled_at TIMESTAMPTZ,revoked_at TIMESTAMPTZ,decision_note TEXT NOT NULL DEFAULT '',revocation_reason TEXT NOT NULL DEFAULT ''
     );
+    ${signatureHistoryTable()}
     CREATE TABLE flight_certified_revisions(
       id BIGSERIAL PRIMARY KEY,flight_id BIGINT NOT NULL,user_id BIGINT NOT NULL,revision_number INTEGER NOT NULL,snapshot_data JSONB NOT NULL,
       certification_hash TEXT NOT NULL,certification_version INTEGER NOT NULL,certified_at TIMESTAMPTZ NOT NULL,superseded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),superseded_by_user_id BIGINT NOT NULL,correction_reason TEXT NOT NULL DEFAULT ''
@@ -230,6 +231,7 @@ before(()=>{
       SELECT 1,${SCALE_USER},175,'approved',g,'deep-'||g,NOW()-g*INTERVAL '2 days',NOW()-g*INTERVAL '1 day','Approved' FROM generate_series(1,500) g;
     INSERT INTO flight_verifications(flight_id,flight_user_id,signer_user_id,verification_role,record_revision,flight_hash,credential_snapshot,payload_hash,server_signature,status,requested_at,signed_at)
       SELECT 1,${SCALE_USER},175,'INSTRUCTOR',g,'deep-'||g,'{"identity":"V230 Signer"}'::jsonb,'payload-'||g,'sig-'||g,'signed',NOW()-g*INTERVAL '2 days',NOW()-g*INTERVAL '1 day' FROM generate_series(1,500) g;
+    ${SIGNATURE_HISTORY_ROWS};
     INSERT INTO flight_audit_log(flight_id,user_id,actor_user_id,action,old_data,new_data,changed_at)
       SELECT 1,${SCALE_USER},${SCALE_USER},'updated',jsonb_build_object('revision',g-1),jsonb_build_object('revision',g),NOW()-g*INTERVAL '1 minute' FROM generate_series(1,5_000) g;
 
@@ -332,12 +334,8 @@ test("v2.3 certified history reads stay bounded on a deep correction/signature c
   const current=render(sqlBlock(page,"SELECT f.*,u.display_name pilot_name"),{id:1,userId:SCALE_USER});
   const revisions=render(sqlBlock(page,"SELECT revision_number,certification_hash,certification_version"),{id:1,userId:SCALE_USER});
   const approvals=render(sqlBlock(page,"SELECT a.record_revision,a.status,a.requested_at"),{id:1,userId:SCALE_USER});
-  const verifications=render(sqlBlock(page,"SELECT v.*,u.display_name signer_name"),{id:1,userId:SCALE_USER});
-  for(const [name,query,expected] of [["auditCurrentFlight",current,1],["auditArchivedRevisions500",revisions,500],["auditApprovals500",approvals,500],["auditVerifications500",verifications,500]] as const){
+  const verifications=render(sqlBlock(read("lib/signature-history.ts"),"FROM flight_verification_history h"),{flightId:1,userId:SCALE_USER});
+  for(const [name,query,expected] of [["auditCurrentFlight",current,1],["auditArchivedRevisions500",revisions,500],["auditApprovals500",approvals,500],["auditSignatureHistory550",verifications,550]] as const){
     const result=explain(query);recordMetric(name,result,1_000);assert.equal(Number(run(`SELECT COUNT(*) FROM (${query}) q`)),expected);
   }
-
-  const auditQuery=render(sqlBlock(read("lib/data/flight-audit.ts"),"SELECT a.id,a.flight_id,a.action"),{userId:SCALE_USER,flightId:1});
-  const auditResult=explain(auditQuery);recordMetric("flightAuditLatest100Of5000",auditResult,1_000);
-  assert.equal(Number(run(`SELECT COUNT(*) FROM (${auditQuery}) q`)),100);
 });

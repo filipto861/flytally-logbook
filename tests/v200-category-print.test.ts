@@ -31,7 +31,7 @@ test("v2.0-E2 neutral print totals use AIR for SFCL/BFCL and exclude auxiliary c
   assert.equal(categoryPrintLoggedMinutes(sail),40);
   assert.equal(categoryPrintLoggedMinutes(balloon),60);
   assert.equal(categoryPrintLoggedMinutes(pax),0);
-  assert.deepEqual(categoryPrintTotals([sail,balloon,pax]),{flights:3,minutes:100,picMinutes:40,dualMinutes:60,instructorMinutes:0,movements:2,landings:2});
+  assert.deepEqual(categoryPrintTotals([sail,balloon,pax]),{flights:2,minutes:100,picMinutes:40,dualMinutes:60,instructorMinutes:0,movements:2,landings:2});
 });
 
 test("v2.0-E2 printable page keeps FCL.050 only for powered context and exposes neutral category sections",()=>{

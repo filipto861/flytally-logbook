@@ -38,7 +38,6 @@ test("server canonicalizes and verifies the persisted first-save profile",()=>{
   assert.match(actions,/validateAircraftProfile\(\{/);
   assert.match(actions,/INSERT INTO aircraft/);
   for(const column of ["aircraft_class","regulatory_category","evidence"])assert.match(actions,new RegExp(`\\b${column}\\b`));
-  assert.match(actions,/ON CONFLICT\(user_id,registration\) DO UPDATE SET[\s\S]*aircraft_class=EXCLUDED[.]aircraft_class[\s\S]*regulatory_category=EXCLUDED[.]regulatory_category[\s\S]*evidence=EXCLUDED[.]evidence/);
   assert.match(actions,/SELECT[\s\S]*COALESCE\(evidence,''\) evidence[\s\S]*COALESCE\(aircraft_class,''\) aircraft_class[\s\S]*COALESCE\(regulatory_category,''\) regulatory_category[\s\S]*FROM aircraft/);
   assert.match(actions,/aircraft-profile-persistence-mismatch/);
 });

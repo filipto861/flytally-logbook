@@ -9,7 +9,7 @@
   --ui-space-6:24px;
   --ui-space-8:32px;
   --ui-space-10:40px;
-  --ui-control-min-height:40px;
+  --ui-control-min-height:44px;
   --ui-touch-min-height:44px;
   --ui-radius-control:11px;
   --ui-radius-card:17px;
@@ -17,9 +17,6 @@
   --ui-section-gap:24px;
   --ui-loading-opacity:.58;
 }
-
-.ui-stack{display:grid;gap:var(--ui-card-gap)}
-.ui-section-stack{display:grid;gap:var(--ui-section-gap)}
 
 /* Numeric alignment contract for dense logbook and analytics data. */
 :where(.time-pair,.pagination,.page-number-list,.track-stats,.rate-history-row,.numeric-cell,.numeric-table,.flight-list-row>td[data-label="Logged time"],.flight-list-row>td[data-label="Landings"],.flight-list-row>td[data-label="GPS"],.flight-list-row>td[data-label="Cost"]){
@@ -72,11 +69,15 @@ button[data-loading="true"]::after{
 
 @keyframes flytally-ui-spin{to{transform:rotate(360deg)}}
 
-@media(pointer:coarse){
-  :where(button,.primary-button,.secondary-button,.danger-button,.delete-button,.detail-button,.aircraft-manage-button,.ghost-button){
-    min-height:var(--ui-touch-min-height);
-  }
+/* Touch-target floor for every pointer: tablets with a mouse and convertibles report a fine pointer too.
+   Zero specificity, so a component can still ask for more room. */
+:where(button,summary,select,input:not([type="hidden"],[type="checkbox"],[type="radio"],[type="range"]),[role="tab"],
+  .primary-button,.primary-link,.secondary-button,.secondary-link,.danger-button,.delete-button,.detail-button,.aircraft-manage-button,.ghost-button,.icon-danger){
+  min-height:var(--ui-touch-min-height);
+  min-width:var(--ui-touch-min-height);
 }
+:where(.primary-link,.secondary-link){display:inline-flex;align-items:center}
+:where(summary){align-content:center}
 
 @media(prefers-reduced-motion:reduce){
   :where(.primary-button,.secondary-button,.danger-button,.delete-button,.detail-button,.aircraft-manage-button,.ghost-button){
@@ -205,8 +206,7 @@ button[data-loading="true"]::after{
     grid-template-columns:minmax(0,1fr);
   }
 
-  .ui-page-stack > .page-header > .connection-actions > *,
-  .ui-page-stack > .page-header > .connection-actions :where(.primary-button,.secondary-button,.secondary-link){
+  .ui-page-stack > .page-header > .connection-actions > *{
     width:100%;
   }
 
@@ -277,6 +277,8 @@ button[data-loading="true"]::after{
 /* B2 New Flight essentials: identity first, then route, then one UTC timeline. */
 .entry-section-primary{display:grid;gap:var(--ui-space-4)}
 .flight-form .essential-identity-grid{grid-template-columns:minmax(0,.8fr) minmax(0,1.15fr) minmax(0,1.35fr)}
+@media(min-width:821px){.flight-form .essential-identity-grid.with-operation{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1280px){.flight-form .essential-identity-grid.with-operation{grid-template-columns:minmax(0,.8fr) minmax(0,1.15fr) minmax(0,1.35fr) minmax(0,.9fr)}}
 .flight-form .role-crew-inline-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
 .essential-group{display:grid;gap:var(--ui-space-2)}
 .essential-group-heading{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
@@ -286,12 +288,12 @@ button[data-loading="true"]::after{
 .flight-form .essential-time-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 .essential-time-group .flight-time-summary{margin-top:2px}
 .experience-summary{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
-.entry-summary-action{color:var(--accent2);font-weight:800}
+.entry-summary-action{color:var(--link);font-weight:800}
 .entry-aircraft-context-action{
   display:inline-flex;
   align-items:center;
   gap:5px;
-  min-height:36px;
+  min-height:44px;
   padding:6px 8px;
   border:0;
   background:transparent;
@@ -301,7 +303,7 @@ button[data-loading="true"]::after{
   font-weight:750;
   cursor:pointer;
 }
-.entry-aircraft-context-action:hover,.entry-aircraft-context-action:focus-visible{color:var(--accent2)}
+.entry-aircraft-context-action:hover,.entry-aircraft-context-action:focus-visible{color:var(--link)}
 .optional-details-body{display:grid;gap:var(--ui-space-4)}
 .optional-detail-group{display:grid;gap:var(--ui-space-3)}
 .optional-detail-group+.optional-detail-group{padding-top:var(--ui-space-3);border-top:1px solid var(--line)}
@@ -401,6 +403,7 @@ button[data-loading="true"]::after{
   min-width:170px;
   color:var(--text);
   text-decoration:none;
+  min-height:var(--ui-touch-min-height);
 }
 .flight-route-link strong{
   min-width:0;
@@ -416,7 +419,7 @@ button[data-loading="true"]::after{
   border:1px solid color-mix(in srgb,var(--accent2) 48%,var(--line));
   border-radius:8px;
   background:color-mix(in srgb,var(--accent2) 10%,var(--panel));
-  color:var(--accent2);
+  color:var(--link);
   font-size:.66rem;
   font-weight:850;
   white-space:nowrap;
@@ -507,23 +510,50 @@ button[data-loading="true"]::after{
   align-items:center;
   justify-content:center;
 }
-.flight-post-save{
+.flight-post-save,
+.certification-issues{
   display:flex;
   align-items:center;
   justify-content:space-between;
   gap:var(--ui-space-3);
+  margin-bottom:var(--ui-space-4);
   padding:12px 14px;
-  border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));
+  border:1px solid var(--success-border);
   border-radius:12px;
-  background:color-mix(in srgb,var(--accent) 8%,var(--panel));
+  background:var(--success-bg);
+  color:var(--text);
 }
-.flight-post-save>div{display:grid;gap:2px}
-.flight-post-save strong{font-size:.78rem}
-.flight-post-save span{color:var(--muted);font-size:.68rem}
+.flight-post-save>div{display:grid;flex:1 1 auto;gap:var(--ui-space-1);min-width:0}
+.flight-post-save strong,.certification-issues>strong{font-size:.82rem}
+.flight-post-save span{color:var(--text-soft);font-size:.74rem;line-height:1.45}
+.flight-post-save .secondary-link{flex:0 0 auto}
+/* Saved, but the certification the pilot asked for did not happen. */
+.flight-post-save:is(.completion-certification-blocked,.completion-certification-deferred),
+.certification-issues{border-color:var(--warning-border);background:var(--warning-bg)}
+.flight-post-save:is(.completion-certification-blocked,.completion-certification-deferred)>div>strong,
+.certification-issues>strong{color:var(--warning-text)}
+.flight-post-save:is(.completion-certification-blocked,.completion-certification-deferred){align-items:flex-start}
+.certification-issues{display:grid;gap:var(--ui-space-1)}
+.certification-blockers{display:grid;gap:0;margin:0;padding:0;list-style:none}
+.certification-blockers button{
+  width:100%;
+  padding:8px 0;
+  border:0;
+  background:transparent;
+  color:var(--text);
+  font:inherit;
+  font-size:.78rem;
+  line-height:1.4;
+  text-align:left;
+  text-decoration:underline;
+  text-underline-offset:3px;
+  cursor:pointer;
+}
+.certification-blockers li+li{border-top:1px solid var(--warning-border)}
 
 @media(max-width:700px){
   .flight-route-link{min-width:0;width:100%}
-  .flight-open-cta{min-height:34px;padding-inline:11px}
+  .flight-open-cta{min-height:44px;padding-inline:11px}
   .flight-detail-navigation{
     width:100%;
     display:grid;
@@ -572,14 +602,17 @@ button[data-loading="true"]::after{
 .legal-card-list{display:grid;gap:var(--ui-card-gap)}
 .legal-list-item{padding-bottom:var(--ui-card-gap);border-bottom:1px solid var(--border)}
 .legal-list-item h2{margin-bottom:6px}
+.legal-list-item h2>a,.essential-identity-grid small>a{display:inline-flex;align-items:center;min-height:var(--ui-touch-min-height)}
 .legal-stage-line{margin:6px 0 0}
 .legal-summary{margin:0}
 .legal-card-copy{margin:4px 0 0}
 .legal-copy-tight{margin:4px 0}
+.check-row,.checkbox-row,.share-options label{display:flex;align-items:center;gap:10px;min-height:var(--ui-touch-min-height)}
+:is(.check-row,.checkbox-row,.share-options label)>input[type="checkbox"]{flex:0 0 20px;width:20px;height:20px;min-height:20px;margin:0}
 .legal-page-note{font-size:.78rem}
-.legal-footer{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 14px;color:var(--text-soft);font-size:.72rem;opacity:1}
-.legal-footer.compact{gap:6px 10px;font-size:.67rem}
-.legal-footer-link{text-decoration:underline;text-underline-offset:2px}
+.legal-footer{display:flex;flex-wrap:wrap;justify-content:center;gap:0 14px;color:var(--text-soft);font-size:.72rem;opacity:1}
+.legal-footer.compact{gap:0 10px;font-size:.67rem}
+.legal-footer-link{text-decoration:underline;text-underline-offset:2px;display:inline-flex;align-items:center;justify-content:center;min-height:var(--ui-touch-min-height);min-width:var(--ui-touch-min-height)}
 
 .legal-footer-slot{margin-top:var(--ui-card-gap)}
 
@@ -589,7 +622,7 @@ button[data-loading="true"]::after{
 .flight-form :where(input,select,textarea,button,a[href],summary):focus-visible{scroll-margin-block:96px}
 .entry-save-blockers{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:2px}
 .entry-blocker-link{
-  min-height:32px;
+  min-height:44px;
   padding:2px 4px;
   border:0;
   background:transparent;
@@ -647,7 +680,7 @@ button[data-loading="true"]::after{
 }
 
 @media(forced-colors:active){
-  .entry-blocker-link{border:1px solid ButtonText}
+  .entry-blocker-link{border:1px solid ButtonText;min-height:44px}
 }
 
 
@@ -742,21 +775,6 @@ button[data-loading="true"]::after{
   box-shadow:inset 3px 0 0 var(--accent);
   color:var(--text);
   font-weight:750;
-}
-.app-grid .sidebar nav a:not(.active):hover {
-  background:var(--surface-hover);
-  border-color:var(--line);
-  color:var(--text);
-}
-.app-grid .sidebar nav a:focus-visible {
-  outline:2px solid var(--focus-color);
-  outline-offset:2px;
-}
-@media screen and (min-width:821px) {
-  .app-grid .sidebar nav a {min-height:44px;height:44px}
-}
-@media (prefers-reduced-motion:reduce) {
-  .app-grid .sidebar nav a {transition:none}
 }
 
 /* N1 V2-1 — substantial theme-adaptive navigation redesign.
@@ -866,22 +884,11 @@ html[data-theme="dark"] .app-grid .sidebar{
   color:var(--text);
 }
 @media screen and (min-width:821px){
-  .app-grid .sidebar nav{
-    min-height:0;
-    flex:1 1 auto;
-    overflow-x:hidden;
-    overflow-y:auto;
-    scrollbar-width:thin;
-  }
   .app-grid .sidebar{
     width:260px;
     padding:24px 17px 18px;
     gap:14px;
     border-right:1px solid var(--line);
-  }
-  .app-grid .sidebar.collapsed{
-    width:78px;
-    padding:20px 12px 16px;
   }
   .app-grid .sidebar-brand{
     min-height:68px;
@@ -889,15 +896,10 @@ html[data-theme="dark"] .app-grid .sidebar{
     padding-bottom:14px;
     border-bottom:1px solid var(--line-soft);
   }
-  .app-grid .sidebar.collapsed .sidebar-brand{
-    min-height:104px;
-    gap:9px;
-    padding-bottom:12px;
-  }
   .app-grid .sidebar-brand a[aria-label^="Notifications"]{
-    width:40px;
-    height:40px;
-    flex-basis:40px;
+    width:44px;
+    height:44px;
+    flex-basis:44px;
   }
   .app-grid .sidebar .sidebar-toggle{
     width:28px;
@@ -910,16 +912,6 @@ html[data-theme="dark"] .app-grid .sidebar{
   .app-grid .sidebar.collapsed .sidebar-toggle{
     top:13px;
     right:-29px;
-  }
-  .app-grid .sidebar nav a{
-    min-height:48px;
-    height:48px;
-  }
-  .app-grid .sidebar.collapsed nav a{
-    padding-inline:0;
-    justify-content:center;
-    min-height:46px;
-    height:46px;
   }
   .app-grid .sidebar.collapsed .sidebar-brand .brand-symbol{
     width:44px;
@@ -999,7 +991,6 @@ html[data-theme="dark"] .app-grid .sidebar{
   }
 }
 @media (prefers-reduced-motion:reduce){
-  .app-grid .sidebar nav a,
   .app-grid .sidebar .ghost-button{
     transition:none;
   }
@@ -1506,8 +1497,7 @@ html[data-theme="dark"] .app-grid .sidebar{
   }
 }
 @media print{
-  .app-grid .shell-workspace .dashboard-layout-grid > .dashboard-widget > .hero-metric,
-  .app-grid .shell-workspace > .ui-page-stack[data-n2-layout="flights"] > .flight-summary > div{
+  .app-grid .shell-workspace .dashboard-layout-grid > .dashboard-widget > .hero-metric{
     box-shadow:none;
   }
 }
@@ -1664,7 +1654,7 @@ html[data-theme="dark"] .app-grid .sidebar{
   flex:0 0 auto;
   align-items:center;
   justify-content:center;
-  min-height:40px;
+  min-height:44px;
   padding:8px 11px;
   margin:0;
   border:1px solid transparent;
@@ -1805,7 +1795,7 @@ html[data-theme="dark"] .app-grid .sidebar{
   align-items:center;
   justify-content:center;
   gap:8px;
-  min-height:40px;
+  min-height:44px;
   padding:8px 9px;
   border:1px solid transparent;
   border-radius:8px;
@@ -1876,7 +1866,7 @@ html[data-theme="dark"] .app-grid .sidebar{
   min-width:0;
   min-height:44px;
   padding:8px 9px;
-  border:1px solid var(--line-strong);
+  border:1px solid var(--control-border);
   border-radius:var(--ui-radius-control);
   background:var(--surface);
   color:var(--text);
@@ -2226,10 +2216,6 @@ html[data-theme="dark"] .app-grid .shell-workspace .statistics-explorer .statist
     border-top:1px solid var(--line)!important;
     padding-block:9px!important;
   }
-  .flights-table .flight-list-row > td[data-label="Cost"]::before{
-    grid-column:1;
-    grid-row:1;
-  }
   .flights-table .flight-list-row > td[data-label="Cost"] > strong{
     grid-column:2;
     grid-row:1;
@@ -2371,3 +2357,17 @@ html[data-theme="dark"] .app-grid .shell-workspace .statistics-explorer .statist
     font-size:.68rem;
   }
 }
+
+/* "Were you the pilot flying?" in the manual and GPS flight forms. */
+.flight-form .essential-landing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pilot-flying-question{grid-column:1/-1;display:grid;gap:var(--ui-space-2);min-width:0;margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.pilot-flying-question>legend{padding:0 6px;color:var(--text);font-size:.78rem;font-weight:850}
+.pilot-flying-question>small{color:var(--muted);font-size:.7rem;line-height:1.45}
+.flight-form .entry-section-role-context .secondary-entry-grid{align-items:start}
+.pilot-flying-options{display:flex;flex-wrap:wrap;gap:var(--ui-space-2)}
+.flight-form .pilot-flying-options label{display:flex;flex:0 1 auto;align-items:center;gap:9px;min-width:96px;min-height:var(--ui-touch-min-height);padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);cursor:pointer}
+.flight-form .pilot-flying-options input{width:auto;min-height:0;margin:0}
+.pilot-flying-options label:has(input:checked){border-color:color-mix(in srgb,var(--accent) 48%,var(--line));background:var(--accent-soft)}
+.pilot-flying-options label:has(input:focus-visible){outline:3px solid color-mix(in srgb,var(--accent) 58%,transparent);outline-offset:2px}
+#quick-aircraft-dialog .modal-close{min-width:var(--ui-touch-min-height)}
+#quick-aircraft-dialog :is(input,select,textarea,button){min-height:var(--ui-touch-min-height)}

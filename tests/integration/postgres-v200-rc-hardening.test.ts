@@ -44,14 +44,14 @@ after(()=>{if(enabled)raw(`DROP SCHEMA IF EXISTS ${quoted} CASCADE`)});
 
 test("v2.0-RC certified correction archives complete legacy Sailplane evidence",{skip:!enabled},()=>{
   const block=sqlBlock(read("app/(protected)/flights/certification-actions.ts"),"INSERT INTO flight_certified_revisions(flight_id,user_id,revision_number,snapshot_data");
-  run(render(block,{flightId:101,userId:1,reason:"RC legacy glider correction"}));
+  run(render(block,{flightId:101,userId:1,reason:"RC legacy glider correction",revision:1}));
   const value=run(`SELECT concat_ws('|',snapshot_data->>'regulatory_category',snapshot_data->>'aircraft_class',snapshot_data->>'launch_method',snapshot_data->>'launches',certification_hash,revision_number) FROM flight_certified_revisions WHERE flight_id=101`);
   assert.equal(value,"|GLIDER|WINCH|1|glider-hash|1","archive must preserve the blank historical category instead of silently rewriting it");
 });
 
 test("v2.0-RC certified correction archives complete BFCL evidence",{skip:!enabled},()=>{
   const block=sqlBlock(read("app/(protected)/flights/certification-actions.ts"),"INSERT INTO flight_certified_revisions(flight_id,user_id,revision_number,snapshot_data");
-  run(render(block,{flightId:102,userId:1,reason:"RC balloon correction"}));
+  run(render(block,{flightId:102,userId:1,reason:"RC balloon correction",revision:2}));
   const value=run(`SELECT concat_ws('|',snapshot_data->>'regulatory_category',snapshot_data->>'aircraft_class',snapshot_data->>'balloon_class',snapshot_data->>'balloon_group',snapshot_data->>'balloon_operation',certification_hash,revision_number) FROM flight_certified_revisions WHERE flight_id=102`);
   assert.equal(value,"|BALLOON|HOT_AIR_BALLOON|B|TETHERED|balloon-hash|2");
 });

@@ -10,7 +10,7 @@ const profileFrom=(value:unknown)=>{const root=value&&typeof value==="object"&&!
 export async function AircraftShareInbox(){
   const{userId}=await requireUser();
   const[incoming,outgoing]=await Promise.all([
-    sql`SELECT s.id,s.snapshot_data,u.display_name FROM aircraft_profile_shares s JOIN users u ON u.id=s.source_user_id WHERE s.recipient_user_id=${userId} AND s.status='pending' ORDER BY s.created_at DESC` as Promise<Array<Record<string,unknown>>>,
+    sql`SELECT s.id,s.snapshot_data,u.display_name FROM aircraft_profile_shares s JOIN users u ON u.id=s.source_user_id WHERE s.recipient_user_id=${userId} AND s.status='pending' AND EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=${userId} AND c.recipient_user_id=s.source_user_id) OR (c.recipient_user_id=${userId} AND c.requester_user_id=s.source_user_id))) ORDER BY s.created_at DESC` as Promise<Array<Record<string,unknown>>>,
     sql`SELECT s.id,s.snapshot_data,u.display_name FROM aircraft_profile_shares s JOIN users u ON u.id=s.recipient_user_id WHERE s.source_user_id=${userId} AND s.status='pending' ORDER BY s.created_at DESC` as Promise<Array<Record<string,unknown>>>,
   ]);
   if(!incoming.length&&!outgoing.length)return null;

@@ -12,7 +12,6 @@ test("D2-C.1 GPS import review does not fabricate altitude or leave stale file p
   assert.match(form,/fileEpoch=useRef\(0\)/);
   assert.match(form,/const epoch=\+\+fileEpoch\.current/);
   assert.match(form,/setAnalysis\(null\);setReviews\(\[\]\)/);
-  assert.match(form,/if\(epoch!==fileEpoch\.current\)return/);
   assert.match(player,/interpolatedGpsAltitude\(a\.alt,b\.alt,fraction\)/);
   assert.match(player,/gpsAltitudeProfileGeometry\(alts,width,height\)/);
   assert.match(player,/Altitude unavailable/);

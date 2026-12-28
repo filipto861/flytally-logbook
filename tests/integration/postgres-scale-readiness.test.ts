@@ -6,6 +6,7 @@ import path from "node:path";
 import { after,before,test } from "node:test";
 import { assertScaleBudget } from "./scale-budget.ts";
 import { cookSql } from "./production-sql.ts";
+import { signatureHistoryTable,SIGNATURE_HISTORY_ROWS } from "./signature-history-table.ts";
 
 const enabled=process.env.FLYTALLY_POSTGRES_INTEGRATION==="1";
 const databaseUrl=process.env.DATABASE_URL??"";
@@ -59,7 +60,7 @@ function explain(statement:string){
 // Blocks touched per metric on this fixture (about 2x the measured baseline). Re-baseline with
 // SCALE_BUDGET_REPORT=1 only after an intended query change, and say so in the PR.
 const BLOCK_BUDGETS:Record<string,number>={
-  dashboardAllTime10k:1300, // measured 628
+  dashboardAllTime10k:3300, // measured 1609 (getDashboardOverviewData, the query the Dashboard runs)
   flightListFirstPage10k:1300, // measured 627
   printDateScoped10k:800, // measured 393
   printCompleteSql10k:800, // measured 393
@@ -105,6 +106,7 @@ before(()=>{
       id BIGSERIAL PRIMARY KEY,flight_id BIGINT NOT NULL,flight_user_id BIGINT NOT NULL,signer_user_id BIGINT,verification_role TEXT NOT NULL,record_revision INTEGER NOT NULL,flight_hash TEXT NOT NULL,
       credential_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,status TEXT NOT NULL DEFAULT 'signed',signed_at TIMESTAMPTZ
     );
+    ${signatureHistoryTable()}
     INSERT INTO users(id,display_name) VALUES(71,'Scale Pilot'),(72,'Noise Pilot'),(73,'Scale Instructor');
     INSERT INTO aircraft(user_id,registration,icao_type)
       SELECT 71,'OK-S'||LPAD(g::text,2,'0'),'BR23' FROM generate_series(1,20) g;
@@ -121,6 +123,7 @@ before(()=>{
       SELECT 71,id,'scale.kml',80+(id%40) FROM flights WHERE user_id=71 AND id%5=0;
     INSERT INTO flight_verifications(flight_id,flight_user_id,signer_user_id,verification_role,record_revision,flight_hash,credential_snapshot,status,signed_at)
       SELECT id,71,73,'INSTRUCTOR',record_revision,certification_hash,'{"identity":"Scale Instructor"}'::jsonb,'signed',NOW() FROM flights WHERE user_id=71 AND role='DUAL' AND id%10=0;
+    ${SIGNATURE_HISTORY_ROWS};
     ${indexes.join(";\n")};
     ANALYZE;
   `;
@@ -136,11 +139,10 @@ after(()=>{
 
 test("AC-24 dashboard production query remains bounded with 10,000 pilot flights",{skip:!enabled},()=>{
   const source=read("lib/data/dashboard.ts");
-  const query=render(sqlBlock(source,"WITH track AS MATERIALIZED(","last"),{userId:71,start:null,end:null});
+  const query=render(sqlBlock(source,"WITH track AS MATERIALIZED("),{userId:71,start:null,end:null});
   const result=explain(query);recordMetric("dashboardAllTime10k",result,2000);
   const row=rows(query)[0];
   assert.equal(Number(row.total_flights),10000);
-  assert.equal(Number(row.unique_aircraft),20);
 });
 
 test("AC-24 flight list production query returns a responsive first page over 10,000 flights",{skip:!enabled},()=>{

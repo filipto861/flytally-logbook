@@ -23,9 +23,9 @@ export async function expectNoHorizontalOverflow(page){
   expect(state.overflow,JSON.stringify(state,null,2)).toBeLessThanOrEqual(1);
 }
 
-export async function loginBrowserPilot(page,returnTo){
+export async function loginBrowserPilot(page,returnTo,email="browser-auth@example.test"){
   await page.goto(`/login?returnTo=${encodeURIComponent(returnTo)}`);
-  await page.getByLabel("Email").fill("browser-auth@example.test");
+  await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(process.env.FLYTALLY_BROWSER_PASSWORD||"FlyTally-Browser-2026!");
   await page.getByRole("button",{name:"Sign in"}).click();
   await expect(page).toHaveURL(new RegExp(`${returnTo}(?:\\?|$)`),{timeout:15000});
@@ -60,3 +60,13 @@ export async function holdPost(page,pattern){
   };
 }
 
+
+/** Nothing is preselected in "Were you the pilot flying (PF)?". */
+export async function expectPilotFlyingUnanswered(scope,name="movementEvidenceRecorded"){
+  await expect(scope.locator(`input[name="${name}"]`)).toHaveCount(2);
+  await expect(scope.locator(`input[name="${name}"]:checked`)).toHaveCount(0);
+}
+
+export async function answerPilotFlying(scope,answer,name="movementEvidenceRecorded"){
+  await scope.locator(`input[name="${name}"][value="${answer}"]`).check();
+}

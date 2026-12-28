@@ -2,6 +2,8 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth/require-user";
 import { sql } from "@/lib/db";
+import { addOnce,alreadySaved } from "@/lib/data/add-once";
+import { formVersion,staleRecord,type FormResult } from "@/lib/form-result";
 import { notifyUser } from "@/lib/notifications";
 import { ensureRuntimeSchema } from "@/lib/runtime-schema";
 import { signVerificationPayload } from "@/lib/verification-signature";
@@ -40,33 +42,40 @@ function payload(f:FormData){
   };
 }
 
-export async function addAircraftQualification(f:FormData){
+const trainingError=(input:ReturnType<typeof payload>,linked:{requested:boolean;id:number|null})=>linked.requested&&!linked.id?"The linked licence is no longer active. Choose another one."
+  :!input.completedOn||input.completedOn>new Date().toISOString().slice(0,10)?"Enter the date the training was completed. It cannot be in the future."
+  :!input.classOrType&&!input.model?"Enter the class or type, or the aircraft model.":"";
+
+export async function addAircraftQualification(f:FormData):Promise<FormResult>{
   const{userId}=await requireUser();await ensureRuntimeSchema();const input=payload(f),linked=await ownedLinkedLicence(userId,s(f,"linked_licence_id"));
-  if(linked.requested&&!linked.id)return;
-  if(!input.completedOn||input.completedOn>new Date().toISOString().slice(0,10))return;
-  if(!input.classOrType&&!input.model)return;
-  await sql`INSERT INTO pilot_qualifications(
+  const invalid=trainingError(input,linked);if(invalid)return{error:invalid};
+  const added=await addOnce(userId,sql`WITH added AS(INSERT INTO pilot_qualifications(
     licence_id,user_id,qualification_type,certificate_reference,validity_mode,valid_until,recency_until,active,
     record_kind,record_active,linked_licence_id,training_kind,aircraft_make,aircraft_model,aircraft_variant,differences,completed_on,instructor_name,training_organisation,notes,signature_status,verification_version
-  ) VALUES(
-    NULL,${userId},${input.classOrType||input.model},${input.reference},'unlimited',NULL,NULL,FALSE,
-    'aircraft_training',TRUE,${linked.id},${input.kind},${input.make},${input.model},${input.variant},${input.differences},${input.completedOn},${input.instructor},${input.organisation},${input.notes},'unsigned',1
-  )`;
-  refresh();
+  ) SELECT
+    NULL::bigint,${userId}::bigint,${input.classOrType||input.model}::text,${input.reference}::text,'unlimited',NULL::date,NULL::date,FALSE,
+    'aircraft_training',TRUE,${linked.id}::bigint,${input.kind}::text,${input.make}::text,${input.model}::text,${input.variant}::text,${input.differences}::text,${input.completedOn}::date,${input.instructor}::text,${input.organisation}::text,${input.notes}::text,'unsigned',1
+  WHERE NOT EXISTS(SELECT 1 FROM pilot_qualifications q WHERE q.user_id=${userId} AND q.record_kind='aircraft_training' AND q.record_active IS TRUE
+    AND q.qualification_type=${input.classOrType||input.model} AND q.certificate_reference=${input.reference} AND q.linked_licence_id IS NOT DISTINCT FROM ${linked.id}::bigint AND q.training_kind=${input.kind}
+    AND COALESCE(q.aircraft_make,'')=${input.make} AND COALESCE(q.aircraft_model,'')=${input.model} AND COALESCE(q.aircraft_variant,'')=${input.variant} AND COALESCE(q.differences,'')=${input.differences}
+    AND q.completed_on=${input.completedOn}::date AND COALESCE(q.instructor_name,'')=${input.instructor} AND COALESCE(q.training_organisation,'')=${input.organisation} AND COALESCE(q.notes,'')=${input.notes})
+  RETURNING id) SELECT COUNT(*)::int added FROM added`);
+  if(!added)return alreadySaved("/credentials?view=training","training records");
+  refresh();return{success:"Aircraft training added."};
 }
 
-export async function saveAircraftQualification(f:FormData){
+export async function saveAircraftQualification(f:FormData):Promise<FormResult>{
   const{userId}=await requireUser();await ensureRuntimeSchema();const id=numericId(s(f,"id")),input=payload(f),linked=await ownedLinkedLicence(userId,s(f,"linked_licence_id"));
-  if(!id||linked.requested&&!linked.id)return;
-  if(!input.completedOn||input.completedOn>new Date().toISOString().slice(0,10))return;
-  if(!input.classOrType&&!input.model)return;
-  await sql`UPDATE pilot_qualifications SET
+  const invalid=id?trainingError(input,linked):"Invalid training record.";if(invalid)return{error:invalid};
+  const rows=await sql`UPDATE pilot_qualifications SET
     qualification_type=${input.classOrType||input.model},certificate_reference=${input.reference},linked_licence_id=${linked.id},training_kind=${input.kind},
     aircraft_make=${input.make},aircraft_model=${input.model},aircraft_variant=${input.variant},differences=${input.differences},completed_on=${input.completedOn},
     instructor_name=${input.instructor},training_organisation=${input.organisation},notes=${input.notes},requested_signer_user_id=NULL,signature_status='unsigned',verification_role=NULL,
     verification_snapshot=NULL,verification_signature=NULL,verification_note='',verification_version=1,updated_at=NOW()
-    WHERE id=${id} AND user_id=${userId} AND record_kind='aircraft_training' AND record_active IS TRUE AND verified_at IS NULL AND COALESCE(signature_status,'unsigned')<>'pending'`;
-  refresh(id);
+    WHERE id=${id} AND user_id=${userId} AND record_kind='aircraft_training' AND record_active IS TRUE AND verified_at IS NULL AND COALESCE(signature_status,'unsigned')<>'pending' AND xmin::text=${formVersion(f)}
+    RETURNING xmin::text row_xmin` as Array<{row_xmin:string}>;
+  if(!rows[0])return staleRecord("training record");
+  refresh(id);return{success:"Aircraft training saved.",version:rows[0].row_xmin};
 }
 
 export async function archiveAircraftQualification(f:FormData){
@@ -85,7 +94,7 @@ export async function requestAircraftQualificationSignature(f:FormData){
   if(!recordId||!signerId||signerId===userId)return;
   const rows=await sql`UPDATE pilot_qualifications q SET requested_signer_user_id=${signerId},signature_status='pending',verification_role=${role},verification_note='',updated_at=NOW()
     WHERE q.id=${recordId} AND q.user_id=${userId} AND q.record_kind='aircraft_training' AND q.record_active IS TRUE AND q.verified_at IS NULL AND COALESCE(q.signature_status,'unsigned') IN ('unsigned','declined')
-      AND EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=${userId} AND c.recipient_user_id=${signerId}) OR (c.requester_user_id=${signerId} AND c.recipient_user_id=${userId})))
+      AND EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=${userId} AND c.recipient_user_id=${signerId}) OR (c.requester_user_id=${signerId} AND c.recipient_user_id=${userId})) FOR SHARE)
     RETURNING q.id,q.qualification_type,q.aircraft_make,q.aircraft_model,q.aircraft_variant,q.completed_on::text completed_on` as Array<Record<string,unknown>>;
   if(!rows[0])return;
   await notifyUser(signerId,{kind:"aircraft_training_signature",title:`${role==="EXAMINER"?"Examiner":"Instructor"} signature requested`,body:`Review ${aircraftName(rows[0])} training dated ${String(rows[0].completed_on??"").slice(0,10)}.`,href:`/connections/aircraft-training/${recordId}`,dedupeKey:`aircraft-training-signature:${recordId}`});

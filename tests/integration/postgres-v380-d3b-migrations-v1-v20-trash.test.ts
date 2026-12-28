@@ -18,8 +18,8 @@ const template=new RegExp("sql"+tick+"([\\s\\S]*?)"+tick,"g");
 const head=migrationSource.slice(migrationSource.indexOf("const migrationNames:"),migrationSource.indexOf("const migrationQueries="));
 const names=new Map<number,string>([...head.matchAll(/([0-9]+):"([^"]+)"/g)].map((x):[number,string]=>[Number(x[1]),x[2]]));
 // This D3b historical fixture deliberately executes v1..v20 only. The
-// runtime registry now also includes v21, which must not be silently run here.
-assert.equal(names.size,21,"Unexpected migration name registry");
+// runtime registry now also includes v21 to v23, which must not be silently run here.
+assert.equal(names.size,23,"Unexpected migration name registry");
 assert.equal(names.get(21),"source-backed currency exact-money","Unexpected v21 identity");
 const migrations=new Map<number,string[]>();
 for(let v=1;v<=20;v++){
@@ -38,7 +38,7 @@ assert.ok(moveStart>=0 && restoreStart>moveStart,"Actual Trash method boundary m
 const transaction=trashSource.slice(moveStart,restoreStart).match(/const results=await sql\.transaction\(\[([\s\S]*?)\]\);\s*const deleted=/);
 assert.ok(transaction,"Actual A+ Trash transaction boundary mismatch");
 const trash=[...transaction[1].matchAll(template)].map(x=>x[1]);
-assert.equal(trash.length,5,"Expected five original Trash SQL statements");
+assert.equal(trash.length,6,"Expected six Trash SQL statements");
 
 function safeEnv():NodeJS.ProcessEnv{
   const env:NodeJS.ProcessEnv={...process.env,PGCONNECT_TIMEOUT:"5"};
@@ -76,11 +76,12 @@ function insertFlight(user:number,certified=false){
 }
 function trashSql(id:number,token:string,user=9001){
   const p:Record<string,string>={userId:String(user),flightId:String(id),token:q(token)};
-  return trash.map(sql=>{
+  const [lockSource,lockFlight,...rest]=trash.map(sql=>{
     const x=sql.replace(/\$\{(userId|flightId|token)\}/g,(_,k:string)=>p[k]);
     assert.doesNotMatch(x,/\$\{/,"New Trash interpolation needs review");
     return x;
   });
+  return[lockSource+";\n"+lockFlight,...rest];
 }
 before(()=>{
   if(!enabled)return;
@@ -156,7 +157,7 @@ test("applied migrations 1..20 expose actual foreign keys and enabled protection
       " AND tgenabled IN ('O','A') AND NOT tgisinternal"),1,"Inactive trigger "+trigger);
   }
 });
-test("ordinary draft is archived and deleted by original five Trash statements",{skip:!enabled},()=>{
+test("ordinary draft is archived and deleted by the original Trash statements",{skip:!enabled},()=>{
   const id=insertFlight(9001),token=randomUUID();
   run("BEGIN;\n"+trashSql(id,token).join(";\n")+";\nCOMMIT;");
   assert.equal(count("flights","id="+id),0);
@@ -189,18 +190,28 @@ test("D3b-1 A+: legacy pending participation remains untouched by Trash",{skip:!
   // Characterizes a legacy/synthetic draft invitation: current canonical
   // invitation creation may require certification. Do not infer UI reachability.
 });
-test("D3b-1 A+: immutable recipient provenance blocks ordinary Trash without changes",{skip:!enabled},()=>{
+test("D3b-1 A+: a shared copy stays whole on v20 and goes to Trash with its provenance once v23 is applied",{skip:!enabled},()=>{
   const source=insertFlight(9001,true),recipient=insertFlight(9002),token=randomUUID(),hash="a".repeat(64);
   run("INSERT INTO flight_participations(source_flight_id,source_user_id,participant_user_id,participant_role,source_revision,source_hash,status,participant_flight_id)"+
     " VALUES("+source+",9001,9002,'INSTRUCTOR',1,"+q(hash)+",'accepted',"+recipient+");");
   run("INSERT INTO flight_source_provenance(participant_flight_id,participant_user_id,source_flight_id,source_user_id,source_revision,source_hash,participant_role)"+
     " VALUES("+recipient+",9002,"+source+",9001,1,"+q(hash)+",'INSTRUCTOR');");
-  run("BEGIN;\n"+trashSql(recipient,token,9002).join(";\n")+";\nCOMMIT;");
-  // A+ fails closed by excluding protected children before destructive SQL.
-  // No PostgreSQL exception is required for an ineligible Trash attempt.
+  const origin=run("SELECT to_jsonb(p) FROM flight_source_provenance p WHERE participant_flight_id="+recipient+";"),move="BEGIN;\n"+trashSql(recipient,token,9002).join(";\n")+";\nCOMMIT;";
+  // The v20 trigger refuses, and the refusal takes the archive back with it.
+  const refused=raw("SET search_path TO "+ns+",pg_catalog;\n"+move);
+  assert.notEqual(refused.status,0);
+  assert.match(String(refused.stderr),/Flight source provenance is immutable/);
   assert.equal(count("flights","id="+recipient),1);
   assert.equal(count("deleted_flights","delete_token="+q(token)),0);
   assert.equal(count("flight_source_provenance","participant_flight_id="+recipient),1);
+  const v23=readFileSync(new URL("sql/migrations/v23-migrate.sql",root),"utf8"),start=v23.indexOf("CREATE OR REPLACE FUNCTION public.logbook_protect_source_provenance()"),end="$provenance$ LANGUAGE plpgsql;",stop=v23.indexOf(end,start);
+  assert.ok(start>=0&&stop>start,"v23 provenance function is missing");
+  run(v23.slice(start,stop+end.length).replaceAll("public.",""));
+  run(move);
+  assert.equal(count("flights","id="+recipient),0);
+  assert.equal(count("flights","id="+source),1);
+  assert.equal(run("SELECT flight_data->'source_provenance' FROM deleted_flights WHERE delete_token="+q(token)+";"),origin);
+  assert.equal(count("flight_source_provenance","participant_flight_id="+recipient),0);
 });
 test("D3b-1 A+: legacy instructor approval remains when draft Trash is refused",{skip:!enabled},()=>{
   const id=insertFlight(9001),token=randomUUID();
@@ -307,7 +318,7 @@ test("NEGATIVE CONTROL D3b-1e (pre-fix): no-lock GPS INSERT can orphan child dur
   const end=action.indexOf("export async function deleteTrack(",start);
   assert.ok(start>=0 && end>start,"Track writer source boundary not found");
   const writer=action.slice(start,end),tick=String.fromCharCode(96);
-  assert.ok(writer.includes("await sql"+tick+"SELECT id,locked_at FROM flights"),"Track writer has an unlocked parent read");
+  // The unlocked parent read of the real action is proven in postgres-flight-time-actions.test.ts.
   const insertAt=writer.indexOf("queries.push(sql"+tick+"INSERT INTO flight_tracks(");
   const updateAt=writer.indexOf("queries.push(sql"+tick+"UPDATE flights SET ");
   assert.ok(insertAt>=0 && updateAt>insertAt,"Track INSERT remains before final parent UPDATE");
@@ -489,7 +500,7 @@ test("D3b-1e SAFE writer: GPS-first parent lock makes Trash archive the whole tr
 
 
 // D3b-1f: run actual source SQL statements, not reimplemented query text.
-function childWriterSql(name:string,next:string,variables:Record<string,string>){
+function childWriterSql(name:string,next:string,variables:Record<string,string>,statementCount=3){
   const source=readFileSync(new URL("app/(protected)/flights/actions.ts",root),"utf8");
   const a=source.indexOf("export async function "+name+"(");
   const b=source.indexOf("export async function "+next+"(",a);
@@ -498,7 +509,7 @@ function childWriterSql(name:string,next:string,variables:Record<string,string>)
   const end=writer.indexOf("]) as Array",tx);
   assert.ok(tx>=0&&end>tx,"Expected batch transaction missing for "+name);
   const sqls=[...writer.slice(tx,end).matchAll(template)].map(x=>x[1]);
-  assert.equal(sqls.length,3,"Expected parent-first three-statement "+name+" batch");
+  assert.equal(sqls.length,statementCount,"Expected parent-first "+name+" batch");
   assert.match(sqls[0],/SELECT f\.id FROM flights f[\s\S]*FOR UPDATE/);
   return sqls.map(statement=>statement.replace(/\$\{([A-Za-z]+)\}/g,(_,key:string)=>{
     assert.ok(Object.prototype.hasOwnProperty.call(variables,key),"Unexpected "+name+" interpolation: "+key);
@@ -514,8 +525,11 @@ function trackDeleteSql(flightId:number,trackId:number,userId=9001){
 }
 function expensesSaveSql(flightId:number,items:Array<Record<string,string|number>>,userId=9001){
   const statements=childWriterSql("saveFlightExpenses","deleteFlight",{
-    userId:String(userId),id:String(flightId),expenseJson:q(JSON.stringify(items))
-  });
+    userId:String(userId),id:String(flightId),expenseJson:q(JSON.stringify(items)),expensesVersion:"''"
+  },4);
+  // The check that the list is still the one the pilot opened sits between the lock and the delete. It has its
+  // own tests (postgres-concurrent-edits); here the save competes with Trash, whatever the list holds.
+  assert.match(statements.splice(1,1)[0],/^\s*SELECT 1\/\(CASE WHEN/);
   // This fixture intentionally stops at migration v20. The current action's
   // v21 exact-money fields do not exist there. Project only those three v21
   // INSERT fields out of the SQL, leaving the actual parent FOR UPDATE,

@@ -23,7 +23,8 @@ export const getPendingActionCount=cache(async(userId:number)=>{
   const rows=await sql`SELECT (
     (SELECT COUNT(*) FROM flight_participations p JOIN flights f ON f.id=p.source_flight_id AND f.user_id=p.source_user_id
       WHERE p.participant_user_id=${userId} AND p.status='pending' AND f.certified_at IS NOT NULL
-        AND COALESCE(f.record_revision,1)=p.source_revision AND COALESCE(f.certification_hash,'')=COALESCE(p.source_hash,''))
+        AND COALESCE(f.record_revision,1)=p.source_revision AND COALESCE(f.certification_hash,'')=COALESCE(p.source_hash,'')
+        AND EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=${userId} AND c.recipient_user_id=p.source_user_id) OR (c.recipient_user_id=${userId} AND c.requester_user_id=p.source_user_id))))
     +(SELECT COUNT(*) FROM pilot_connections c WHERE c.recipient_user_id=${userId} AND c.status='pending')
     +(SELECT COUNT(*) FROM pilot_qualifications q WHERE q.requested_signer_user_id=${userId} AND q.record_kind='aircraft_training' AND q.record_active IS TRUE
         AND q.signature_status='pending' AND q.verified_at IS NULL
@@ -44,6 +45,7 @@ export async function getPendingActions(userId:number):Promise<PendingAction[]>{
       FROM flight_participations p JOIN flights f ON f.id=p.source_flight_id AND f.user_id=p.source_user_id JOIN users u ON u.id=p.source_user_id
       WHERE p.participant_user_id=${userId} AND p.status='pending' AND f.certified_at IS NOT NULL
         AND COALESCE(f.record_revision,1)=p.source_revision AND COALESCE(f.certification_hash,'')=COALESCE(p.source_hash,'')
+        AND EXISTS(SELECT 1 FROM pilot_connections c WHERE c.status='accepted' AND ((c.requester_user_id=${userId} AND c.recipient_user_id=p.source_user_id) OR (c.recipient_user_id=${userId} AND c.requester_user_id=p.source_user_id)))
       ORDER BY p.created_at DESC` as Promise<Array<Record<string,unknown>>>,
     sql`SELECT c.id,c.created_at::text created_at,c.recipient_label,u.display_name,COALESCE(s.home_airport,'') home_airport
       FROM pilot_connections c JOIN users u ON u.id=c.requester_user_id LEFT JOIN user_settings s ON s.user_id=u.id

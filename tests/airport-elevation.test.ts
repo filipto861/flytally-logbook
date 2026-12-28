@@ -74,52 +74,14 @@ test("airport elevation is user-owned and does not overwrite unrelated airport c
   assert.ok(page.includes("colSpan={7}"));
 });
 
-test("isolated browser database fixtures include the nullable elevation prerequisite",()=>{
+// The fixture schema itself (airports, rates, aircraft photos) comes from the real runtime
+// statements and is checked in tests/integration/postgres-production-schema.test.ts.
+test("the browser fixture has the elevation prerequisite and a second pilot who can sign in",()=>{
   const bootstrap=read("tooling/bootstrap-browser-smoke-db.mjs");
-  const browser=read("e2e/browser-db.mjs");
-  assert.ok(bootstrap.includes("elevation_ft DOUBLE PRECISION"));
-  const aircraftPhotosSchema=read("lib/v300-aircraft-sharing-schema.ts");
-  for(const ddl of [
-    "aircraft_photos",
-    "aircraft_id BIGINT PRIMARY KEY REFERENCES aircraft(id) ON DELETE CASCADE",
-    "user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE",
-    "mime_type TEXT NOT NULL DEFAULT 'image/jpeg'",
-    "image_base64 TEXT NOT NULL",
-    "CHECK(mime_type IN ('image/jpeg','image/webp','image/png'))",
-    "CHECK(length(image_base64)<=1200000)",
-  ]){
-    assert.ok(bootstrap.includes(ddl),"browser fixture is missing required aircraft-photo schema: "+ddl);
-    assert.ok(aircraftPhotosSchema.includes(ddl),"production photo schema contract changed: "+ddl);
-  }
-  assert.ok(bootstrap.includes("CREATE INDEX idx_aircraft_photos_user"));
-  assert.ok(aircraftPhotosSchema.includes("idx_aircraft_photos_user"));
-
-  // /database always resolves the complete read model, including aircraft and
-  // rates, regardless of the currently selected aircraft/airports tab.
-  const databaseWorkspace=read("lib/data/database.ts");
-  assert.ok(databaseWorkspace.includes("SELECT id,registration,aircraft_type,valid_from,price_per_hour,dry_price_per_hour,source,currency_code"));
-  for(const legacyRateField of [
-    "aircraft_type TEXT NOT NULL DEFAULT ''",
-    "dry_price_per_hour NUMERIC",
-    "source TEXT NOT NULL DEFAULT ''",
-    "UNIQUE(user_id,registration,valid_from)",
-  ]){
-    assert.ok(bootstrap.includes(legacyRateField),
-      "rates fixture missing the existing database workspace requirement: "+legacyRateField);
-  }
-  // Exact currency fields are supplied by the canonical disposable v21
-  // migration, never implicitly added to the pre-v21 bootstrap.
-  const v21SchemaFirst=read("tooling/apply-currency-v21-disposable.mjs");
-  assert.ok(v21SchemaFirst.includes("...v20,"));
-  assert.ok(v21SchemaFirst.includes("...v21,"));
-
-  for (const column of [
-    "municipality TEXT NOT NULL DEFAULT ''",
-    "iso_country TEXT NOT NULL DEFAULT ''",
-    "updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
-    "CONSTRAINT airports_user_ident_unique UNIQUE(user_id,ident)",
-  ]) assert.ok(bootstrap.includes(column),column);
+  assert.ok(bootstrap.includes("sql/migrations/airport-elevation-additive.sql"));
   assert.ok(bootstrap.includes("(9002,${quote(passwordHash)})"),
     "secondary authenticated fixture account must have explicit test-only credentials");
-  assert.ok(browser.includes("ALTER TABLE airports ADD COLUMN IF NOT EXISTS elevation_ft DOUBLE PRECISION"));
+  // /database always resolves the complete read model, including aircraft and
+  // rates, regardless of the currently selected aircraft/airports tab.
+  assert.ok(read("lib/data/database.ts").includes("SELECT id,registration,aircraft_type,valid_from,price_per_hour,dry_price_per_hour,source,currency_code"));
 });

@@ -18,7 +18,7 @@ assert.ok(moveStart>=0 && restoreStart>moveStart,"Cannot locate the actual Trash
 const transaction=source.slice(moveStart,restoreStart).match(/const results=await sql\.transaction\(\[([\s\S]*?)\]\);\s*const deleted=/);
 assert.ok(transaction,"Cannot locate the actual A+ Trash transaction");
 const queries=[...transaction[1].matchAll(/sql`([^\`]+)`/g)].map(m=>m[1]);
-assert.equal(queries.length,5,"Trash transaction SQL changed: review this test");
+assert.equal(queries.length,6,"Trash transaction SQL changed: review this test");
 
 function target(){
   assert.ok(enabled,"Explicit D3b test opt-in required");
@@ -63,7 +63,8 @@ function render(query:string,id:number,token:string){
   return expanded;
 }
 function trashSql(id:number,token:string){
-  return queries.map(q=>render(q,id,token));
+  const [lockSource,lockFlight,...rest]=queries.map(q=>render(q,id,token));
+  return[lockSource+";\n"+lockFlight,...rest];
 }
 function migration20(){
   const db=readFileSync(new URL("lib/db-optimization.ts",root),"utf8");
@@ -142,6 +143,10 @@ CREATE TABLE flight_public_shares(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NU
   if(setup.error)throw setup.error;
   assert.equal(setup.status,0,"D3b schema setup failed: "+String(setup.stderr));
   for(const block of migration20())sql(block);
+  // v23 lets the origin of a shared copy go together with its archive.
+  const v23=readFileSync(new URL("sql/migrations/v23-migrate.sql",root),"utf8"),a=v23.indexOf("CREATE OR REPLACE FUNCTION public.logbook_protect_source_provenance()"),end="$provenance$ LANGUAGE plpgsql;",b=v23.indexOf(end,a);
+  assert.ok(a>=0&&b>a,"v23 provenance function is missing");
+  sql("ALTER TABLE deleted_flights ADD COLUMN IF NOT EXISTS restored_at TIMESTAMPTZ;"+v23.slice(a,b+end.length).replaceAll("public.",""));
 });
 after(()=>{
   if(!enabled || !verifiedDisposableTarget)return;
@@ -168,20 +173,25 @@ test("D3b-1 A+: linked draft blocks deletion and preserves crew and verification
   // No independent evidence may disappear via CASCADE.
 });
 
-test("D3b-1 A+: participant provenance blocks Trash without mutation or exception", {skip:!enabled},()=>{
+test("D3b-1 A+: a shared copy goes to Trash only with its provenance in the archive", {skip:!enabled},()=>{
   const sourceId=flight(9001,true);
   const participantId=flight(9001,false);
   sql("INSERT INTO flight_participations(source_flight_id,source_user_id,participant_user_id,participant_role,source_revision,source_hash,status,participant_flight_id) VALUES ("+
      sourceId+",9001,9001,'PIC',1,"+quote("a".repeat(64))+",'accepted',"+participantId+")");
   sql("INSERT INTO flight_source_provenance(participant_flight_id,participant_user_id,source_flight_id,source_user_id,source_revision,source_hash,participant_role) VALUES ("+
      participantId+",9001,"+sourceId+",9001,1,"+quote("a".repeat(64))+",'PIC')");
-  const token=randomUUID();
+  const token=randomUUID(),origin=sql("SELECT to_jsonb(p) FROM flight_source_provenance p WHERE participant_flight_id="+participantId);
   sql("BEGIN;\n"+trashSql(participantId,token).join(";\n")+";\nCOMMIT;");
-  // A+ rejects the operation before any FK cascade reaches the provenance trigger.
-  // A refusal without an exception must preserve both rows and the archive state.
-  assert.equal(count("flights","id="+participantId),1);
-  assert.equal(count("deleted_flights","delete_token="+quote(token)),0);
-  assert.equal(count("flight_source_provenance","participant_flight_id="+participantId),1);
+  assert.equal(count("flights","id="+participantId),0);
+  assert.equal(count("flights","id="+sourceId),1);
+  assert.equal(sql("SELECT flight_data->'source_provenance' FROM deleted_flights WHERE delete_token="+quote(token)),origin);
+  assert.equal(count("flight_source_provenance","participant_flight_id="+participantId),0);
+  // A copy without a recorded origin has nothing to archive. It is refused without an exception or a change.
+  const legacyId=flight(9001,false),legacyToken=randomUUID();
+  sql("UPDATE flight_participations SET participant_flight_id="+legacyId+" WHERE source_flight_id="+sourceId);
+  sql("BEGIN;\n"+trashSql(legacyId,legacyToken).join(";\n")+";\nCOMMIT;");
+  assert.equal(count("flights","id="+legacyId),1);
+  assert.equal(count("deleted_flights","delete_token="+quote(legacyToken)),0);
 });
 
 test("actual Trash SQL: certified source is not archived or deleted", {skip:!enabled},()=>{

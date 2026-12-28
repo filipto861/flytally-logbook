@@ -13,19 +13,11 @@ const ARCGIS_IMAGERY_LABELS_HOST = "https://static-map-tiles-api.arcgis.com/arcg
 const ARCGIS_REFERENCE_HOST = "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile";
 const CACHE_SECONDS = 60 * 60 * 24 * 7;
 const USER_AGENT = "FlyTally/1.0 (https://fly-tally.com; map service)";
+// Fixed for every request: providers identify the app, never the page a viewer has open.
+const REFERER = "https://fly-tally.com/";
 
 function isImage(response: Response) {
   return response.ok && (response.headers.get("content-type") || "").startsWith("image/");
-}
-
-function publicReferer(request: Request) {
-  const raw = request.headers.get("referer");
-  if (!raw) return "https://fly-tally.com/";
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol === "https:" && (parsed.hostname === "fly-tally.com" || parsed.hostname.endsWith(".fly-tally.com") || parsed.hostname.endsWith(".vercel.app"))) return parsed.href;
-  } catch {}
-  return "https://fly-tally.com/";
 }
 
 async function imageDataUrl(response: Response) {
@@ -34,16 +26,16 @@ async function imageDataUrl(response: Response) {
   return `data:${contentType};base64,${bytes}`;
 }
 
-async function satelliteTile(z: number, x: number, y: number, token: string, referer: string) {
+async function satelliteTile(z: number, x: number, y: number, token: string) {
   const common = { next: { revalidate: CACHE_SECONDS } } as const;
   const encodedToken = encodeURIComponent(token);
   const basePromise = fetch(
     `${ARCGIS_WORLD_IMAGERY_HOST}/${z}/${y}/${x}?token=${encodedToken}`,
-    { headers: { Referer: referer, "User-Agent": USER_AGENT }, ...common },
+    { headers: { Referer: REFERER, "User-Agent": USER_AGENT }, ...common },
   );
   const labelsPromise = fetch(
     `${ARCGIS_IMAGERY_LABELS_HOST}/${z}/${y}/${x}?language=en&token=${encodedToken}`,
-    { headers: { Referer: referer, "User-Agent": USER_AGENT }, ...common },
+    { headers: { Referer: REFERER, "User-Agent": USER_AGENT }, ...common },
   );
 
   const [base, preferredLabels] = await Promise.all([basePromise, labelsPromise]);
@@ -52,7 +44,7 @@ async function satelliteTile(z: number, x: number, y: number, token: string, ref
   let labels = preferredLabels;
   if (!isImage(labels)) {
     labels = await fetch(`${ARCGIS_REFERENCE_HOST}/${z}/${y}/${x}`, {
-      headers: { Referer: referer, "User-Agent": USER_AGENT },
+      headers: { Referer: REFERER, "User-Agent": USER_AGENT },
       ...common,
     });
   }
@@ -65,9 +57,9 @@ async function satelliteTile(z: number, x: number, y: number, token: string, ref
   return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><image href="${baseHref}" x="0" y="0" width="256" height="256" preserveAspectRatio="none"/>${overlay}</svg>`;
 }
 
-async function standardMapTile(z: number, x: number, y: number, referer: string) {
+async function standardMapTile(z: number, x: number, y: number) {
   const upstream = await fetch(`${OSM_TILE_HOST}/${z}/${x}/${y}.png`, {
-    headers: { Referer: referer, "User-Agent": USER_AGENT },
+    headers: { Referer: REFERER, "User-Agent": USER_AGENT },
     next: { revalidate: CACHE_SECONDS },
   });
   return isImage(upstream) ? upstream : null;
@@ -96,7 +88,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ z: s
     });
   }
   const arcgisToken = process.env.ARCGIS_ACCESS_TOKEN?.trim();
-  const referer = publicReferer(request);
   if (wantsSatellite && !arcgisToken) {
     return new NextResponse("Satellite imagery is not configured", {
       status: 503,
@@ -105,7 +96,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ z: s
   }
 
   if (wantsSatellite) {
-    const svg = await satelliteTile(z, x, y, arcgisToken!, referer);
+    const svg = await satelliteTile(z, x, y, arcgisToken!);
     if (!svg) return new NextResponse("Map tile unavailable", { status: 502, headers: { "Cache-Control": "no-store", "X-FlyTally-Map-Style": "unavailable" } });
     return new NextResponse(svg, { headers: {
       "Content-Type": "image/svg+xml; charset=utf-8",
@@ -114,7 +105,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ z: s
     }});
   }
 
-  const upstream = await standardMapTile(z, x, y, referer);
+  const upstream = await standardMapTile(z, x, y);
   if (!upstream) return new NextResponse("Map tile unavailable", { status: 502, headers: { "Cache-Control": "no-store", "X-FlyTally-Map-Style": "unavailable" } });
   return new NextResponse(await upstream.arrayBuffer(), { headers: {
     "Content-Type": upstream.headers.get("content-type") || "image/png",
