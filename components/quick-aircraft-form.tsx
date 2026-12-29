@@ -32,7 +32,7 @@ const balloonClasses=[
   {value:"MIXED_BALLOON",label:"Mixed balloon"},
 ];
 
-export function QuickAircraftForm({action,calendarDefault,onSaved}:{action:SaveAction;calendarDefault:SaveableCalendarDefault;onSaved?:(registration:string)=>void}){
+export function QuickAircraftForm({action,calendarDefault,onSaved,fixedRegistration}:{fixedRegistration?:string;action:SaveAction;calendarDefault:SaveableCalendarDefault;onSaved?:(registration:string)=>void}){
   const router=useRouter();
   const[logbook,setLogbook]=useState(""),[aircraftClass,setAircraftClass]=useState(""),[regulatoryCategory,setRegulatoryCategory]=useState(""),[balloonClass,setBalloonClass]=useState(""),[rate,setRate]=useState(""),[defaultEngineType,setDefaultEngineType]=useState(""),[engineDefaultTouched,setEngineDefaultTouched]=useState(false),[saving,setSaving]=useState(false),[status,setStatus]=useState<AircraftSaveResult|null>(null);
   const initialRateDate=calendarDefault.status==="resolved"?calendarDefault.date:"";
@@ -50,7 +50,7 @@ export function QuickAircraftForm({action,calendarDefault,onSaved}:{action:SaveA
   return <form ref={formRef} onSubmit={submit} onInvalidCapture={revealInvalid} className="aircraft-dialog-form quick-aircraft-form">
     {notice}
     <div className="quick-aircraft-intro wide"><strong>Start with the aircraft identity.</strong><span>Search the aircraft catalogue first. If the type is missing, enter it manually below.</span></div>
-    <label><span>Registration <span className="field-hint" aria-hidden="true">Required</span></span><input name="registration" placeholder="OK-ABC" autoCapitalize="characters" required autoFocus/><small>The registration shown in your logbook.</small></label>
+    <label><span>Registration <span className="field-hint" aria-hidden="true">Required</span></span><input name="registration" value={fixedRegistration} readOnly={!!fixedRegistration} placeholder="OK-ABC" autoCapitalize="characters" required autoFocus/><small>The registration shown in your logbook.</small></label>
     <label><span>Logbook <span className="field-hint" aria-hidden="true">Required</span></span><select name="evidence" value={logbook} onChange={event=>changeLogbook(event.target.value)} required><option value="">Choose logbook…</option><option value="ULL">ULL</option><option value="EASA">EASA</option></select><small>Choose where flights with this aircraft normally belong.</small></label>
     <AircraftTypePicker requireMake={logbook==="EASA"} requireModel onEngineSuggestion={value=>{if(!engineDefaultTouched)setDefaultEngineType(value)}}/>
     {logbook==="EASA"?<label><span>Class / category <span className="field-hint" aria-hidden="true">Required</span></span><select name="aircraft_class" value={aircraftClass} onChange={event=>changeClass(event.target.value)} required><option value="">Choose class…</option>{AIRCRAFT_PROFILE_CLASSES.map(value=><option key={value} value={value}>{classLabel(value)}</option>)}</select>{aircraftClass==="OTHER"?<small className="field-message-error">You can keep this aircraft in your list, but FlyTally has no category for class “Other”, so flights with it cannot be logged.</small>:<small>Choose the regulatory aircraft category; type/model stays the aircraft identity above. Catalogue hints are informational only.</small>}</label>:<input type="hidden" name="aircraft_class" value={aircraftClass}/>}

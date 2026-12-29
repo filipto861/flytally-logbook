@@ -13,6 +13,10 @@
   "ignoreCommand": "node tooling/vercel-ignore-build.mjs",
   "crons": [
     {
+      "path": "/api/cron/flights",
+      "schedule": "7 0 * * *"
+    },
+    {
       "path": "/api/cron/backups",
       "schedule": "15 2 * * *"
     },

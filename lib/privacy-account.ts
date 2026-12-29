@@ -54,6 +54,8 @@ export async function runPrivacyRetentionSweep(){
 }
 
 export async function eraseAccountForPrivacy(userId:number){
+  const {ensureInbox}=await import("@/lib/online/store");
+  await ensureInbox();
   await Promise.all([ensureDatabaseOptimizations(),ensureFlightSharingSchema(),ensureV290Schema(),ensurePushSchema(),ensureV300AircraftSharingSchema()]);
   const replacement=`deleted-${userId}@flytally.invalid`;
   await sql.transaction([
@@ -95,6 +97,8 @@ export async function eraseAccountForPrivacy(userId:number){
     sql`DELETE FROM user_expiries WHERE user_id=${userId}`,
     sql`DELETE FROM rates WHERE user_id=${userId}`,
     sql`DELETE FROM airports WHERE user_id=${userId}`,
+    sql`DELETE FROM online_aircraft WHERE user_id=${userId}`,
+    sql`DELETE FROM online_cooldown WHERE scope=${"pilot:"+userId}`,
     sql`DELETE FROM aircraft WHERE user_id=${userId}`,
     sql`DELETE FROM user_settings WHERE user_id=${userId}`,
     sql`DELETE FROM user_notifications WHERE user_id=${userId}`,

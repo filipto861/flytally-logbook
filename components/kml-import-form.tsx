@@ -154,7 +154,7 @@ function SafetyPilotFields({namePrefix="",mode,commander,connectedPicUserId,picC
   </>;
 }
 
-export function KmlImportForm({action,airportAction,aircraft,picConnections}:{action:Action;airportAction:AirportAction;aircraft:AircraftOption[];picConnections:ConnectedPicOption[]}){
+export function KmlImportForm({action,airportAction,aircraft,picConnections,online}:{online?:import("@/lib/online/store").InboxTrack;action:Action;airportAction:AirportAction;aircraft:AircraftOption[];picConnections:ConnectedPicOption[]}){
   // The track file itself is never kept. The review fits only the same file, so that has to be chosen again first.
   const keptReview=useRef<KeptReview|null>(null),restoreReview=useRef<(kept:KeptReview,own:string[])=>void>(()=>{});
   const missingTrack=(draft:FormDraft)=>{
@@ -176,7 +176,7 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
 
   const resetParts=(next:number[],source=analysis)=>{
     if(!source)return;
-    markDirty();
+    if(!online||source===analysis)markDirty();
     const clean=[...new Set(next)].filter(value=>Number.isSafeInteger(value)&&value>0&&value<source.points.length-1).sort((a,b)=>a-b).slice(0,19),sameSource=source===analysis,splitChanged=!sameSource||clean.join(",")!==cuts.join(",");
     if(splitChanged){
       if(sameSource&&roleCrewOverrides.some(item=>item.mode==="OVERRIDE"))setOverrideResetNotice("Role/Crew overrides were reset because the flight split changed. Review the affected flights again.");
@@ -185,6 +185,15 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
     }
     setCuts(clean);setReviews(splitPoints(source.points,clean).map(part=>reviewFor(part)));if(splitChanged)setAirfields(null);setAirportOptions([]);setAirportCount(null);setGpsWarningAcknowledged(false);
   };
+  const loadedOnline=useRef("");
+  useEffect(()=>{
+    if(!online)return;
+    const key=[online.id,online.revision,online.index].join("/");
+    if(loadedOnline.current===key)return;
+    loadedOnline.current=key;
+    const next={...inspect(online.text,online.name),registration:online.registration};
+    setAnalysis(next);setRegistration(next.registration);resetParts([],next);
+  },[online]);
   const chooseTrack=async(input:HTMLInputElement)=>{
     const file=input.files?.[0],sizeError=file?trackFileSizeError(file.size):"";
     if(!file||sizeError){
@@ -361,12 +370,18 @@ export function KmlImportForm({action,airportAction,aircraft,picConnections}:{ac
       title={readingSource?"Reading GPS track…":!analysis?"Upload a GPS track":parts.length===0?"Choose a GPS source with usable flight data":gpsReviewItems.length?`${gpsReviewItems.length} ${gpsReviewItems.length===1?"item needs":"items need"} review`:"No outstanding form checks"}
       description={readingSource?"Reading the selected GPS file. You can choose another track.":!analysis?"No flight will be saved until you review its evidence.":parts.length===0?"The selected track cannot be imported. Choose a usable KML, GPX or CSV file.":gpsReviewItems.length?"Select an item to jump to the details that need review.":"Review the detected flights before saving. The server validates the final import."}
       items={gpsReviewItems}
-      primaryAction={{label:analysis?"Change GPS track":"Upload a KML, GPX or CSV track",required:!analysis,onSelect:()=>sourceInputRef.current?.click()}}
+      primaryAction={online?undefined:{label:analysis?"Change GPS track":"Upload a KML, GPX or CSV track",required:!analysis,onSelect:()=>sourceInputRef.current?.click()}}
     />
-    <input ref={sourceInputRef} className="gps-track-file-native" name="kml" type="file" aria-label="GPS track file" tabIndex={-1} accept=".kml,.gpx,.csv,application/vnd.google-earth.kml+xml,application/xml,text/xml,text/csv" required onChange={event=>{void chooseTrack(event.target)}}/>
+    {online?<fieldset className="panel">
+      <input type="hidden" name="onlineId" value={online.id}/>
+      <input type="hidden" name="onlineRevision" value={online.revision}/>
+      <input type="hidden" name="onlineIndex" value={online.index}/>
+      <label><input type="checkbox" required name="onlineParticipation" value="yes"/> I flew in this aircraft on this flight.</label>
+      <small>Online tracking can miss take-off, landing and taxi. Check the times and landings before saving.</small>
+    </fieldset>:<input ref={sourceInputRef} className="gps-track-file-native" name="kml" type="file" aria-label="GPS track file" tabIndex={-1} accept=".kml,.gpx,.csv,application/vnd.google-earth.kml+xml,application/xml,text/xml,text/csv" required onChange={event=>{void chooseTrack(event.target)}}/>}
     {readingSource?<p className="gps-track-source-status" role="status">Reading GPS track… You can choose another file.</p>:null}
     {sourceError||analysis?.problem||state.error?<p ref={errorRef} className="form-error" role="alert" tabIndex={-1}>{sourceError||analysis?.problem||state.error}{!sourceError&&!analysis?.problem&&state.existingFlightId?<> <Link href={`/flights/${state.existingFlightId}`}>Open the saved flight</Link></>:null}</p>:null}
-    {analysis?<p className="gps-track-source-status" role="status">{analysis.problem?"⚠":"✓"} {analysis.name} · {analysis.points.length} GPS points · {analysis.format.toUpperCase()} · {sourceLabel(analysis.source)}{analysis.problem?null:` · ${analysis.suggested.length+1} suggested ${analysis.suggested.length?"flights":"flight"}`} · {analysis.timeBasis==="none"?"no times":analysis.timeBasis==="utc"?"UTC timestamps":analysis.timeBasis==="offset"?"offset timestamps → UTC":"timezone not explicit"}</p>:null}
+    {analysis?<p className="gps-track-source-status" role="status">{analysis.problem?"⚠":"✓"} {analysis.name} · {analysis.points.length} recorded points · {online?.source??(analysis.format.toUpperCase()+" · "+sourceLabel(analysis.source))}{analysis.problem?null:` · ${analysis.suggested.length+1} suggested ${analysis.suggested.length?"flights":"flight"}`} · {analysis.timeBasis==="none"?"no times":analysis.timeBasis==="utc"?"UTC timestamps":analysis.timeBasis==="offset"?"offset timestamps → UTC":"timezone not explicit"}</p>:null}
     {analysis&&!analysis.problem&&analysis.quality.status!=="good"?<p className="track-time-warning"><b>GPS track needs review.</b> {analysis.quality.warnings.join(" ")}</p>:null}
     {analysis&&!analysis.problem&&analysis.timeBasis==="ambiguous"?<p className="track-time-warning"><b>Time zone is missing in this track.</b> FlyTally will not guess from the iPad or computer clock. Review and enter UTC times manually before saving.</p>:null}
     {analysis&&!analysis.problem&&gpsQualityNeedsAcknowledgement?<label className="review-confirm gps-warning-confirm"><input name="gpsWarningReviewed" type="checkbox" value="yes" checked={gpsWarningAcknowledged} onChange={event=>setGpsWarningAcknowledged(event.target.checked)}/> I reviewed the GPS quality warning.</label>:null}

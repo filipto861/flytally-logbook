@@ -6,6 +6,7 @@ The pilot interface uses the system font and a shared screen-only scale in `app/
 
 - **Add flight → Enter manually** opens `/flights/new?mode=guided`. The steps are Route, Aircraft & crew, Times & landings, Details and Review. A recent route copies only the two airport fields. The pilot can swap them or enter a local flight.
 - **Full form** uses the original manual workspace at `/flights/new`. Existing links can still restore the last local draft. Switching between Guided and Manual entry retains the mounted form. Both submit through the same server action.
+- **Import ADS-B flights** opens `/flights/inbox`. Choose My fleet or enter a registration under Other aircraft, then compare the recorded routes and altitude profiles for a UTC date. Review opens the selected track. A new aircraft requires a profile before saving. See [online import](ONLINE-IMPORT.md).
 - **Import GPS track** opens `/flights/new?mode=gps`. GPX, KML and CSV use the existing import review, including the split-flight and missing-evidence controls. The GPS workspace has its own draft. Switching to it does not convert an unsaved manual entry.
 - Selecting a step or opening Review does not submit a flight. A draft can lack evidence required for certification. The pilot still chooses how to save. Existing authority checks, signature history, correction rules and export logic remain in force.
 

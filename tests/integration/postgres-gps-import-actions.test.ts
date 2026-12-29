@@ -84,6 +84,54 @@ before(async()=>{
   actAs(PILOT);
 });
 
+test("online tracks are owner-only, versioned and consumed with the reviewed flight",{skip:!enabled},async()=>{
+  const inbox=await importServerModule<typeof import("../../lib/online/store")>("lib/online/store.ts");
+  await inbox.ensureInbox();
+  const aircraftId=Number(psql("SELECT id FROM aircraft WHERE user_id=9001 AND registration='OK-E2E'"));
+  const connectionId=Number(psql(`INSERT INTO online_aircraft(aircraft_id,user_id,registration,registration_key,hex) VALUES(${aircraftId},9001,'OK-E2E','OKE2E','abcdef') RETURNING connection_id`));
+  const watch={userId:PILOT,connectionId,registration:"OK-E2E",hex:"abcdef"};
+  const day="2026-09-11",file=gpx({date:day});
+  const points=parseTrackFile(await file.text(),file.name).map(p=>({...p,ms:Date.parse(p.time!),source:"adsb.lol" as const,kind:"adsb" as const,ground:false,stale:false,geometric:false}));
+  await inbox.storePoints(watch,day,points);
+  await inbox.storePoints(watch,day,points);
+  const {days}=await inbox.listInbox(PILOT);
+  assert.equal(days.length,1);
+  const {id,revision}=days[0];
+  assert.equal(revision,1);
+  assert.equal(await inbox.getReview(9002,id,revision,0),null);
+  assert.equal(await inbox.getReview(PILOT,id,revision+1,0),null);
+  const review=await inbox.getReview(PILOT,id,revision,0);
+  assert.ok(review);
+  const form=importForm(file,{part_0_date:day,onlineId:id,onlineRevision:String(revision),onlineIndex:"0",...pf(1,0,1,0)});
+  form.delete("kml");
+  assert.match((await run(flights.importKmlFlight({},form))).error??"",/Confirm that you flew/);
+  form.set("onlineParticipation","yes");
+  const flightId=savedId(await run(flights.importKmlFlight({},form)));
+  assert.equal(psql(`SELECT coordinates_json::jsonb->0->>'source' FROM flight_tracks WHERE flight_id=${flightId}`),"adsb.lol");
+  assert.match((await run(flights.importKmlFlight({},form))).error??"",/changed or expired/);
+  assert.equal((await inbox.listInbox(PILOT)).days[0].reviewed[0].state,"added");
+  await assert.rejects(async()=>await inbox.consumeSection(PILOT,review.track,review.part,"added"));
+});
+
+test("registration search previews two flights without adding to the fleet",{skip:!enabled},async()=>{
+  const inbox=await importServerModule<typeof import("../../lib/online/store")>("lib/online/store.ts");
+  const day=new Date(Date.now()-86400000).toISOString().slice(0,10);
+  const trace=[0,3200].flatMap(start=>Array.from({length:80},(_,i)=>[start+i*10,50+0.0045*(start?79-i:i),14,1500+i*10,100,0,0]));
+  const get=async(url:string)=>url.includes("adsbdb")?{response:{aircraft:{registration:"OK-NEW",mode_s:"123abc"}}}:
+    {timestamp:Date.parse(day)/1000,icao:"123abc",r:"OKNEW",trace};
+  const result=await inbox.requestSync(PILOT,"ok-new","",day,true,true,get);
+  assert.ok(typeof result!=="string",JSON.stringify(result));
+  const {days,watches}=await inbox.listInbox(PILOT,result.id);
+  assert.equal(days[0].id,result.id);
+  assert.equal(days[0].sections.length,2,result.report);
+  assert.equal(days[0].sections[1].preview.peak,2290);
+  assert.ok(days[0].sections[0].preview.samples.length>=3);
+  assert.equal(watches.find(w=>w.registration==="OK-NEW")?.watching,false);
+  assert.equal(psql("SELECT count(*) FROM aircraft WHERE registration='OK-NEW'"),"0");
+  assert.equal(await inbox.getReview(9002,result.id,1,1),null);
+  assert.equal((await inbox.getReview(PILOT,result.id,1,1))?.points.length,80);
+});
+
 test("PF take-offs are limited by the flight, approaches of a go-around are stored",{skip:!enabled},async()=>{
   const total=count("flights");
   assert.match((await run(flights.importKmlFlight({},importForm(gpx(),pf(2,0,1,0))))).error??"",/^Flight 1: PF take-offs \(2\)/);
