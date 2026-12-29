@@ -364,3 +364,16 @@ html.ft body .app-grid .shell-workspace>.ui-page-stack[data-n2-layout=flights] .
  .ft .ft-entry .flight-form[data-guide] .essential-route-grid input{padding:10px}
 }
 }
+
+@media screen{
+ html.ft body .app-grid .shell-workspace>.flight-detail-header{
+   background:none;box-shadow:none;border:0;border-bottom:1px solid var(--ft-rule);border-radius:0;padding:0 0 20px;margin:0 0 20px
+ }
+ .ft .app-grid .detail-tabs{background:var(--ft-pane);border:0;gap:4px;padding:4px}
+ .ft .app-grid .detail-tabs button{font-size:var(--ft-row);font-weight:550;min-height:44px}
+ .ft .app-grid .detail-tabs button.active{background:var(--ft-base);color:var(--ft-blue);box-shadow:0 1px 5px #2538491f}
+ .ft .app-grid .shared-flight-step.done>span{background:var(--ft-fill);border-color:var(--ft-fill);color:white}
+ @media(max-width:620px){
+   .ft .app-grid .detail-tabs button{padding-inline:6px;font-size:var(--ft-label)}
+ }
+}
