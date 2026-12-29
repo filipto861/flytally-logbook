@@ -1,4 +1,5 @@
 "use client";
+import { AddFlight } from "@/components/add-flight";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect,useRef,useState,type FormEvent } from "react";
@@ -10,7 +11,7 @@ import { keptEntryText } from "./kept-entries";
 import { NotificationBell } from "./notification-bell";
 
 const mainLinks=[
-  {href:"/dashboard",icon:"dashboard",label:"Dashboard"},
+  {href:"/dashboard",icon:"dashboard",label:"Overview"},
   {href:"/flights",icon:"flights",label:"Flights"},
   {href:"/map",icon:"map",label:"Map"},
   {href:"/statistics",icon:"statistics",label:"Statistics"},
@@ -79,6 +80,11 @@ export function Sidebar({userId,role="user",attentionCount=0,notificationCount=0
     window.addEventListener("keydown",keydown);
     return()=>{document.body.style.overflow=previous;window.removeEventListener("keydown",keydown)};
   },[mobile]);
+  useEffect(()=>{
+    const resized=()=>{if(window.innerWidth>820)setMobile(false)}
+    window.addEventListener("resize",resized)
+    return ()=>window.removeEventListener("resize",resized)
+  },[])
   const toggle=()=>{
     const next=!collapsed;
     setCollapsed(next);
@@ -107,13 +113,12 @@ export function Sidebar({userId,role="user",attentionCount=0,notificationCount=0
 
   const moreActive=recordLinks.some(link=>activeFor(link.href))||(role==="admin"&&pathname.startsWith("/admin"));
 
-  return <aside className={`sidebar${collapsed?" collapsed":""}${mobile?" mobile-open":""}`}>
-    <div className="sidebar-brand"><span className="brand-symbol"><img src="/logbook_icon.png" alt="" /></span><div className={styles.brandCopy}><p className="eyebrow">LOGBOOK</p><h2>FlyTally</h2></div><span className="sidebar-layout-controls"><button className="sidebar-toggle" type="button" onClick={toggle} aria-label={collapsed?"Expand navigation":"Collapse navigation"} aria-expanded={!collapsed} title={collapsed?"Expand sidebar":"Collapse sidebar"}><NavIcon name={collapsed?"sidebar-expand":"sidebar-collapse"}/><span>{collapsed?"Expand sidebar":"Collapse sidebar"}</span></button></span><span className={styles.headerActions}><button ref={toggleRef} className="mobile-toggle" type="button" onClick={()=>setMobile(!mobile)} aria-label={mobile?"Close navigation":"Open navigation"} aria-expanded={mobile} aria-controls="primary-navigation">{mobile?"×":"☰"}</button></span></div>
+  return <><aside className={`sidebar${collapsed?" collapsed":""}${mobile?" mobile-open":""}`}>
+    <div className="sidebar-brand"><span className="brand-symbol"><img src="/logbook_icon.png" alt="" /></span><div className={styles.brandCopy}><h2>FlyTally</h2></div><span className="sidebar-layout-controls"><button className="sidebar-toggle" type="button" onClick={toggle} aria-label={collapsed?"Expand navigation":"Collapse navigation"} aria-expanded={!collapsed} title={collapsed?"Expand sidebar":"Collapse sidebar"}><NavIcon name={collapsed?"sidebar-expand":"sidebar-collapse"}/><span>{collapsed?"Expand sidebar":"Collapse sidebar"}</span></button></span><span className={styles.headerActions}><button ref={toggleRef} className="mobile-toggle" type="button" onClick={()=>setMobile(!mobile)} aria-label={mobile?"Close navigation":"Open navigation"} aria-expanded={mobile} aria-controls="primary-navigation">{mobile?"×":"☰"}</button></span></div>
     <button className="mobile-nav-backdrop" type="button" aria-label="Close navigation" tabIndex={mobile?0:-1} onClick={()=>{setMobile(false);requestAnimationFrame(()=>toggleRef.current?.focus())}}/>
     <nav ref={menuRef} id="primary-navigation" aria-label="Main navigation">
-      <Link className={styles.primaryAction} href="/flights/new" title="Add flight" onClick={()=>setMobile(false)}><i><NavIcon name="add"/></i><span>Add flight</span></Link>
+      {pathname!=="/dashboard"&&pathname!=="/flights"&&!pathname.startsWith("/flights/new")?<AddFlight className={styles.primaryAction}/>:null}
 
-      <div className={styles.primaryNavLabel}>Workspace</div>
 
       {mainLinks.map(link=>{
         const active=activeFor(link.href),flights=link.href==="/flights";
@@ -136,5 +141,12 @@ export function Sidebar({userId,role="user",attentionCount=0,notificationCount=0
       {role==="admin"?<Link href="/admin" aria-current={pathname.startsWith("/admin")?"page":undefined} onClick={()=>setMoreOpen(false)}><NavIcon name="admin"/>Administration</Link>:null}
     </div>:null}
     <div className="sidebar-utility"><NotificationBell initialCount={notificationCount} onNavigate={()=>setMobile(false)}/><form action={logout} onSubmit={confirmSignOut} className="desktop-signout"><button className="ghost-button" title="Sign out"><i><NavIcon name="signout"/></i><span>Sign out</span></button></form></div>
-  </aside>;
+  </aside>
+    <nav className="ft-tabs" aria-label="Quick navigation" hidden={mobile}>
+      <Link href="/dashboard" aria-current={activeFor("/dashboard")?"page":undefined}><NavIcon name="dashboard"/>Overview</Link>
+      <Link href="/flights" aria-current={activeFor("/flights")?"page":undefined}><NavIcon name="flights"/>Logbook</Link>
+      <AddFlight className="ft-tab-add" compact/>
+      <Link href="/credentials?view=recency" aria-current={activeFor("/credentials")?"page":undefined}><NavIcon name="credentials"/>Recency</Link>
+      <button type="button" aria-label="More navigation" aria-expanded={mobile} aria-controls="primary-navigation" onClick={()=>setMobile(true)}><NavIcon name="more"/>More</button>
+    </nav></>;
 }

@@ -28,18 +28,18 @@ export function DashboardPace({pace}:{pace:DashboardPaceView}){
   };
   return <section className="d1v11-pace" aria-labelledby="d1v11-pace-heading">
     <div className="d1v11-pace-top">
-      <div><p className="d1v11-kicker">LAST 24 MONTHS</p><h2 id="d1v11-pace-heading">Flying Pace</h2></div>
+      <div><h2 id="d1v11-pace-heading">Last 24 months</h2></div>
       <div className="d1v11-pace-switch" role="group" aria-label="Flying pace category">
         {categories.map(([id,title])=><button key={id} type="button" aria-pressed={category===id} onClick={()=>setCategory(id)}>{title}</button>)}
       </div>
     </div>
     {pace.status!=="available"?<p className="d1v11-pace-empty">{pace.status==="empty"?"No flights recorded in this period.":pace.reason??"Monthly flying pace unavailable."}</p>:<>
-      {comparison?<div className="d1v11-pace-comparison">
+      {comparison?<details><summary>Compare years</summary><div className="d1v11-pace-comparison">
         <div><span>Last 12 complete months</span><strong>{formatDuration(comparison.currentMinutes)}</strong></div>
         <div className="d1v11-pace-compare-secondary"><span>Previous 12 complete months</span><strong>{formatDuration(comparison.previousMinutes)}</strong>
           <small>{comparison.percentChange===null?"Change not available":`${comparison.percentChange>0?"+":""}${comparison.percentChange}%`} · {comparison.currentRange} vs {comparison.previousRange}</small>
         </div>
-      </div>:null}
+      </div></details>:null}
       <div ref={plotRef} className="d1v11-pace-plot" role="slider" tabIndex={0} aria-label="Monthly flying time" aria-valuemin={0} aria-valuemax={months.length-1} aria-valuenow={selected} aria-valuetext={active?`${utcMonthLabel(active.month)}: ${formatDuration(active[category])}`:"No data"} onKeyDown={keys} onPointerDown={event=>{event.currentTarget.setPointerCapture(event.pointerId);readPoint(event)}} onPointerMove={event=>{if(event.buttons===1)readPoint(event)}}>
         {months.map((month,i)=><span key={month.month} className={`d1v11-pace-column${i===selected?" selected":""}`} aria-hidden="true"><span style={{height:`${month[category]===0?0:Math.max(2,100*month[category]/max)}%`}}/></span>)}
       </div>

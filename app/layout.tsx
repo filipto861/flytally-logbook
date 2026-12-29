@@ -46,6 +46,7 @@ import "./flight-detail-f3.css";
 import "./flights-balanced-glassless.css";
 import "./sidebar-adaptive-v3.css";
 import "./sidebar-adaptive-v42.css";
+import "./logbook.css";
 
 export const metadata: Metadata = {
   title: "FlyTally",
@@ -70,7 +71,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html className="ft" lang="en" suppressHydrationWarning>
         <head><ThemeBootstrap preference="system" /></head>
       <body>{children}</body>
     </html>

@@ -4,14 +4,16 @@ import { sql } from "@/lib/db";
 import { getSystemHealth } from "@/lib/system-health";
 import { getCommercialReleaseAudit } from "@/lib/commercial-release-audit";
 import { AuthInviteCreator } from "@/components/auth-invite-creator";
-import { changeRole,revokeInvitation,toggleFeature,toggleUser } from "./actions";
-import { CreateAccountForm,SetPasswordForm } from "./account-forms";
+import { revokeInvitation,toggleFeature } from "./actions";
+import Link from "next/link";
+import { AdminPeople,ConfirmAction } from "./people";
+import { CreateAccountForm } from "./account-forms";
 import { getUserTimezone } from "@/lib/data/user-settings";
 import { formatLocalDateTime } from "@/lib/display-format";
 export const metadata={title:"Administration | FlyTally"};
 const t=(v:unknown)=>String(v??"");
 
-export default async function AdminPage(){
+export default async function AdminPage({searchParams}:{searchParams:Promise<{view?:string}>}){
   const session=await requireUser();if(session.role!=="admin")redirect("/dashboard");
   const releaseAudit=getCommercialReleaseAudit();
   const [users,health,invites,features,timeZone]=await Promise.all([
@@ -21,13 +23,48 @@ export default async function AdminPage(){
     sql`SELECT key,enabled,updated_at FROM feature_switches ORDER BY key` as Promise<Array<Record<string,unknown>>>,
     getUserTimezone(session.userId),
   ]);
-  return <div className="ui-page-stack">
-    <header className="page-header"><div><p className="eyebrow">APPLICATION</p><h1>Administration</h1></div></header>
-    <section className="panel"><div className="section-heading"><div><p className="eyebrow">SYSTEM HEALTH</p><h2>{health.schemaVersion===health.targetSchemaVersion&&!health.orphanTracks&&!health.orphanPoints&&health.backupStatus!=="invalid"?"All systems operational":"Attention required"}</h2></div><span className={health.schemaVersion===health.targetSchemaVersion?"status-on":"status-off"}>Schema v{health.schemaVersion}/{health.targetSchemaVersion}</span></div><div className="admin-health-grid"><div><span>Migrations</span><strong>{health.migrations}</strong></div><div><span>Performance indexes</span><strong>{health.indexes}/{health.expectedIndexes}</strong></div><div><span>Orphan GPS tracks</span><strong>{health.orphanTracks}</strong></div><div><span>Orphan GPS points</span><strong>{health.orphanPoints}</strong></div><div><span>Duplicate GPS tracks</span><strong>{health.duplicateTracks}</strong></div><div><span>Latest backup</span><strong>{health.backupStatus==="verified"?"Verified":health.backupStatus==="invalid"?"Invalid":"Missing"}</strong><small>{health.lastBackup?formatLocalDateTime(health.lastBackup,timeZone):"No stored backup"}</small></div></div></section>
-    <section className="panel"><div className="section-heading"><div><p className="eyebrow">COMMERCIAL RELEASE AUDIT</p><h2>{releaseAudit.verdict==="CLEARED"?"Cleared":releaseAudit.verdict==="READY_FOR_TRANSITION"?"Ready for transition":"Blocked"}</h2><p className="muted">Audit {releaseAudit.auditVersion} · effective stage {releaseAudit.effectiveStage}. Technical C1–C6 controls are implemented; a blocked section remains a real release blocker.</p></div><span className={releaseAudit.verdict==="BLOCKED"?"status-off":"status-on"}>{releaseAudit.verdict.replaceAll("_"," ")}</span></div><div className="admin-health-grid">{releaseAudit.sections.map(section=><div key={section.id}><span>{section.id.toUpperCase()} · {section.label}</span><strong>{section.releaseReady?"Ready":"Blocked"}</strong><small>{section.blockers.length?section.blockers.join(", "):"No blockers"}</small></div>)}</div>{releaseAudit.blockers.length?<p className="muted" style={{marginTop:"12px"}}><strong>Canonical blockers:</strong> {releaseAudit.blockers.join(", ")}</p>:null}</section>
-    <section className="panel"><div className="section-heading"><div><p className="eyebrow">PRIVATE BETA</p><h2>Invite a tester</h2><p className="muted">Invitations are email-bound, expire automatically and can only be used once.</p></div></div><AuthInviteCreator/>{invites.length?<div className="invite-list">{invites.map(invite=><div key={t(invite.id)}><span><strong>{t(invite.email)}</strong><small>Expires {formatLocalDateTime(t(invite.expires_at),timeZone)}</small></span><form action={revokeInvitation}><input type="hidden" name="id" value={t(invite.id)}/><button className="icon-danger">Revoke</button></form></div>)}</div>:<p className="empty-state">No active invitations.</p>}</section>
-    <section className="panel"><div className="section-heading"><div><p className="eyebrow">EMERGENCY CONTROLS</p><h2>Crew features</h2><p className="muted">Disable new sharing or signatures without changing existing logbook records.</p></div></div><div className="invite-list">{features.map(item=><div key={t(item.key)}><span><strong>{t(item.key).replaceAll("_"," ")}</strong><small>{item.enabled?"Enabled":"Disabled"}</small></span><form action={toggleFeature}><input type="hidden" name="key" value={t(item.key)}/><button className={item.enabled?"status-on":"status-off"}>{item.enabled?"On":"Off"}</button></form></div>)}</div></section>
+  const views=["Overview","People","Invitations","System"];
+  const {view}=await searchParams;
+  const current=views.find(label=>label.toLowerCase()===view)??"Overview";
+  const active=users.filter(u=>Number(u.active)===1).length;
+  const schemaOk=health.schemaVersion===health.targetSchemaVersion&&health.indexes===health.expectedIndexes;
+  const disabled=features.filter(feature=>!feature.enabled).length;
+  return <div className="ui-page-stack ft-admin">
+    <header className="page-header">
+      <h1>Administration</h1>
+      {current!=="Invitations"&&<Link href="/admin?view=invitations" className="primary-link">Invite a tester</Link>}
+    </header>
+    <nav aria-label="Administration" className="ft-views">{views.map(label=>
+      <Link key={label} href={"/admin?view="+label.toLowerCase()} aria-current={current===label?"page":undefined}>{label}</Link>
+    )}</nav>
+    {current==="Overview"&&<>
+      <section className="ft-totals" aria-label="Activity">
+        <Link href="/admin?view=people"><span>Active accounts</span><strong>{active}</strong><small>{users.length-active} inactive</small></Link>
+        <Link href="/admin?view=invitations"><span>Invitations</span><strong>{invites.length}</strong><small>Awaiting acceptance</small></Link>
+        <div><span>Flights</span><strong>{users.reduce((n,u)=>n+Number(u.flights),0)}</strong><small>{users.reduce((n,u)=>n+Number(u.tracks),0)} GPS tracks</small></div>
+      </section>
+      <section className="ft-checks">
+        <h2>Service checks</h2>
+        <Link href="/admin?view=system"><span>Database<small>Schema v{health.schemaVersion} · {health.indexes} of {health.expectedIndexes} indexes</small></span><strong data-ok={schemaOk}>{schemaOk?"Up to date":"Review"}</strong></Link>
+        <Link href="/admin?view=system#release"><span>Commercial release<small>{releaseAudit.blockers.length} blockers</small></span><strong data-ok={releaseAudit.verdict==="CLEARED"}>{releaseAudit.verdict.replaceAll("_"," ")}</strong></Link>
+        <Link href="/admin?view=system#crew"><span>Crew features<small>Sharing and signatures</small></span><strong>{disabled} disabled</strong></Link>
+      </section>
+    </>}
+    {current==="People"&&<>
+      <AdminPeople users={users.map(u=>({
+        id:t(u.id),email:t(u.email),name:t(u.display_name)||t(u.email),role:t(u.role),
+        active:Number(u.active)===1,current:Number(u.id)===session.userId,flights:Number(u.flights),tracks:Number(u.tracks),
+        lastLogin:u.last_login_at?formatLocalDateTime(t(u.last_login_at),timeZone):"Never"
+      }))}/>
     <details className="panel"><summary>Legacy account creation</summary><p className="muted">Use only when a pilot cannot use an invitation.</p><CreateAccountForm/></details>
-    <section className="panel"><div className="table-scroll"><table><thead><tr><th>User</th><th>Role</th><th>Flights / GPS</th><th>Last sign-in</th><th>Password</th><th>Status</th></tr></thead><tbody>{users.map(u=><tr key={t(u.id)}><td><strong>{t(u.display_name)||t(u.email)}</strong><small>{t(u.email)}</small></td><td>{Number(u.id)===session.userId?<span>{t(u.role)}</span>:<form action={changeRole} className="inline-action"><input type="hidden" name="id" value={t(u.id)}/><select name="role" defaultValue={t(u.role)}><option value="user">user</option><option value="admin">admin</option></select><button className="secondary-button">Save</button></form>}</td><td>{t(u.flights)} / {t(u.tracks)}</td><td>{u.last_login_at?formatLocalDateTime(t(u.last_login_at),timeZone):"—"}</td><td>{Number(u.id)===session.userId?<span className="muted">Profile</span>:<SetPasswordForm id={t(u.id)} name={t(u.display_name)||t(u.email)}/>}</td><td>{Number(u.id)===session.userId?<span className="status-on">Current account</span>:<form action={toggleUser}><input type="hidden" name="id" value={t(u.id)}/><button className={Number(u.active)?"status-on":"status-off"}>{Number(u.active)?"Active":"Inactive"}</button></form>}</td></tr>)}</tbody></table></div></section>
+    </>}
+    {current==="Invitations"&&(
+    <section className="panel"><div className="section-heading"><div><p className="eyebrow">PRIVATE BETA</p><h2>Invite a tester</h2><p className="muted">Invitations are email-bound, expire automatically and can only be used once.</p></div></div><AuthInviteCreator/>{invites.length?<div className="invite-list">{invites.map(invite=><div key={t(invite.id)}><span><strong>{t(invite.email)}</strong><small>Expires {formatLocalDateTime(t(invite.expires_at),timeZone)}</small></span><ConfirmAction action={revokeInvitation} message={"Revoke the invitation for "+t(invite.email)+"?"}><input type="hidden" name="id" value={t(invite.id)}/><button className="icon-danger">Revoke</button></ConfirmAction></div>)}</div>:<p className="empty-state">No active invitations.</p>}</section>
+    )}
+    {current==="System"&&<>
+    <section className="panel"><div className="section-heading"><div><p className="eyebrow">SYSTEM HEALTH</p><h2>Database and logbook checks</h2><p className="muted">GPS and backup results apply to your own logbook.</p></div><span className={health.schemaVersion===health.targetSchemaVersion?"status-on":"status-off"}>Schema v{health.schemaVersion}/{health.targetSchemaVersion}</span></div><div className="admin-health-grid"><div><span>Migrations</span><strong>{health.migrations}</strong></div><div><span>Performance indexes</span><strong>{health.indexes}/{health.expectedIndexes}</strong></div><div><span>Orphan GPS tracks</span><strong>{health.orphanTracks}</strong></div><div><span>Orphan GPS points</span><strong>{health.orphanPoints}</strong></div><div><span>Duplicate GPS tracks</span><strong>{health.duplicateTracks}</strong></div><div><span>Latest backup</span><strong>{health.backupStatus==="verified"?"Verified":health.backupStatus==="invalid"?"Invalid":"Missing"}</strong><small>{health.lastBackup?formatLocalDateTime(health.lastBackup,timeZone):"No stored backup"}</small></div></div></section>
+    <section id="release" className="panel"><div className="section-heading"><div><p className="eyebrow">COMMERCIAL RELEASE AUDIT</p><h2>{releaseAudit.verdict==="CLEARED"?"Cleared":releaseAudit.verdict==="READY_FOR_TRANSITION"?"Ready for transition":"Blocked"}</h2><p className="muted">Audit {releaseAudit.auditVersion} · effective stage {releaseAudit.effectiveStage}. Technical C1–C6 controls are implemented; a blocked section remains a real release blocker.</p></div><span className={releaseAudit.verdict==="BLOCKED"?"status-off":"status-on"}>{releaseAudit.verdict.replaceAll("_"," ")}</span></div><div className="admin-health-grid">{releaseAudit.sections.map(section=><div key={section.id}><span>{section.id.toUpperCase()} · {section.label}</span><strong>{section.releaseReady?"Ready":"Blocked"}</strong><small>{section.blockers.length?section.blockers.join(", "):"No blockers"}</small></div>)}</div>{releaseAudit.blockers.length?<p className="muted" style={{marginTop:"12px"}}><strong>Canonical blockers:</strong> {releaseAudit.blockers.join(", ")}</p>:null}</section>
+    <section id="crew" className="panel"><div className="section-heading"><div><p className="eyebrow">EMERGENCY CONTROLS</p><h2>Crew features</h2><p className="muted">Disable new sharing or signatures without changing existing logbook records.</p></div></div><div className="invite-list">{features.map(item=><div key={t(item.key)}><span><strong>{t(item.key).replaceAll("_"," ")}</strong><small>{item.enabled?"Enabled":"Disabled"}</small></span><ConfirmAction action={toggleFeature} message={(item.enabled?"Disable ":"Enable ")+t(item.key).replaceAll("_"," ")+" for everyone?"}><input type="hidden" name="key" value={t(item.key)}/><button className={item.enabled?"status-on":"status-off"}>{item.enabled?"On":"Off"}</button></ConfirmAction></div>)}</div></section>
+    </>}
   </div>;
 }
