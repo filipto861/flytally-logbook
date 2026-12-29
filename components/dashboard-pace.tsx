@@ -1,50 +1,69 @@
 "use client";
 
-import { useRef,useState,type KeyboardEvent,type PointerEvent } from "react";
-import Link from "next/link";
-import type { DashboardPaceView,PaceCategory } from "@/lib/dashboard-pace";
-const formatDuration=(minutes:number)=>`${Math.floor(minutes/60)}:${String(minutes%60).padStart(2,"0")}`;
+import {useState,type KeyboardEvent,type PointerEvent} from "react";
+import type {DashboardPaceView,PaceCategory} from "@/lib/dashboard-pace";
 
-const categories=[["total","Total"],["ull","ULL"],["easa","EASA"]] as const;
-const utcMonthLabel=(key:string)=>{const [year,month]=key.split("-").map(Number);return new Intl.DateTimeFormat("en",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(Date.UTC(year,month-1,1)))};
+const categories=[["total","All flights"],["ull","ULL"],["easa","EASA"]] as const;
+const monthLabel=(key:string)=>new Intl.DateTimeFormat("en",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(key+"-01T00:00:00Z"));
 
-export function DashboardPace({pace}:{pace:DashboardPaceView}){
-  const[category,setCategory]=useState<PaceCategory>("total"),[selected,setSelected]=useState(23);
-  const plotRef=useRef<HTMLDivElement>(null);
-  const months=pace.months;
-  const active=months[selected];
-  const max=Math.max(1,...months.map(month=>month[category]));
-  const comparison=pace.comparisons?.[category];
+function Hours({minutes}:{minutes:number}){
+  return <>{Math.floor(minutes/60)}<small>h</small> {minutes%60}<small>m</small></>;
+}
+
+export function DashboardPace({pace,allTime,safetyMinutes,safetyFlights}:{
+  pace:DashboardPaceView;allTime:Record<PaceCategory,number>;safetyMinutes:number;safetyFlights:number;
+}){
+  const [range,setRange]=useState("total-12");
+  const [selected,setSelected]=useState<number|null>(null);
+  const category=categories.find(([key])=>range.startsWith(key+"-"))?.[0]??"total";
+  const length=Number(range.split("-")[1]);
+  const months=pace.months.slice(-length);
+  const available=pace.status==="available"&&months.length>0;
+  const minutes=months.reduce((sum,m)=>sum+m[category],0);
+  const maxHours=Math.max(2,Math.ceil(Math.max(0,...months.map(m=>m[category]))/120)*2);
+  const active=selected??months.length-1;
+  const point=months[active];
+  const value=point?`${monthLabel(point.month)} · ${Math.floor(point[category]/60)}h ${point[category]%60}m${point.month===pace.currentMonth?" to date":""}`:"";
   const readPoint=(event:PointerEvent<HTMLDivElement>)=>{
-    const bounds=plotRef.current?.getBoundingClientRect();
-    if(!bounds||bounds.width<=0)return;
-    const relative=Math.max(0,Math.min(0.999999,(event.clientX-bounds.left)/bounds.width));
-    setSelected(Math.floor(relative*months.length));
+    const rect=event.currentTarget.getBoundingClientRect();
+    const relative=(event.clientX-rect.left)/rect.width;
+    if(rect.width>0)setSelected(Math.min(months.length-1,Math.max(0,Math.floor(relative*months.length))));
   };
   const keys=(event:KeyboardEvent<HTMLDivElement>)=>{
-    const next=event.key==="Home"?0:event.key==="End"?months.length-1:event.key==="ArrowLeft"?Math.max(0,selected-1):event.key==="ArrowRight"?Math.min(months.length-1,selected+1):null;
+    const next=event.key==="Home"?0:event.key==="End"?months.length-1:event.key==="ArrowLeft"?active-1:event.key==="ArrowRight"?active+1:null;
     if(next===null)return;
-    event.preventDefault();setSelected(next);
+    event.preventDefault();
+    setSelected(Math.max(0,Math.min(months.length-1,next)));
   };
-  return <section className="d1v11-pace" aria-labelledby="d1v11-pace-heading">
-    <div className="d1v11-pace-top">
-      <div><h2 id="d1v11-pace-heading">Last 24 months</h2></div>
-      <div className="d1v11-pace-switch" role="group" aria-label="Flying pace category">
-        {categories.map(([id,title])=><button key={id} type="button" aria-pressed={category===id} onClick={()=>setCategory(id)}>{title}</button>)}
-      </div>
+  return <section className="ft-activity" aria-label="Flight time">
+    <div className="ov-heading"><h2>Flight time</h2>
+      {available&&<label className="ov-range">
+        <span aria-hidden="true">{category!=="total"?category.toUpperCase()+" · ":""}Last {length} months</span>
+        <select aria-label="Chart period and logbook" value={range} onChange={event=>{setSelected(null);setRange(event.target.value)}}>
+          {categories.map(([key,label])=><optgroup key={key} label={label}>
+            {[12,24].map(size=><option key={size} value={key+"-"+size}>{label} · Last {size} months</option>)}
+          </optgroup>)}
+        </select>
+      </label>}
     </div>
-    {pace.status!=="available"?<p className="d1v11-pace-empty">{pace.status==="empty"?"No flights recorded in this period.":pace.reason??"Monthly flying pace unavailable."}</p>:<>
-      {comparison?<details><summary>Compare years</summary><div className="d1v11-pace-comparison">
-        <div><span>Last 12 complete months</span><strong>{formatDuration(comparison.currentMinutes)}</strong></div>
-        <div className="d1v11-pace-compare-secondary"><span>Previous 12 complete months</span><strong>{formatDuration(comparison.previousMinutes)}</strong>
-          <small>{comparison.percentChange===null?"Change not available":`${comparison.percentChange>0?"+":""}${comparison.percentChange}%`} · {comparison.currentRange} vs {comparison.previousRange}</small>
-        </div>
-      </div></details>:null}
-      <div ref={plotRef} className="d1v11-pace-plot" role="slider" tabIndex={0} aria-label="Monthly flying time" aria-valuemin={0} aria-valuemax={months.length-1} aria-valuenow={selected} aria-valuetext={active?`${utcMonthLabel(active.month)}: ${formatDuration(active[category])}`:"No data"} onKeyDown={keys} onPointerDown={event=>{event.currentTarget.setPointerCapture(event.pointerId);readPoint(event)}} onPointerMove={event=>{if(event.buttons===1)readPoint(event)}}>
-        {months.map((month,i)=><span key={month.month} className={`d1v11-pace-column${i===selected?" selected":""}`} aria-hidden="true"><span style={{height:`${month[category]===0?0:Math.max(2,100*month[category]/max)}%`}}/></span>)}
+    <div className="ov-hours">
+      <strong><Hours minutes={available?minutes:allTime.total}/></strong>
+      <span>All time{available&&<b><Hours minutes={allTime[category]}/></b>}</span>
+    </div>
+    {category==="total"&&safetyFlights>0&&<small className="ov-safety">All time includes <Hours minutes={safetyMinutes}/> as safety pilot · Overview only</small>}
+    {available?<div className="ov-chart">
+      <div className="ov-scale" aria-hidden="true">{[maxHours,maxHours/2,0].map(h=><span key={h}>{h}h</span>)}</div>
+      <div className="ov-bars" role="slider" tabIndex={0} aria-label="Monthly flying time" aria-valuemin={0} aria-valuemax={months.length-1}
+        aria-valuenow={active} aria-valuetext={value} onKeyDown={keys} onFocus={()=>setSelected(active)} onBlur={()=>setSelected(null)}
+        onPointerDown={event=>{event.currentTarget.setPointerCapture(event.pointerId);readPoint(event)}}
+        onPointerMove={event=>{if(event.pointerType==="mouse"||event.buttons)readPoint(event)}}
+        onPointerLeave={event=>{if(event.pointerType==="mouse")setSelected(null)}}>
+        {months.map((month,i)=><span key={month.month} data-active={active===i} aria-hidden="true">
+          <i style={{height:month[category]===0?0:Math.max(2,100*month[category]/(maxHours*60))+"%"}}/>
+          <small>{i%(length/12)===0?monthLabel(month.month).slice(0,3):""}</small>
+        </span>)}
+        {selected!==null&&<output aria-hidden="true" style={{left:`clamp(min(50%, 96px), ${100*(active+.5)/months.length}%, max(50%, 100% - 96px))`}}>{value}</output>}
       </div>
-      <div className="d1v11-pace-ends"><span>{utcMonthLabel(months[0].month)}</span><span>{utcMonthLabel(months[months.length-1].month)} · MTD</span></div>
-      <div className="d1v11-pace-foot"><output aria-live="polite">{active?utcMonthLabel(active.month):""} · <strong>{active?formatDuration(active[category]):"—"}</strong>{active?.month===pace.currentMonth?" · Month to date":""}</output><Link href="/statistics?period=all&section=overview">Explore statistics →</Link></div>
-    </>}
+    </div>:<p className="muted">{pace.status==="empty"?"No flights in the last 24 months.":pace.reason??"Monthly flying pace unavailable."}</p>}
   </section>;
 }

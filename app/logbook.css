@@ -162,64 +162,6 @@ html.ft .ft-entry .ft-progress h2{font-size:1.625rem;outline:0;scroll-margin-top
 
 @media screen{
 html.ft body .app-grid .ui-page-stack>.page-header{background:none;box-shadow:none;border:0;border-bottom:1px solid var(--ft-rule);border-radius:0;padding:0 0 20px}
-.ft .d1v11-page{gap:28px}
-.ft .d1v11-mast{align-items:center;padding-bottom:24px}
-.ft .d1v11-mast time{display:block;color:var(--ft-muted);font-size:var(--ft-row);margin-top:4px}
-.ft .d1v11-columns{gap:32px}
-.ft .d1v11-page :is(.d1v11-summary,.d1v11-pace,.d1v11-recency){border:0;box-shadow:none;padding:0;background:none;border-radius:0}
-.ft .d1v11-page :is(.d1v11-kicker,.ft-last h2){text-transform:none;letter-spacing:-.02em;color:var(--ft-ink);font-size:var(--ft-h2);font-weight:620;margin:0}
-.ft .d1v11-pill{border:none;font-size:var(--ft-row);font-weight:450;padding:0}
-.ft .d1v11-total{font-weight:600;letter-spacing:-.04em;font-size:2.875rem;margin:16px 0 8px}
-.ft .d1v11-total small{font-size:1.375rem;letter-spacing:0;color:var(--ft-muted);margin-left:4px}
-.ft .d1v11-categories{margin-top:16px;padding-top:16px}
-.ft .d1v11-categories>div{grid-template-columns:auto 1fr;align-items:center;gap:4px 12px}
-.ft .d1v11-categories strong{font-size:1.125rem;font-weight:600}
-.ft .d1v11-categories .d1v11-kicker{font-size:var(--ft-row);letter-spacing:0}
-.ft .d1v11-categories small{grid-column:1/-1;font-size:var(--ft-label)}
-.ft .ft-activity .d1v11-pace{margin-top:20px;display:flex;flex-direction:column}
-.ft .d1v11-pace details{order:1}
-.ft .d1v11-pace summary{cursor:pointer;color:var(--ft-blue);font-size:var(--ft-row);line-height:44px}
-.ft .d1v11-pace-top h2{font-size:var(--ft-body);font-weight:600;margin:0}
-.ft .d1v11-pace-switch{background:var(--ft-pane);border:0}
-.ft .d1v11-pace-switch button{font-weight:560}
-.ft .d1v11-pace-switch button[aria-pressed=true]{color:var(--ft-blue);background:var(--ft-base);box-shadow:0 1px 5px #2538491f}
-.ft .d1v11-pace-plot{height:110px;margin-top:16px;gap:4px}
-.ft .d1v11-pace-column>span{background:var(--ft-bars);opacity:1}
-.ft .d1v11-pace-column.selected>span{background:var(--ft-fill)}
-.ft .d1v11-pace-foot{margin-top:0;gap:4px}
-.ft .ft-last-flight a,.ft .ft-activity a,.ft .d1v11-attention a{color:var(--ft-blue);font-size:var(--ft-row);font-weight:540}
-.ft .ft-last{display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px}
-.ft .ft-last a{line-height:44px}
-.ft .ft-route{margin:0}
-.ft .ft-route svg{display:block;border-radius:14px;width:100%}
-.ft .ft-route figcaption{font-size:.72rem;color:var(--ft-muted);margin-top:4px}
-.ft .d1v11-latest{margin:0;border:0;padding:12px 0}
-.ft .d1v11-latest strong{font-size:1.25rem;font-weight:620}
-.ft .d1v11-recency-primary{min-height:72px;align-content:start}
-.ft .d1v11-recency h2{font-size:var(--ft-body);font-weight:560;letter-spacing:0;gap:8px}
-.ft .d1v11-recency-marker{width:9px;height:9px}
-.ft .d1v11-recency :is(.d1v11-passenger-title,.d1v11-credential-info strong,.d1v11-credential-status,.d1v11-passenger-class){font-size:var(--ft-row);font-weight:560;letter-spacing:0}
-.ft .d1v11-recency .d1v11-passenger-title strong{font-size:var(--ft-label);font-weight:620}
-.ft .d1v11-recency small{font-size:var(--ft-label);line-height:1.42}
-.ft .d1v11-credential-overview{margin-top:12px}
-.ft .d1v11-credential-info strong,.ft .d1v11-credential-status{ text-transform:lowercase }
-.ft .d1v11-credential-info strong:first-letter{text-transform:uppercase}
-.ft .d1v11-recency :is(.d1v11-passenger-row,.d1v11-credential-row):hover{background:var(--ft-pane)}
-@media(min-width:1151px){
- .ft .d1v11-columns{grid-template-columns:minmax(0,1.42fr) minmax(355px,1fr)}
- .ft .d1v11-page .d1v11-recency{padding-left:32px;border-left:1px solid var(--ft-rule)}
-}
-@media(max-width:1150px){
- .ft .d1v11-categories,.ft .d1v11-total{margin:0}
- .ft .d1v11-page .d1v11-recency{border-top:1px solid var(--ft-rule);padding-top:20px;margin-top:12px}
-}
-@media(max-width:820px){
- .ft .d1v11-page{gap:20px}
- .ft .d1v11-mast .primary-link{display:none!important}
- .ft .d1v11-pace-top{align-items:center;gap:8px}
- .ft .d1v11-categories>div+div{padding-left:12px}
- .ft .d1v11-categories>div{display:flex;align-items:baseline;flex-wrap:wrap}
-}
 }
 
 @media screen{
@@ -274,10 +216,6 @@ html.ft body .app-grid .ui-page-stack>.page-header{background:none;box-shadow:no
 }
 
 @media screen{
-.ft .d1v11-mast{justify-content:space-between}
-.ft .d1v11-recency .d1v11-credential-status{text-transform:none;font-size:var(--ft-label)}
-.ft .d1v11-page .d1v11-recency-marker{flex:0 0 9px}
-.ft .d1v11-columns>.d1v11-summary>.d1v11-latest{gap:12px}
 .ft .ft-entry .kml-wizard .field-actions[hidden]{display:none!important}
 .ft .ft-entry .kml-wizard:not(:has(.gps-track-source-status)) .entry-review-status{max-width:600px;margin:12px auto;width:100%;display:grid;gap:20px;padding:24px;border:1px solid var(--ft-rule);border-radius:16px;background:var(--ft-pane)}
 .ft .ft-entry .kml-wizard:not(:has(.gps-track-source-status)) .entry-review-status-link{width:100%;background:var(--ft-fill);color:white;border:0;border-radius:24px;min-height:48px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:var(--ft-row);font-weight:600}
@@ -305,9 +243,6 @@ html.ft body .app-grid .shell-workspace>.ui-page-stack[data-n2-layout=flights] .
 html.ft body .app-grid .shell-workspace>.ui-page-stack[data-n2-layout=flights] .flight-summary span{text-transform:none;letter-spacing:0;font:500 var(--ft-label) var(--ft-font)}
 html.ft body .app-grid .shell-workspace>.ui-page-stack[data-n2-layout=flights] .flight-summary strong{font-size:1.25rem;font-weight:600;letter-spacing:-.02em}
 .ft [data-n2-layout=flights] .flight-results-heading .eyebrow{display:none}
-@media(max-width:1150px){
- .ft .d1v11-columns:has(>.push-onboarding){gap:16px}
-}
 @media(max-width:820px){
  html.ft{scroll-padding-bottom:calc(80px + env(safe-area-inset-bottom))}
  html.ft .app-grid .shell-workspace :is(.settings-save,.field-actions){bottom:calc(62px + env(safe-area-inset-bottom));box-shadow:none}
@@ -322,39 +257,16 @@ html.ft body .app-grid .shell-workspace>.ui-page-stack[data-n2-layout=flights] .
  html.ft body .app-grid .shell-workspace>.ui-page-stack[data-n2-layout=flights] .flight-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
  html.ft body .app-grid .shell-workspace>.ui-page-stack[data-n2-layout=flights] .flight-summary>div{min-height:0;grid-column:auto}
  html.ft body .app-grid .shell-workspace>.ui-page-stack[data-n2-layout=flights] .flight-summary>div:nth-child(2){grid-column:1/-1;order:1}
- .ft .d1v11-page .d1v11-mast{align-items:flex-start}
 }
 }
 
 @media screen{
-.ft .ft-activity,.ft .ft-last-flight{min-width:0}
-.ft .ft-activity .d1v11-total{display:block}
-.ft .d1v11-page .d1v11-columns{row-gap:20px;align-items:start}
-.ft .d1v11-columns .d1v11-categories,.ft .d1v11-columns .ft-last{margin-top:0}
-.ft .d1v11-pace-foot a{display:inline-flex;align-items:center;min-height:44px}
 .ft .ft-entry [data-entry-mode=guided] .entry-mode-panel>header{justify-content:flex-end;margin-bottom:0}
 .ft .u2-status-hero .adaptive-kicker{display:none}
 .ft .ft-flight-totals{border-block:1px solid var(--ft-rule);margin-top:-12px}
 .ft .ft-flight-totals summary{cursor:pointer;line-height:1.4;padding:12px 0;min-height:44px;font-size:var(--ft-row);font-weight:550;color:var(--ft-blue)}
 .ft .ft-flight-totals[open]{padding-bottom:16px}
-.ft .ft-last-flight .d1v11-latest a{display:flex;align-items:center;min-height:44px}
-@media(min-width:1151px){
- .ft .d1v11-page .d1v11-columns{grid-template-rows:auto auto 1fr}
- .ft .d1v11-page .d1v11-columns:has(>.push-onboarding){grid-template-rows:auto auto auto 1fr}
- .ft .d1v11-page .d1v11-columns>.d1v11-recency{grid-column:2;grid-row:1/-1;align-self:stretch}
-}
-@media(max-width:1150px){
- .ft .ft-activity{order:-4}
- .ft .d1v11-columns .ft-last-flight{order:-1}
- .ft .d1v11-columns .d1v11-recency{order:-2;margin-top:0}
- .ft .d1v11-columns .push-onboarding{order:0}
- .ft .d1v11-columns .d1v11-summary{order:1}
-}
 @media(max-width:820px){
- .ft .ft-activity .d1v11-total{margin:8px 0}
- .ft .ft-activity .d1v11-pace{margin-top:12px}
- .ft .ft-activity .d1v11-pace-plot{height:80px}
- .ft .ft-activity .d1v11-pace-foot a{font-size:var(--ft-label)}
  .ft .ft-entry .flight-form[data-guide]:not([data-guide="4"]) .ft-guide-actions{
     position:sticky;bottom:calc(62px + env(safe-area-inset-bottom));padding:10px 0;z-index:10
  }

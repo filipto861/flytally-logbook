@@ -100,7 +100,7 @@ test("D1-V11 is the default with no view switch and retains a hidden Classic fal
   assert.match(editorial,/formatDateOnly\(recencySnapshot\.generatedAt\.slice\(0,10\)\)/,"timestamp of previous assessment must remain visible");
   assert.match(editorial,/<Link className="d1v11-recency-primary" href="\/credentials">/,"whole status block is the sole action");
   assert.match(css,/\.d1v11-recency-primary\{display:grid;/,"compact status area is touchable");
-  assert.match(css,/min-height:112px/,"primary Recency area must have a large touch target");
+  assert.match(css,/\.d1v11-recency-primary\{[^}]*min-height:48px/,"compact assessment link retains a full touch target");
   assert.doesNotMatch(editorial,/Saved \$\{formatDateOnly|Check your licences and recency evidence/,"no duplicate explanatory copy");
   assert.match(editorial,/d1v11-recency-marker/,"status is identifiable without relying on color alone");
   assert.match(css,/\.d1v11-recency--ok\{--d1v11-recency-tone:var\(--success-text\)/);
