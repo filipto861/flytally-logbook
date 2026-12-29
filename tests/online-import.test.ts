@@ -17,6 +17,8 @@ test("preview preserves peak, gaps, endpoints and date-line continuity",()=>{
 });
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
+import { directoryIndex } from "../lib/online/aircraft-directory.ts";
+import { registrationKey } from "../lib/aircraft-registration.ts";
 import { collect,resolveHex } from "../lib/online/providers.ts";
 import { csv,dayStart,fix,flights,mergeFixes,readTrace } from "../lib/online/track.ts";
 import { parseTrackFile } from "../lib/track-processing.ts";
@@ -78,6 +80,35 @@ test("all historical adapters isolate failures and reject other aircraft and pro
   assert.deepEqual(reports.slice(1).map(r=>[r.source,r.points.length]),[["ADSBexchange",3],["FR24",1],["OpenSky",1],["FlightAware",1]]);
   assert.equal(reports.at(-1)?.points[0].alt,304.8);
   assert.equal(await resolveHex("OKXYZ",{},async()=>({response:{aircraft:{registration:"OK-XYZ",mode_s:"ABCDEF"}}})),"abcdef");
+});
+test("directory resolves a parked OK-BID on adsbdb 404, ignores separators and rejects ambiguity",async()=>{
+  const index=await directoryIndex(gzipSync([
+    "49D5D4;OK-BID;BR23;00;BRM AERO Bristell B23;;;",
+    "49D5D4;OKBID;BR23;00;;;;",
+    "FFFFFF;OK-ERR;;;;;;",
+    "489999;OK-DUP;;;;;;","480000;OKDUP;;;;;;","480000;OK-DUP;;;;;;"
+  ].join("\r\n")));
+  assert.equal(index.has("OKERR"),false);
+  let liveCalls=0;
+  const get=async(url:string)=>{
+    if(url.includes("adsbdb"))throw Error("http:404");
+    liveCalls++;
+    return {ac:[]};
+  };
+  const lookup=async(reg:string)=>index.get(registrationKey(reg))??"";
+  for(const reg of ["OK-BID","okbid","OK BID","OK‑BID"]){
+    assert.equal(await resolveHex(reg,{},get,lookup),"49d5d4");
+  }
+  assert.equal(liveCalls,0);
+  assert.equal(await resolveHex("OK-DUP",{},get,lookup),"");
+  assert.equal(liveCalls,1);
+});
+test("a directory outage still permits a unique live match",async()=>{
+  const failure=async()=>{throw Error("offline")};
+  const get=async(url:string)=>url.includes("adsbdb")?{}:{ac:[{r:"OK-BID",hex:"49d5d4"}]};
+  assert.equal(await resolveHex("OKBID",{},get,failure),"49d5d4");
+  await assert.rejects(resolveHex("OK-XYZ",{},get,failure),/unavailable/);
+  await assert.rejects(directoryIndex(gzipSync("broken database")),/Invalid/);
 });
 test("live receivers keep clock and identity and ignore stale or private beacons",()=>{
   const now=Date.parse("2025-01-02T00:00:10Z");

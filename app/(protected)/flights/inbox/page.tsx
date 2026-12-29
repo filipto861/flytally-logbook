@@ -17,7 +17,7 @@ import { Search } from "./search";
 import styles from "./inbox.module.css";
 
 const clock=(ms:number)=>new Date(ms).toISOString().slice(11,16);
-const attribution=<small>Includes data from <a href="https://www.adsb.lol/">adsb.lol</a> under <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>. Aircraft lookup by <a href="https://www.adsbdb.com/">adsbdb</a>.</small>;
+const attribution=<small>Includes data from <a href="https://www.adsb.lol/">adsb.lol</a> under <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>. Aircraft lookup by <a href="https://www.adsbdb.com/">adsbdb</a> and <a href="https://github.com/wiedehopf/tar1090-db">tar1090-db</a>.</small>;
 
 export default async function Inbox({searchParams}:{searchParams:Promise<{id?:string;rev?:string;part?:string;result?:string}>}){
   const {userId}=await requireUser(),params=await searchParams;
@@ -44,6 +44,7 @@ export default async function Inbox({searchParams}:{searchParams:Promise<{id?:st
   const {watches,days:all}=await listInbox(userId,result);
   const days=result?all.filter(row=>row.id===result):all;
   const found=result?days[0]:undefined;
+  const address=watches.find(w=>w.registration===found?.registration)?.hex;
   const items=days.flatMap(day=>day.sections.map((part,index)=>({day,part,index,review:day.reviewed.find(r=>overlaps(r,part))})));
   const waiting=items.filter(item=>!item.review),history=items.filter(item=>item.review);
   const now=Date.now();
@@ -72,7 +73,7 @@ export default async function Inbox({searchParams}:{searchParams:Promise<{id?:st
     <section className="panel">
       <div className={styles.row}><h2>{found?found.registration+" · "+found.day:result?"Search expired":"Flight inbox"} · {waiting.length} to review</h2>
         {result?<Link href="/flights/inbox">All suggestions</Link>:null}</div>
-      {found?<small role="status">{found.report}</small>:null}
+      {found?<small role="status">{address?"ICAO "+address.toUpperCase()+" · ":""}{found.report}</small>:null}
       {waiting.length?<ul>{waiting.map(item)}</ul>:<p>{found&&!items.length?"No flights found for this aircraft and date.":"No pending flights."} If coverage is missing, <Link href="/flights/new?mode=gps">import a GPS file</Link> or <Link href="/flights/new">enter a flight manually</Link>.</p>}
       <small>Times show first and last observations. Green marks the start and orange the end. Airfields are estimates. Suggestions expire after 14 days.</small>
     </section>

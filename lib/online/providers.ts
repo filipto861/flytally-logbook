@@ -1,5 +1,7 @@
 import { dayMs, dayStart, fix, hexCode, readTrace, sameReg, timeMs, type Fix, type Source, type Target } from "./track.ts";
 
+import { directoryHex } from "./aircraft-directory.ts";
+
 type Row=Record<string,unknown>;
 const row=(x:unknown):Row=>x&&typeof x==="object"&&!Array.isArray(x)?x as Row:{};
 function rows(x:unknown){
@@ -39,16 +41,23 @@ export function enabledSources(env:Env){
 }
 const lolHeaders=(env:Env):Record<string,string>=>env.ADSB_LOL_API_KEY?{"x-api-key":env.ADSB_LOL_API_KEY}:{};
 
-export async function resolveHex(registration:string,env:Env,get:RequestJson){
+export async function resolveHex(registration:string,env:Env,get:RequestJson,lookup=directoryHex){
   const reg=encodeURIComponent(registration);
+  let directoryUnavailable=false;
   try{
     const response=row(row(await get("https://api.adsbdb.com/v0/aircraft/"+reg)).response);
     const plane=row(response.aircraft);
     if(sameReg(plane.registration,registration)&&hexCode(plane.mode_s))return hexCode(plane.mode_s);
-  }catch{ /* The current receiver network can also identify an active aircraft. */ }
+  }catch{ /* Some registrations are missing from adsbdb. */ }
+  try{
+    const hex=hexCode(await lookup(registration));
+    if(hex)return hex;
+  }catch{directoryUnavailable=true}
   const snapshot=row(await get("https://api.adsb.lol/v2/reg/"+reg,{headers:lolHeaders(env)}));
   const matches=rows(snapshot.ac).filter(p=>sameReg(p.r,registration)&&hexCode(p.hex));
-  return matches.length===1?hexCode(matches[0].hex):"";
+  if(matches.length===1)return hexCode(matches[0].hex);
+  if(!matches.length&&directoryUnavailable)throw Error("Aircraft directory unavailable");
+  return "";
 }
 
 async function fr24(target:Target,token:string,get:RequestJson){

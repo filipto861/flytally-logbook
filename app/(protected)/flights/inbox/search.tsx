@@ -25,7 +25,7 @@ export function Search({aircraft,today,earliest,registration="",day}:Props){
         {aircraft.map(a=><option key={a.registration} value={a.registration}>{a.registration}{a.type?" · "+a.type:""}</option>)}
       </select></label>}
     <label>Date in UTC<input type="date" name="day" required value={date} onChange={e=>setDate(e.target.value)} min={earliest} max={today}/></label>
-    <label>ICAO address <input name="hex" value={hex} onChange={e=>setHex(e.target.value)} placeholder="Auto-detect" autoComplete="off" maxLength={6} pattern="[0-9a-fA-F]{6}" title="Optional six hexadecimal digits from the transponder"/></label>
+    <label>ICAO address (optional)<input name="hex" value={hex} onChange={e=>setHex(e.target.value)} placeholder="Auto-detect" autoComplete="off" maxLength={6} pattern="[0-9a-fA-F]{6}" title="Optional six hexadecimal digits from the transponder"/></label>
     <button className="primary-button" disabled={pending}>{pending?"Searching…":"Find flights"}</button>
     {other?<small>Search without adding the aircraft to your fleet.</small>:<label className={styles.watch}><input type="checkbox" name="watch" value="yes"/> Check this aircraft daily</label>}
     {message?<p className={styles.message} role="status">{message}</p>:null}

@@ -165,7 +165,7 @@ export async function requestSync(userId:number,registration:string,hex:string,d
     try{address=await resolveHex(registration,process.env,get)}
     catch{if(!process.env.FR24_API_TOKEN&&!process.env.FLIGHTAWARE_API_KEY)return "Address lookup is unavailable. Enter the six-digit ICAO address or try again later."}
   }
-  if(!address&&!process.env.FR24_API_TOKEN&&!process.env.FLIGHTAWARE_API_KEY)return "No unique match. Enter the six-digit ICAO address from the aircraft transponder.";
+  if(!address&&!process.env.FR24_API_TOKEN&&!process.env.FLIGHTAWARE_API_KEY)return "No unique ICAO address found for "+registration+". Check the registration or enter the six-digit Mode S code from the aircraft transponder.";
   const [link]=await sql`INSERT INTO online_aircraft(user_id,aircraft_id,registration_key,registration,hex,watching)
     SELECT u.id,a.id,${key},${registration},${address},(${watching} AND a.id IS NOT NULL)
     FROM users u LEFT JOIN aircraft a ON a.user_id=u.id AND a.registration=${registration} AND a.active=1

@@ -17,6 +17,7 @@ Přepínač **Check this aircraft daily** zapíná automatické vyhledávání. 
 | Zdroj | Rozhraní a aktivace | Co se skutečně získá |
 | --- | --- | --- |
 | [adsb.lol](https://api.adsb.lol/api/openapi.json) | Výchozí, volitelně `ADSB_LOL_API_KEY` | `/1/trace/full/{icao_hex}` vrací dostupnou stopu, bez volby historického data. Vybere se požadovaný den UTC. `/v2/reg` slouží jako záloha při hledání adresy. |
+| [tar1090-db](https://github.com/wiedehopf/tar1090-db) | Po neúspěšném hledání v adsbdb | Komprimovaný číselník registrací a adres načtený na serveru na 24 hodin. Zápisy s pomlčkou i bez ní se porovnávají stejně. Při více adresách se ověří ještě aktivní provoz. |
 | [adsbdb](https://www.adsbdb.com/) | Automaticky při chybějící adrese | Převod registrace na ICAO24. Současné přiřazení nemusí platit pro historický let. |
 | [ADS-B Exchange](https://www.adsbexchange.com/api/aircraft/v2/docs/openapi.json) | `ADSBX_API_KEY` | readsb `traces` pro dnešek a `traces-hist` pro dřívější datum. |
 | [Flightradar24](https://fr24api.flightradar24.com/docs/endpoints/flight-summary) | `FR24_API_TOKEN` | Flight Summary Light podle registrace a dne, pak [Flight Tracks](https://github.com/Flightradar24/fr24api-sdk-python/blob/main/src/fr24sdk/resources/flight_tracks.py) podle `fr24_id`. |
