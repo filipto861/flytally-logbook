@@ -23,3 +23,7 @@ The existing administrator role controls access to `/admin`. Overview summarizes
 ## Map attribution
 
 `public/flight-relief.webp` is a custom hillshade derived from [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). European terrain data produced using Copernicus data and information funded by the European Union – EU-DEM layers. Includes NASA SRTM. See [terrain source credits](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
+
+`data/overview-map.json` contains a regional extract of [Natural Earth 1:10m land boundaries](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-boundary-lines/) and [GeoNames cities15000](https://download.geonames.org/export/dump/cities15000.zip) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The extract filters settlements by type, population and label length, orders them by population, rounds coordinates and clips borders to the region surrounding the relief. The server projects these features into the same viewport as the airports. No flight locations are sent to a map provider.
+
+To refresh, download [the boundary GeoJSON](https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_boundary_lines_land.geojson), unpack the cities file, then run `node tooling/overview-map.mjs ne_10m_admin_0_boundary_lines_land.geojson cities15000.txt` from the repository root.
